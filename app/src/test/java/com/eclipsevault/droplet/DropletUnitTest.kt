@@ -390,7 +390,8 @@ class DropletUnitTest {
             settings = DropletSettings(
                 watchFolderEnabled = true,
                 watchFolderIntervalMinutes = 30,
-                seedRatioLimit = 2.5f
+                seedRatioLimit = 2.5f,
+                meteredLimitMiB = 1_024
             ),
             categories = listOf(CategoryEntity("Linux", "#2F80ED", "/storage/emulated/0/Download/Linux")),
             torrents = emptyList(),
@@ -405,6 +406,7 @@ class DropletUnitTest {
         assertTrue(parsed.settings.watchFolderEnabled)
         assertEquals(30, parsed.settings.watchFolderIntervalMinutes)
         assertEquals(2.5f, parsed.settings.seedRatioLimit, 0.001f)
+        assertEquals(1_024, parsed.settings.meteredLimitMiB)
         assertEquals("Linux", parsed.categories.single().name)
         assertEquals("Open Feed", parsed.rssFeeds.single().title)
         assertEquals("198.51.100.12", parsed.bannedPeers.single().ip)

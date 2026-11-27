@@ -176,6 +176,8 @@ data class TorrentDetailActions(
     val onQueueBottom: (String) -> Unit = {},
     val onMoveStorage: (String, String) -> Unit = { _, _ -> },
     val onRetryStorageExport: (String) -> Unit = {},
+    val onRelinkStorage: (String, String) -> Unit = { _, _ -> },
+    val onRetryTransfer: (String) -> Unit = {},
     val onSetSeedLimits: (String, Float, Int) -> Unit = { _, _, _ -> },
     val onConnectPeer: (String, String, Int) -> Unit = { _, _, _ -> },
     val onBanPeerIp: (String) -> Unit = {},
@@ -282,6 +284,7 @@ fun TorrentDetailsContent(
     var showTmdbSearchDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showCategoryDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showMoveStorageDialog by remember(summary.infoHash) { mutableStateOf(false) }
+    var showRelinkDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showSeedLimitsDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showQrDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showConnectPeerDialog by remember(summary.infoHash) { mutableStateOf(false) }
@@ -449,6 +452,7 @@ fun TorrentDetailsContent(
                         onEditTmdbQuery = { showTmdbSearchDialog = true },
                         onOpenCategoryPicker = { showCategoryDialog = true },
                         onOpenMoveStorage = { showMoveStorageDialog = true },
+                        onOpenRelinkStorage = { showRelinkDialog = true },
                         onOpenSeedLimits = { showSeedLimitsDialog = true },
                         onOpenQrShare = { showQrDialog = true }
                     )
@@ -579,6 +583,18 @@ fun TorrentDetailsContent(
         )
     }
 
+    if (showRelinkDialog) {
+        MoveStorageDialog(
+            currentPath = summary.savePath,
+            onDismiss = { showRelinkDialog = false },
+            onConfirm = { path ->
+                showRelinkDialog = false
+                actions.onRelinkStorage(summary.infoHash, path)
+            },
+            relink = true
+        )
+    }
+
     if (showMoveStorageDialog) {
         MoveStorageDialog(
             currentPath = summary.savePath,
@@ -701,6 +717,7 @@ private fun OverviewAndTmdbTab(
     onEditTmdbQuery: () -> Unit,
     onOpenCategoryPicker: () -> Unit,
     onOpenMoveStorage: () -> Unit,
+    onOpenRelinkStorage: () -> Unit,
     onOpenSeedLimits: () -> Unit,
     onOpenQrShare: () -> Unit
 ) {
@@ -872,6 +889,17 @@ private fun OverviewAndTmdbTab(
                 Text("Save .torrent")
             }
         }
+
+        if (s.state == TorrentState.ERROR || s.errorMessage != null) {
+            Button(
+                onClick = { actions.onRetryTransfer(s.infoHash) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Retry transfer") }
+        }
+        OutlinedButton(
+            onClick = onOpenRelinkStorage,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Relink existing files") }
 
         if (details.safExportPending && s.progress >= 1f) {
             OutlinedButton(

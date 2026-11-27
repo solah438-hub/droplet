@@ -372,18 +372,20 @@ fun RenameTorrentFileDialog(
 fun MoveStorageDialog(
     currentPath: String,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
+    onConfirm: (String) -> Unit,
+    relink: Boolean = false
 ) {
     var path by remember(currentPath) { mutableStateOf(currentPath) }
     var showFolderPicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move Torrent Storage") },
+        title = { Text(if (relink) "Relink existing files" else "Move torrent storage") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "libtorrent will relocate downloaded pieces to the new folder.",
+                    text = if (relink) "Select the parent folder of your existing torrent files. Droplet will verify the pieces there."
+                    else "Droplet will move downloaded files to the selected folder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -406,7 +408,7 @@ fun MoveStorageDialog(
         },
         confirmButton = {
             Button(onClick = { onConfirm(path.trim()) }, enabled = path.isNotBlank()) {
-                Text("Move")
+                Text(if (relink) "Relink and verify" else "Move")
             }
         },
         dismissButton = {

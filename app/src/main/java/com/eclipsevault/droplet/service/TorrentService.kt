@@ -62,6 +62,14 @@ class TorrentService : Service() {
         applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     }
 
+    private val meteredUsage by lazy { getSharedPreferences("metered_usage", MODE_PRIVATE) }
+    private var lastTrafficBytes = 0L
+    private var lastTrafficSession = 0L
+    @Volatile
+    private var meteredBytesToday = 0L
+    @Volatile
+    private var meteredDay = -1
+
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -144,6 +152,7 @@ class TorrentService : Service() {
             ) { stats, settings -> stats to settings }
                 .collect { (stats, settings) ->
                     if (foregroundStarted && !isShuttingDown) {
+                        sampleMeteredTraffic(stats)
                         updatePowerLocks(stats, settings)
                         checkAutoStopWhenIdle(stats, settings)
                         runCatching {
@@ -403,6 +412,34 @@ class TorrentService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun todayKey(): Int = Calendar.getInstance().let {
+        it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR)
+    }
+
+    private fun sampleMeteredTraffic(stats: SessionStatsUi) {
+        if (!stats.isRunning) return
+        val today = todayKey()
+        if (meteredDay != today) {
+            meteredDay = today
+            meteredBytesToday = if (meteredUsage.getInt("day", -1) == today) {
+                meteredUsage.getLong("bytes", 0L)
+            } else 0L
+        }
+        if (lastTrafficSession != stats.sessionGeneration) {
+            lastTrafficSession = stats.sessionGeneration
+            lastTrafficBytes = 0L
+        }
+        val delta = (stats.sessionTrafficBytes - lastTrafficBytes).coerceAtLeast(0L)
+        lastTrafficBytes = stats.sessionTrafficBytes
+        if (!isUnmeteredNetwork && delta > 0L) {
+            val before = meteredBytesToday
+            meteredBytesToday = before + delta
+            meteredUsage.edit().putInt("day", today).putLong("bytes", meteredBytesToday).apply()
+            val limit = latestSettings.meteredLimitMiB.toLong() * 1024L * 1024L
+            if (limit > 0L && before < limit && meteredBytesToday >= limit) evaluateRules()
+        }
+    }
+
     private fun evaluateRules() {
         if (isShuttingDown || !settingsReady) return
         val activeNetwork = connectivityManager.activeNetwork
@@ -419,7 +456,14 @@ class TorrentService : Service() {
             freeBytes >= 0L && freeBytes < s.lowStorageThresholdMb.toLong() * 1024L * 1024L
         } else false
 
+        val usedToday = if (meteredDay == todayKey()) meteredBytesToday
+            else if (meteredUsage.getInt("day", -1) == todayKey()) meteredUsage.getLong("bytes", 0L)
+            else 0L
+        val meteredLimitReached = !isUnmeteredNetwork && s.meteredLimitMiB > 0 &&
+            usedToday >= s.meteredLimitMiB.toLong() * 1024L * 1024L &&
+            System.currentTimeMillis() >= s.meteredOverrideUntilMillis
         val reason = when {
+            meteredLimitReached -> "Daily metered data limit reached"
             lowStorageTriggered -> "Paused: Low disk space (< ${s.lowStorageThresholdMb} MB)"
             s.wifiOnly && !isUnmeteredNetwork -> "Waiting for Wi-Fi / unmetered network"
             s.chargingOnly && !isCharging -> "Waiting for device charger"
@@ -430,7 +474,7 @@ class TorrentService : Service() {
             else -> null
         }
         val engine = (application as DropletApplication).torrentEngine
-        engine.setRulePauseReason(reason)
+        engine.setRulePauseReason(reason, enforceForForcedTorrents = meteredLimitReached)
         engine.start(s, vpnBlocked)
     }
 

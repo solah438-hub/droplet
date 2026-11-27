@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -29,7 +30,8 @@ data class TorrentMetaEntity(
     val safExportTreeUri: String = "",
     val safExported: Boolean = false,
     val seedRatioLimitOverride: Float = -1f,
-    val seedTimeLimitOverrideMinutes: Int = -1
+    val seedTimeLimitOverrideMinutes: Int = -1,
+    @ColumnInfo(defaultValue = "-1") val queuePosition: Int = -1
 )
 
 @Entity(tableName = "tmdb_cache")

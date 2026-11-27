@@ -60,7 +60,9 @@ import org.libtorrent4j.alerts.StorageMovedAlert
 import org.libtorrent4j.alerts.StorageMovedFailedAlert
 import org.libtorrent4j.alerts.TorrentErrorAlert
 import org.libtorrent4j.alerts.TorrentFinishedAlert
+import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.info_hash_t
+import org.libtorrent4j.swig.libtorrent
 import org.libtorrent4j.swig.int64_vector
 import org.libtorrent4j.swig.int_vector
 import org.libtorrent4j.swig.ip_filter
@@ -123,7 +125,8 @@ class TorrentEngine(
 
     private val _storageMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val storageMessages: SharedFlow<String> = _storageMessages.asSharedFlow()
-    private val pendingMoves = mutableMapOf<String, Boolean>()
+    private data class PendingStorageMove(val exportAfterMove: Boolean, val relink: Boolean)
+    private val pendingMoves = mutableMapOf<String, PendingStorageMove>()
     private val exportingTorrents = mutableSetOf<String>()
 
     private val _selectedHashForDetails = MutableStateFlow<String?>(null)
@@ -155,6 +158,10 @@ class TorrentEngine(
 
     @Volatile
     private var pausedByRuleReason: String? = null
+
+    @Volatile
+    private var enforcePauseForForcedTorrents = false
+    private var sessionGeneration = 0L
 
     @Volatile
     private var listenPortActual: Int = 0
@@ -235,7 +242,7 @@ class TorrentEngine(
                                     injectDiscoveryTrackersIfEnabled(handle)
                                     val isForced = forceStartMap[hash] ?: existing?.forceStart ?: false
                                     val userPaused = desiredPausedMap[hash] ?: existing?.isPaused ?: false
-                                    if (userPaused || (pausedByRuleReason != null && !isForced)) {
+                                    if (userPaused || isRulePaused(isForced)) {
                                         pauseHandlePersistently(handle)
                                     } else {
                                         resumeHandleActive(handle, isForced)
@@ -270,7 +277,7 @@ class TorrentEngine(
                                 val isForced = forceStartMap[hash] ?: existing?.forceStart ?: false
                                 val userPaused = desiredPausedMap[hash] ?: existing?.isPaused ?: false
                                 findHandle(hash)?.let { h ->
-                                    if (userPaused || (pausedByRuleReason != null && !isForced)) {
+                                    if (userPaused || isRulePaused(isForced)) {
                                         pauseHandlePersistently(h)
                                     } else if (isForced) {
                                         resumeHandleActive(h, forceStart = true)
@@ -338,7 +345,7 @@ class TorrentEngine(
                             val pending = pendingMoves.remove(hash)
                             if (pending != null) {
                                 reportStorageError(hash, "Could not move storage: $message")
-                                if (pending) exportCompletedFiles(hash)
+                                if (pending.exportAfterMove) exportCompletedFiles(hash)
                             }
                         }
                     }
@@ -494,6 +501,7 @@ class TorrentEngine(
             if (vpnBlocked || (settings.vpnKillSwitch &&
                     NetworkDiagnostics.defaultVpnInterface(context) != boundVpnInterface)) return
             sm.start(params)
+            sessionGeneration += 1L
             lastAppliedSettings = settings
             initialized = true
             engineInitError = null
@@ -531,7 +539,7 @@ class TorrentEngine(
                     forEachLiveHandle(sm) { handle ->
                         runCatching {
                             val hash = currentInfoHash(handle)
-                            val params = AddTorrentParams(handle.swig().get_resume_data())
+                            val params = AddTorrentParams(handle.swig().get_resume_data(TorrentHandle.SAVE_INFO_DICT))
                             writeResumeData(hash, AddTorrentParams.writeResumeDataBuf(params))
                         }.onFailure { Log.w(TAG, "Unable to checkpoint torrent before shutdown", it) }
                     }
@@ -579,8 +587,12 @@ class TorrentEngine(
         }
     }
 
-    fun setRulePauseReason(reason: String?) {
-        if (pausedByRuleReason == reason) return
+    private fun isRulePaused(forceStart: Boolean = false): Boolean =
+        vpnBlocked || (pausedByRuleReason != null && (!forceStart || enforcePauseForForcedTorrents))
+
+    fun setRulePauseReason(reason: String?, enforceForForcedTorrents: Boolean = false) {
+        if (pausedByRuleReason == reason && enforcePauseForForcedTorrents == enforceForForcedTorrents) return
+        enforcePauseForForcedTorrents = enforceForForcedTorrents
         pausedByRuleReason = reason
         scope.launch {
             val sm = sessionManager
@@ -592,7 +604,7 @@ class TorrentEngine(
                         val meta = persisted[hash]
                         val isForced = forceStartMap[hash] ?: meta?.forceStart ?: false
                         val userPaused = desiredPausedMap[hash] ?: meta?.isPaused ?: false
-                        if ((reason != null && !isForced) || userPaused) {
+                        if (isRulePaused(isForced) || userPaused) {
                             pauseHandlePersistently(h)
                         } else {
                             if (runCatching { sm.isPaused }.getOrDefault(false)) {
@@ -666,7 +678,7 @@ class TorrentEngine(
 
             val dnParam = extractDisplayNameFromMagnet(magnetUri)
             val displayName = customName?.takeIf { it.isNotBlank() } ?: dnParam ?: hashHex
-            val shouldPause = !startImmediately || pausedByRuleReason != null
+            val shouldPause = !startImmediately || isRulePaused()
             desiredPausedMap[hashHex] = !startImmediately
             forceStartMap[hashHex] = false
 
@@ -891,7 +903,7 @@ class TorrentEngine(
                 handle.unsetFlags(TorrentFlags.DISABLE_PEX)
             }
 
-            val shouldPause = !startImmediately || pausedByRuleReason != null
+            val shouldPause = !startImmediately || isRulePaused()
             desiredPausedMap[infoHash] = !startImmediately
             forceStartMap[infoHash] = false
 
@@ -1044,7 +1056,8 @@ class TorrentEngine(
         category: String = "",
         skipHashCheck: Boolean = false,
         safExportTreeUri: String = "",
-        finalTargetDir: File? = null
+        finalTargetDir: File? = null,
+        filePriorityValues: List<Int> = emptyList()
     ): Result<AddTorrentOutcome> = withContext(engineDispatcher) {
         runCatching {
             if (!saveDir.exists()) saveDir.mkdirs()
@@ -1075,7 +1088,7 @@ class TorrentEngine(
                 )
             }
 
-            val shouldPause = !startImmediately || pausedByRuleReason != null
+            val shouldPause = !startImmediately || isRulePaused()
             desiredPausedMap[hashHex] = !startImmediately
             forceStartMap[hashHex] = false
 
@@ -1084,12 +1097,13 @@ class TorrentEngine(
             }
 
             val numFiles = ti.numFiles()
-            val priorities = if (selectedFileIndices != null) {
-                Array(numFiles) { idx ->
+            val priorities = when {
+                filePriorityValues.size == numFiles && filePriorityValues.all { it in 0..7 } ->
+                    Array(numFiles) { idx -> Priority.fromSwig(filePriorityValues[idx]) }
+                selectedFileIndices != null -> Array(numFiles) { idx ->
                     if (selectedFileIndices.contains(idx)) Priority.DEFAULT else Priority.IGNORE
                 }
-            } else {
-                null
+                else -> null
             }
 
             val effectiveSaveDir = resolveInitialSaveDirectory(saveDir, finalTargetDir)
@@ -1228,7 +1242,7 @@ class TorrentEngine(
         scope.launch {
             repository.updatePaused(infoHash, false)
             val isForced = forceStartMap[infoHash] ?: repository.getTorrent(infoHash)?.forceStart ?: false
-            if (!vpnBlocked && (pausedByRuleReason == null || isForced)) {
+            if (!isRulePaused(isForced)) {
                 sessionManager?.takeIf { runCatching { it.isRunning && it.isPaused }.getOrDefault(false) }?.let {
                     runCatching { it.resume() }
                 }
@@ -1248,15 +1262,15 @@ class TorrentEngine(
         }
         scope.launch {
             repository.updateForceStart(infoHash, forceStart)
-            if (forceStart) {
-                repository.updatePaused(infoHash, false)
+            if (forceStart) repository.updatePaused(infoHash, false)
+            if (forceStart && !isRulePaused(forceStart)) {
                 sessionManager?.takeIf { runCatching { it.isRunning && it.isPaused }.getOrDefault(false) }?.let {
                     runCatching { it.resume() }
                 }
             }
             findHandle(infoHash)?.let { h ->
                 val userPaused = desiredPausedMap[infoHash] ?: repository.getTorrent(infoHash)?.isPaused ?: false
-                if (!forceStart && (userPaused || pausedByRuleReason != null)) {
+                if (userPaused || isRulePaused(forceStart)) {
                     pauseHandlePersistently(h)
                 } else {
                     resumeHandleActive(h, forceStart)
@@ -1314,14 +1328,17 @@ class TorrentEngine(
         }
     }
 
-    fun moveTorrentStorage(infoHash: String, newDir: File) {
+    fun moveTorrentStorage(infoHash: String, newDir: File, relink: Boolean = false) {
         scope.launch {
             val handle = findHandle(infoHash)
             if (handle == null) {
                 reportStorageError(infoHash, "Cannot move storage while the torrent is unavailable")
                 return@launch
             }
-            requestStorageMove(infoHash, handle, newDir, exportAfterMove = false)
+            requestStorageMove(
+                infoHash, handle, newDir, exportAfterMove = false,
+                flags = if (relink) MoveFlags.RESET_SAVE_PATH else MoveFlags.FAIL_IF_EXIST
+            )
         }
     }
 
@@ -1329,7 +1346,8 @@ class TorrentEngine(
         infoHash: String,
         handle: TorrentHandle,
         newDir: File,
-        exportAfterMove: Boolean
+        exportAfterMove: Boolean,
+        flags: MoveFlags = MoveFlags.FAIL_IF_EXIST
     ): Boolean {
         if (pendingMoves.containsKey(infoHash) || exportingTorrents.contains(infoHash)) {
             if (!exportAfterMove) _storageMessages.tryEmit("A storage operation is already in progress")
@@ -1345,9 +1363,26 @@ class TorrentEngine(
             check((destination.isDirectory || destination.mkdirs()) && destination.canWrite()) {
                 "Destination folder is unavailable or unwritable"
             }
-            pendingMoves[infoHash] = exportAfterMove
-            handle.moveStorage(destination.absolutePath, MoveFlags.FAIL_IF_EXIST)
-            _storageMessages.tryEmit("Moving files to ${destination.name}")
+            if (flags == MoveFlags.RESET_SAVE_PATH) {
+                val info = checkNotNull(handle.torrentFile()) { "Torrent metadata is unavailable" }
+                val files = info.files()
+                try {
+                    check((0 until info.numFiles()).any { index ->
+                        if (files.padFileAt(index)) return@any false
+                        val file = File(destination, files.filePath(index)).canonicalFile
+                        file.toPath().startsWith(destination.toPath()) && file.isFile
+                    }) { "No matching torrent files found in this folder" }
+                } finally {
+                    keepAlive(files)
+                    keepAlive(info)
+                }
+            }
+            pendingMoves[infoHash] = PendingStorageMove(exportAfterMove, flags == MoveFlags.RESET_SAVE_PATH)
+            handle.moveStorage(destination.absolutePath, flags)
+            _storageMessages.tryEmit(
+                if (flags == MoveFlags.RESET_SAVE_PATH) "Relinking and verifying files"
+                else "Moving files to ${destination.name}"
+            )
         }.onFailure { error ->
             pendingMoves.remove(infoHash)
             reportStorageError(infoHash, "Could not move storage: ${error.message}")
@@ -1355,12 +1390,17 @@ class TorrentEngine(
     }
 
     private suspend fun onStorageMoved(infoHash: String, path: String) {
-        val exportAfterMove = pendingMoves.remove(infoHash) ?: return
+        val move = pendingMoves.remove(infoHash) ?: return
         repository.completeStorageMove(infoHash, path)
-        findHandle(infoHash)?.let { runCatching { it.saveResumeData() } }
-        _storageMessages.tryEmit("Storage moved to ${File(path).name}")
+        findHandle(infoHash)?.let { handle ->
+            runCatching {
+                if (move.relink) handle.forceRecheck()
+                handle.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+            }
+        }
+        _storageMessages.tryEmit(if (move.relink) "Folder relinked. Verifying files." else "Storage moved to ${File(path).name}")
         pollSessionSnapshot(1)
-        if (exportAfterMove) exportCompletedFiles(infoHash)
+        if (move.exportAfterMove) exportCompletedFiles(infoHash)
     }
 
     fun renameTorrentFile(infoHash: String, fileIndex: Int, newRelativePath: String) {
@@ -1458,6 +1498,35 @@ class TorrentEngine(
         errorMessages.remove(infoHash)
         bencodedMetaCache.remove(infoHash)
         runCatching { repository.deleteTorrent(infoHash) }
+    }
+
+    fun retryTransfer(infoHash: String) {
+        scope.launch {
+            val handle = findHandle(infoHash)
+            if (handle == null) {
+                reportStorageError(infoHash, if (vpnBlocked) VPN_PAUSE_REASON else "Torrent engine is unavailable")
+                return@launch
+            }
+            runCatching {
+                val path = repository.getTorrent(infoHash)?.savePath.orEmpty()
+                check(path.isNotBlank() && File(path).isDirectory && File(path).canWrite()) {
+                    "Reconnect the storage drive or choose a folder with Relink existing files"
+                }
+                handle.swig().clear_error()
+                errorMessages.remove(infoHash)
+                desiredPausedMap[infoHash] = false
+                repository.updatePaused(infoHash, false)
+                val forced = forceStartMap[infoHash] == true
+                if (!isRulePaused(forced)) {
+                    resumeHandleActive(handle, forced)
+                    handle.forceReannounce()
+                    _storageMessages.tryEmit("Retrying transfer")
+                } else {
+                    _storageMessages.tryEmit(pausedByRuleReason ?: "Waiting for transfer rules")
+                }
+                pollSessionSnapshot(1)
+            }.onFailure { reportStorageError(infoHash, it.message ?: "Could not retry transfer") }
+        }
     }
 
     fun recheckTorrent(infoHash: String) {
@@ -1609,6 +1678,47 @@ class TorrentEngine(
         findHandle(infoHash)?.makeMagnetUri()
     }
 
+    suspend fun snapshotQueue(infoHashes: List<String>): Map<String, TorrentQueueSnapshot> =
+        withContext(engineDispatcher) {
+            infoHashes.mapNotNull { hash ->
+                runCatching {
+                    val handle = findHandle(hash)
+                    val params = if (handle != null) {
+                        AddTorrentParams(handle.swig().get_resume_data(TorrentHandle.SAVE_INFO_DICT))
+                    } else {
+                        readResumeParams(hash)
+                    } ?: return@mapNotNull null
+                    val torrent = if (params.torrentInfo?.isValid == true) {
+                        runCatching {
+                            val bytes = libtorrent.write_torrent_file_buf_ex(params.swig())
+                            try { Vectors.byte_vector2bytes(bytes) } finally { bytes.delete() }
+                        }.getOrNull()
+                    } else null
+                    hash to TorrentQueueSnapshot(
+                        queuePosition = handle?.queuePosition() ?: repository.getTorrent(hash)?.queuePosition ?: -1,
+                        filePriorities = params.filePriorities().map { it.swig().toInt() },
+                        magnetUri = handle?.makeMagnetUri().orEmpty(),
+                        torrentBytes = torrent
+                    )
+                }.onFailure { Log.w(TAG, "Could not read queue state for $hash", it) }.getOrNull()
+            }.toMap()
+        }
+
+    private fun readResumeParams(hash: String): AddTorrentParams? {
+        val resume = File(resumeDir, "$hash.resume").takeIf { it.isFile } ?: return null
+        val bytes = Vectors.bytes2byte_vector(resume.readBytes())
+        val error = error_code()
+        try {
+            val params = libtorrent.read_resume_data_ex(bytes, error)
+            if (error.value() == 0) return AddTorrentParams(params)
+            params.delete()
+            return null
+        } finally {
+            bytes.delete()
+            error.delete()
+        }
+    }
+
     fun getTorrentFileBytes(infoHash: String): ByteArray? {
         val cached = File(resumeDir, "$infoHash.torrent")
         return if (cached.exists()) cached.readBytes() else null
@@ -1758,17 +1868,40 @@ class TorrentEngine(
         val saved = runCatching { repository.getAllTorrents() }.getOrElse { emptyList() }
         val disablePex = lastAppliedSettings?.enablePex == false
         val swigSession = sm.swig()
-        for (entity in saved) {
+        val sorted = saved.sortedWith(compareBy<TorrentMetaEntity> {
+            it.queuePosition.takeIf { position -> position >= 0 } ?: Int.MAX_VALUE
+        }.thenBy { it.addedAtMillis })
+        for (entity in sorted) {
             if (!isSessionRunning()) break
             val torrentFile = File(resumeDir, "${entity.infoHash}.torrent")
             val resumeFile = File(resumeDir, "${entity.infoHash}.resume")
             val saveDir = File(entity.savePath).apply { runCatching { if (!exists()) mkdirs() } }
             val isForced = entity.forceStart
-            val shouldPause = entity.isPaused || (pausedByRuleReason != null && !isForced)
+            val shouldPause = entity.isPaused || isRulePaused(isForced)
             desiredPausedMap[entity.infoHash] = entity.isPaused
             forceStartMap[entity.infoHash] = entity.forceStart
             runCatching {
-                if (torrentFile.exists()) {
+                val resume = if (swigSession != null && resumeFile.isFile) {
+                    runCatching { readResumeParams(entity.infoHash) }.getOrNull()
+                } else null
+                if (resume != null && swigSession != null &&
+                    (resume.torrentInfo?.isValid == true || torrentFile.isFile || entity.magnetOrSourceUri.isNotBlank())) {
+                    if (resume.torrentInfo?.isValid != true && torrentFile.isFile) {
+                        resume.torrentInfo = TorrentInfo(torrentFile)
+                    }
+                    registerStoredHash(resume.infoHashes.swig(), entity.infoHash)
+                    resume.savePath = saveDir.absolutePath
+                    resume.flags = applyPausedFlagsToParams(
+                        baseFlags = resume.flags,
+                        sequential = entity.sequentialDownload,
+                        disablePex = disablePex,
+                        shouldPause = shouldPause,
+                        forceStart = isForced,
+                        superSeeding = entity.superSeeding
+                    )
+                    swigSession.async_add_torrent(resume.swig())
+                    keepAlive(resume)
+                } else if (torrentFile.exists()) {
                     val ti = TorrentInfo(torrentFile)
                     try {
                         registerStoredHash(ti.infoHashes().swig(), entity.infoHash)
@@ -1855,7 +1988,7 @@ class TorrentEngine(
         val sm = sessionManager ?: return
         if (!isSessionRunning()) return
         forEachLiveHandle(sm) { h ->
-            runCatching { h.saveResumeData() }
+            runCatching { h.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
         }
     }
 
@@ -2013,7 +2146,11 @@ class TorrentEngine(
             pausedByRuleReason = if (vpnBlocked) VPN_PAUSE_REASON else pausedByRuleReason,
             engineError = engineInitError,
             primaryActiveHash = primaryHash,
-            activeTransferSummary = activeSummary
+            activeTransferSummary = activeSummary,
+            sessionTrafficBytes = if (running && sm != null) {
+                runCatching { (sm.totalDownload() + sm.totalUpload()).coerceAtLeast(0L) }.getOrDefault(0L)
+            } else 0L,
+            sessionGeneration = sessionGeneration
         )
 
         val watched = _selectedHashForDetails.value

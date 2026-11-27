@@ -96,6 +96,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1358,6 +1359,7 @@ fun FetchingMagnetMetadataDialog(
 fun TorrentPreviewDialog(
     preview: ParsedTorrentFilePreview,
     defaultSavePath: String,
+    stagingPath: String,
     defaultSequential: Boolean,
     initialStartNow: Boolean = true,
     categories: List<CategoryEntity> = emptyList(),
@@ -1408,10 +1410,15 @@ fun TorrentPreviewDialog(
     val selectedBytes = remember(preview.files, selectedIndices) {
         preview.files.filter { selectedIndices.contains(it.index) }.sumOf { it.sizeBytes }
     }
-    val freeBytes = remember(savePath) {
-        if (savePath.startsWith("content://")) -1L
-        else StorageUtils.getStorageFreeSpaceBytes(savePath)
+    val storagePreview by produceState(initialValue = (-1L to false), savePath, stagingPath) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val direct = if (savePath.startsWith("content://")) {
+                StorageUtils.resolveTreeUriToPosixPath(context, savePath)
+            } else savePath
+            StorageUtils.getStorageFreeSpaceBytes(direct ?: stagingPath) to (direct == null)
+        }
     }
+    val (freeBytes, usesStaging) = storagePreview
     val lowSpaceWarning = freeBytes in 0L until selectedBytes
 
     AlertDialog(
@@ -1504,6 +1511,14 @@ fun TorrentPreviewDialog(
                             color = if (lowSpaceWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                if (usesStaging) {
+                    Text(
+                        "This folder needs a copy after download. Keep ${Formatters.formatBytes(selectedBytes)} free in both storage locations.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 if (categories.isNotEmpty()) {

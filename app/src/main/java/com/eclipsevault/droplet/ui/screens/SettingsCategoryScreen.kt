@@ -127,7 +127,7 @@ fun SettingsCategoryScreen(
     onUnbanPeer: (String) -> Unit = {},
     onClearBannedPeers: () -> Unit = {},
     onExportBackup: (Uri) -> Unit = {},
-    onImportBackup: (Uri) -> Unit = {},
+    onImportBackup: (Uri, String?) -> Unit = { _, _ -> },
     onResetPreferences: () -> Unit,
     onShutdownEngine: () -> Unit,
     onRestartEngine: () -> Unit
@@ -1224,6 +1224,7 @@ private fun PowerSettingsContent(
     onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit,
     onOpenSchedule: () -> Unit
 ) {
+    var budget by remember(settings.meteredLimitMiB) { mutableStateOf(settings.meteredLimitMiB.toString()) }
     OneUiSectionCard {
         OneUiSwitchRow(
             title = "Wi-Fi / unmetered networks only",
@@ -1231,6 +1232,36 @@ private fun PowerSettingsContent(
             checked = settings.wifiOnly,
             onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_WIFI_ONLY] = v } }
         )
+        OneUiDivider()
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Daily metered data budget", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Counts uploads and downloads on metered networks. Usage resets at midnight. Set 0 for unlimited.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = budget,
+                onValueChange = { budget = it.filter(Char::isDigit).take(6) },
+                label = { Text("Budget in MiB") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            val limit = budget.toIntOrNull()?.takeIf { it in 0..100_000 }
+            Button(
+                onClick = { if (limit != null) onUpdateSetting { it[SettingsRepository.KEY_METERED_LIMIT_MIB] = limit } },
+                enabled = limit != null && limit != settings.meteredLimitMiB
+            ) { Text("Save budget") }
+            if (settings.meteredLimitMiB > 0) {
+                val overriding = settings.meteredOverrideUntilMillis > System.currentTimeMillis()
+                TextButton(onClick = {
+                    onUpdateSetting {
+                        it[SettingsRepository.KEY_METERED_OVERRIDE_UNTIL] =
+                            if (overriding) 0L else System.currentTimeMillis() + 60 * 60 * 1000L
+                    }
+                }) { Text(if (overriding) "End temporary override" else "Allow one extra hour") }
+            }
+        }
         OneUiDivider()
         OneUiSwitchRow(
             title = "Download only while charging",
@@ -1607,8 +1638,10 @@ private fun DiagnosticsSettingsContent(
 @Composable
 private fun BackupSettingsContent(
     onExportBackup: (Uri) -> Unit,
-    onImportBackup: (Uri) -> Unit
+    onImportBackup: (Uri, String?) -> Unit
 ) {
+    var selectedBackup by remember { mutableStateOf<Uri?>(null) }
+    var chooseRestoreFolder by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -1617,14 +1650,42 @@ private fun BackupSettingsContent(
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) onImportBackup(uri)
+        if (uri != null) selectedBackup = uri
+    }
+
+    if (chooseRestoreFolder) {
+        FolderPickerDialog(
+            initialPath = "",
+            title = "Choose a folder for restored torrents",
+            onSelectPosixPath = { path ->
+                selectedBackup?.let { onImportBackup(it, path) }
+                selectedBackup = null
+                chooseRestoreFolder = false
+            },
+            onDismiss = { chooseRestoreFolder = false }
+        )
+    } else if (selectedBackup != null) {
+        AlertDialog(
+            onDismissRequest = { selectedBackup = null },
+            title = { Text("Restore torrent queue") },
+            text = { Text("Use the saved storage paths or choose a new folder. Droplet can verify any existing files it finds there.") },
+            confirmButton = {
+                TextButton(onClick = { chooseRestoreFolder = true }) { Text("Choose folder") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    selectedBackup?.let { onImportBackup(it, null) }
+                    selectedBackup = null
+                }) { Text("Use saved paths") }
+            }
+        )
     }
 
     OneUiSectionCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Droplet JSON Backup", style = MaterialTheme.typography.titleSmall)
             Text(
-                text = "Export or restore your Droplet settings, download categories, RSS feed rules, and banned peer IPs as a portable JSON file.",
+                text = "Save your torrent queue, file priorities, settings, categories, and RSS rules as JSON. Downloaded files stay in their folders.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

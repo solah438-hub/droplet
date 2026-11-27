@@ -1413,10 +1413,12 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     fun exportBackupToUri(destUri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val torrents = repository.getAllTorrents()
                 val jsonString = BackupManager.exportToJson(
                     settings = settings.value,
                     categories = repository.getAllCategories(),
-                    torrents = repository.getAllTorrents(),
+                    torrents = torrents,
+                    queueState = engine.snapshotQueue(torrents.map { it.infoHash }),
                     episodeMappings = repository.getAllEpisodeMappings(),
                     rssFeeds = repository.getAllRssFeeds(),
                     bannedPeers = repository.getBannedPeers(),
@@ -1433,12 +1435,17 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun importBackupFromUri(sourceUri: Uri) {
+    fun importBackupFromUri(sourceUri: Uri, restoreFolder: String? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val raw = app.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
                     ?: error("Cannot read backup file")
                 val payload = BackupManager.parseBackupJson(raw).getOrThrow()
+                val remappedFolder = restoreFolder?.let { path ->
+                    File(path).also {
+                        check(StorageUtils.isDirectoryPosixWritable(it)) { "Restore folder is unavailable or unwritable" }
+                    }
+                }
 
                 val bs = payload.settings
                 settingsRepo.update { prefs ->
@@ -1452,10 +1459,11 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_TMDB_API_KEY] = bs.tmdbApiKey
                     prefs[SettingsRepository.KEY_CUSTOM_APP_PACKAGE] = bs.customAppPackage
                     prefs[SettingsRepository.KEY_CUSTOM_APP_LABEL] = bs.customAppLabel
-                    if (bs.defaultSavePath.isNotBlank()) {
-                        prefs[SettingsRepository.KEY_DEFAULT_SAVE_PATH] = bs.defaultSavePath
+                    if (bs.defaultSavePath.isNotBlank() || remappedFolder != null) {
+                        prefs[SettingsRepository.KEY_DEFAULT_SAVE_PATH] = remappedFolder?.absolutePath ?: bs.defaultSavePath
+                        if (remappedFolder != null) prefs.remove(SettingsRepository.KEY_DEFAULT_SAVE_TREE_URI)
                     }
-                    prefs[SettingsRepository.KEY_USE_INCOMPLETE_DIR] = bs.useIncompleteDir
+                    prefs[SettingsRepository.KEY_USE_INCOMPLETE_DIR] = bs.useIncompleteDir && remappedFolder == null
                     if (bs.incompleteSavePath.isNotBlank()) {
                         prefs[SettingsRepository.KEY_INCOMPLETE_SAVE_PATH] = bs.incompleteSavePath
                     }
@@ -1507,6 +1515,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_SEED_TIME_LIMIT_MIN] = bs.seedTimeLimitMinutes
                     prefs[SettingsRepository.KEY_REMOVE_ON_SEED_LIMIT] = bs.removeTorrentOnSeedLimit
                     prefs[SettingsRepository.KEY_WIFI_ONLY] = bs.wifiOnly
+                    prefs[SettingsRepository.KEY_METERED_LIMIT_MIB] = bs.meteredLimitMiB
                     prefs[SettingsRepository.KEY_CHARGING_ONLY] = bs.chargingOnly
                     prefs[SettingsRepository.KEY_LOW_BATTERY_PAUSE] = bs.pauseOnLowBattery
                     prefs[SettingsRepository.KEY_LOW_BATTERY_THRESHOLD] = bs.lowBatteryThreshold
@@ -1522,7 +1531,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 payload.categories.forEach { c ->
-                    repository.saveCategory(CategoryEntity(c.name, c.colorHex, c.savePath))
+                    val path = if (c.savePath.isBlank()) "" else remappedFolder?.absolutePath ?: c.savePath
+                    repository.saveCategory(CategoryEntity(c.name, c.colorHex, path))
                 }
                 payload.bannedPeers.forEach { bp ->
                     repository.banPeerIp(bp.ip, bp.reason)
@@ -1539,7 +1549,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                                 includeRegex = rf.includeRegex,
                                 excludeRegex = rf.excludeRegex,
                                 category = rf.category,
-                                savePath = rf.savePath
+                                savePath = if (rf.savePath.isBlank()) "" else remappedFolder?.absolutePath ?: rf.savePath
                             )
                         )
                         restoredFeeds++
@@ -1550,8 +1560,11 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 var restoredTorrents = 0
-                payload.torrents.forEach { t ->
-                    val targetDir = resolveSaveDir(t.targetSavePath.ifBlank { t.savePath })
+                val ordered = payload.torrents.sortedBy { it.queuePosition.takeIf { position -> position >= 0 } ?: Int.MAX_VALUE }
+                ordered.forEach { t ->
+                    val targetDir = remappedFolder ?: resolveSaveDir(t.savePath)
+                    val finalDir = t.targetSavePath.takeIf { it.isNotBlank() && remappedFolder == null }?.let(::resolveSaveDir)
+                    val safTree = if (remappedFolder == null) t.safExportTreeUri else ""
                     val addedHash: String? = if (t.torrentFileBase64.isNotBlank()) {
                         val bytes = runCatching { Base64.decode(t.torrentFileBase64, Base64.DEFAULT) }.getOrNull()
                         if (bytes != null) {
@@ -1562,7 +1575,9 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                                 sequential = t.sequentialDownload,
                                 startImmediately = !t.isPaused,
                                 category = t.category,
-                                safExportTreeUri = t.safExportTreeUri
+                                safExportTreeUri = safTree,
+                                finalTargetDir = finalDir,
+                                filePriorityValues = t.filePriorities
                             ).getOrNull()?.infoHash
                         } else null
                     } else if (t.magnetOrSourceUri.isNotBlank()) {
@@ -1573,7 +1588,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                             startImmediately = !t.isPaused,
                             customName = t.name,
                             category = t.category,
-                            safExportTreeUri = t.safExportTreeUri
+                            safExportTreeUri = safTree,
+                            finalTargetDir = finalDir
                         ).getOrNull()?.infoHash
                     } else null
 
@@ -1591,7 +1607,9 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
-                "Restored $restoredTorrents torrents, $restoredFeeds RSS feeds, ${payload.categories.size} categories"
+                val skipped = payload.torrents.size - restoredTorrents
+                val result = "Restored $restoredTorrents torrents, $restoredFeeds RSS feeds, ${payload.categories.size} categories"
+                if (skipped > 0) "$result · $skipped torrents could not be restored" else result
             }.onSuccess { msg ->
                 _snackbarMessage.tryEmit(msg)
             }.onFailure { err ->
@@ -1816,7 +1834,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     fun queueDown(infoHash: String) = engine.queueDown(infoHash)
     fun queueBottom(infoHash: String) = engine.queueBottom(infoHash)
 
-    fun moveTorrentStorage(infoHash: String, newPathOrTreeUri: String) {
+    fun moveTorrentStorage(infoHash: String, newPathOrTreeUri: String, relink: Boolean = false) {
         val trimmed = newPathOrTreeUri.trim()
         if (trimmed.isBlank()) return
         val dir = if (trimmed.startsWith("content://")) {
@@ -1829,8 +1847,10 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         } else {
             File(trimmed)
         }
-        engine.moveTorrentStorage(infoHash, dir)
+        engine.moveTorrentStorage(infoHash, dir, relink)
     }
+
+    fun retryTransfer(infoHash: String) = engine.retryTransfer(infoHash)
 
     fun retryStorageExport(infoHash: String) = engine.retryStorageExport(infoHash)
 

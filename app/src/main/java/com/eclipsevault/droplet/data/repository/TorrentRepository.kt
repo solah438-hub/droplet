@@ -117,7 +117,8 @@ class TorrentRepository(database: DropletDatabase) {
                 uploadedBytes = item.uploadedBytes,
                 progress = item.progress,
                 stateName = item.state.name,
-                lastError = item.errorMessage
+                lastError = item.errorMessage,
+                queuePosition = item.queuePosition
             )
         }
     }

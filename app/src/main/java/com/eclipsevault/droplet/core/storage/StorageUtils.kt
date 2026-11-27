@@ -4,7 +4,9 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.os.StatFs
 import android.provider.DocumentsContract
 import java.io.File
@@ -62,8 +64,16 @@ object StorageUtils {
 
     fun listQuickStorageRoots(context: Context): List<StorageQuickRoot> {
         val candidates = linkedSetOf<Pair<String, File>>()
-        runCatching { context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) }.getOrNull()?.let {
-            candidates.add("App External Downloads" to it)
+        context.getExternalFilesDirs(Environment.DIRECTORY_DOWNLOADS).filterNotNull().forEach { directory ->
+            if (Environment.getExternalStorageState(directory) == Environment.MEDIA_MOUNTED) {
+                val volume = context.getSystemService(StorageManager::class.java)?.getStorageVolume(directory)
+                val label = if (Environment.isExternalStorageRemovable(directory)) {
+                    "${volume?.getDescription(context) ?: "Removable storage"} · Droplet Downloads"
+                } else {
+                    "App External Downloads"
+                }
+                candidates.add(label to directory)
+            }
         }
         candidates.add("App Internal Downloads" to File(context.filesDir, "DropletDownloads"))
         runCatching {
@@ -108,8 +118,7 @@ object StorageUtils {
     }
 
     /**
-     * Resolves a SAF tree URI to a writable POSIX path on primary external storage when permitted
-     * by the device's storage layer; returns null when SAF export should be used instead.
+     * Resolves a mounted primary or removable volume when the app can write through its filesystem path.
      */
     fun resolveTreeUriToPosixPath(context: Context, treeUriString: String): String? {
         if (treeUriString.isBlank()) return null
@@ -127,11 +136,18 @@ object StorageUtils {
             val relPath = parts.getOrElse(1) { "" }.trim('/')
             val baseDir = if (volume.equals("primary", ignoreCase = true)) {
                 Environment.getExternalStorageDirectory()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.getSystemService(StorageManager::class.java)?.storageVolumes
+                    ?.firstOrNull { it.uuid.equals(volume, ignoreCase = true) && it.state == Environment.MEDIA_MOUNTED }
+                    ?.directory ?: return@runCatching null
             } else {
-                File("/storage/$volume")
-            }
-            val target = if (relPath.isEmpty()) baseDir else File(baseDir, relPath)
-            if (isDirectoryPosixWritable(target)) target.absolutePath else null
+                if (!volume.matches(Regex("[A-Za-z0-9-]+"))) return@runCatching null
+                File("/storage/$volume").takeIf { it.isDirectory } ?: return@runCatching null
+            }.canonicalFile
+            val target = File(baseDir, relPath).canonicalFile
+            if (target.toPath().startsWith(baseDir.toPath()) && isDirectoryPosixWritable(target)) {
+                target.absolutePath
+            } else null
         }.getOrNull()
     }
 

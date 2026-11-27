@@ -86,6 +86,7 @@ interface TorrentDao {
             progress = :progress,
             stateName = :stateName,
             lastError = :lastError,
+            queuePosition = :queuePosition,
             updatedAtMillis = :updatedAt
         WHERE infoHash = :infoHash
         """
@@ -99,6 +100,7 @@ interface TorrentDao {
         progress: Float,
         stateName: String,
         lastError: String?,
+        queuePosition: Int,
         updatedAt: Long = System.currentTimeMillis()
     )
 
@@ -231,7 +233,7 @@ interface BannedPeerDao {
         WatchImportedEntity::class,
         BannedPeerEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class DropletDatabase : RoomDatabase() {
@@ -338,6 +340,12 @@ abstract class DropletDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE torrents ADD COLUMN queuePosition INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
         fun getInstance(context: Context): DropletDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -345,7 +353,7 @@ abstract class DropletDatabase : RoomDatabase() {
                     DropletDatabase::class.java,
                     "droplet.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

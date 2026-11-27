@@ -462,6 +462,8 @@ private fun DropletAppShell(
             onQueueBottom = { viewModel.queueBottom(it) },
             onMoveStorage = { hash, dest -> viewModel.moveTorrentStorage(hash, dest) },
             onRetryStorageExport = viewModel::retryStorageExport,
+            onRelinkStorage = { hash, destination -> viewModel.moveTorrentStorage(hash, destination, relink = true) },
+            onRetryTransfer = viewModel::retryTransfer,
             onSetSeedLimits = { hash, ratio, mins -> viewModel.setTorrentSeedLimits(hash, ratio, mins) },
             onConnectPeer = { hash, ip, port -> viewModel.connectPeer(hash, ip, port) },
             onBanPeerIp = { ip -> viewModel.banPeerIp(ip) },
@@ -931,6 +933,7 @@ private fun DropletAppShell(
         TorrentPreviewDialog(
             preview = preview,
             defaultSavePath = viewModel.previewInitialSavePath(preview),
+            stagingPath = settings.defaultSavePath,
             defaultSequential = viewModel.previewInitialSequential(preview),
             initialStartNow = viewModel.previewInitialStartNow(preview),
             categories = categories,

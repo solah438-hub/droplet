@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.eclipsevault.droplet.ui.theme.AppThemeMode
@@ -111,6 +112,8 @@ data class DropletSettings(
     val removeTorrentOnSeedLimit: Boolean = false,
     // Power & Scheduling
     val wifiOnly: Boolean = false,
+    val meteredLimitMiB: Int = 0,
+    val meteredOverrideUntilMillis: Long = 0L,
     val chargingOnly: Boolean = false,
     val pauseOnLowBattery: Boolean = true,
     val lowBatteryThreshold: Int = 15,
@@ -220,6 +223,8 @@ class SettingsRepository(private val context: Context) {
                 seedTimeLimitMinutes = prefs[KEY_SEED_TIME_LIMIT_MIN] ?: 0,
                 removeTorrentOnSeedLimit = prefs[KEY_REMOVE_ON_SEED_LIMIT] ?: false,
                 wifiOnly = prefs[KEY_WIFI_ONLY] ?: false,
+                meteredLimitMiB = (prefs[KEY_METERED_LIMIT_MIB] ?: 0).coerceIn(0, 100_000),
+                meteredOverrideUntilMillis = prefs[KEY_METERED_OVERRIDE_UNTIL] ?: 0L,
                 chargingOnly = prefs[KEY_CHARGING_ONLY] ?: false,
                 pauseOnLowBattery = prefs[KEY_LOW_BATTERY_PAUSE] ?: true,
                 lowBatteryThreshold = prefs[KEY_LOW_BATTERY_THRESHOLD] ?: 15,
@@ -307,6 +312,8 @@ class SettingsRepository(private val context: Context) {
         val KEY_SEED_TIME_LIMIT_MIN = intPreferencesKey("seed_time_limit_min")
         val KEY_REMOVE_ON_SEED_LIMIT = booleanPreferencesKey("remove_on_seed_limit")
         val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only")
+        val KEY_METERED_LIMIT_MIB = intPreferencesKey("metered_limit_mib")
+        val KEY_METERED_OVERRIDE_UNTIL = longPreferencesKey("metered_override_until")
         val KEY_CHARGING_ONLY = booleanPreferencesKey("charging_only")
         val KEY_LOW_BATTERY_PAUSE = booleanPreferencesKey("low_battery_pause")
         val KEY_LOW_BATTERY_THRESHOLD = intPreferencesKey("low_battery_threshold")

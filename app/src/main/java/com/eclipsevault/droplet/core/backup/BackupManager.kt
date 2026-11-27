@@ -8,6 +8,7 @@ import com.eclipsevault.droplet.data.db.EpisodeMappingEntity
 import com.eclipsevault.droplet.data.db.RssFeedEntity
 import com.eclipsevault.droplet.data.db.TorrentMetaEntity
 import com.eclipsevault.droplet.data.settings.DropletSettings
+import com.eclipsevault.droplet.core.torrent.TorrentQueueSnapshot
 import com.eclipsevault.droplet.data.settings.EncryptionMode
 import com.eclipsevault.droplet.data.settings.ProxyTypeOption
 import com.eclipsevault.droplet.data.settings.TorrentDetailMode
@@ -34,7 +35,9 @@ data class BackupTorrentEntry(
     val safExportTreeUri: String = "",
     val seedRatioLimitOverride: Float = -1f,
     val seedTimeLimitOverrideMinutes: Int = -1,
-    val torrentFileBase64: String = ""
+    val torrentFileBase64: String = "",
+    val filePriorities: List<Int> = emptyList(),
+    val queuePosition: Int = -1
 )
 
 @Serializable
@@ -127,6 +130,7 @@ data class BackupSettingsSnapshot(
     val seedTimeLimitMinutes: Int = 0,
     val removeTorrentOnSeedLimit: Boolean = false,
     val wifiOnly: Boolean = false,
+    val meteredLimitMiB: Int = 0,
     val chargingOnly: Boolean = false,
     val pauseOnLowBattery: Boolean = true,
     val lowBatteryThreshold: Int = 15,
@@ -169,18 +173,20 @@ object BackupManager {
         episodeMappings: List<EpisodeMappingEntity>,
         rssFeeds: List<RssFeedEntity>,
         bannedPeers: List<BannedPeerEntity>,
+        queueState: Map<String, TorrentQueueSnapshot> = emptyMap(),
         torrentBytesProvider: (String) -> ByteArray?
     ): String {
         val payload = DropletBackupPayload(
             settings = settings.toBackupSnapshot(),
             categories = categories.map { BackupCategoryEntry(it.name, it.colorHex, it.savePath) },
             torrents = torrents.map { t ->
-                val raw = torrentBytesProvider(t.infoHash)
+                val snapshot = queueState[t.infoHash]
+                val raw = snapshot?.torrentBytes ?: torrentBytesProvider(t.infoHash)
                 BackupTorrentEntry(
                     infoHash = t.infoHash,
                     name = t.name,
                     savePath = t.savePath,
-                    magnetOrSourceUri = t.magnetOrSourceUri,
+                    magnetOrSourceUri = t.magnetOrSourceUri.ifBlank { snapshot?.magnetUri.orEmpty() },
                     isPaused = t.isPaused,
                     sequentialDownload = t.sequentialDownload,
                     firstLastPiecePriority = t.firstLastPiecePriority,
@@ -195,7 +201,9 @@ object BackupManager {
                     seedTimeLimitOverrideMinutes = t.seedTimeLimitOverrideMinutes,
                     torrentFileBase64 = if (raw != null && raw.isNotEmpty()) {
                         Base64.encodeToString(raw, Base64.NO_WRAP)
-                    } else ""
+                    } else "",
+                    filePriorities = snapshot?.filePriorities.orEmpty(),
+                    queuePosition = snapshot?.queuePosition ?: t.queuePosition
                 )
             },
             episodeMappings = episodeMappings.map {
@@ -278,6 +286,7 @@ object BackupManager {
         seedTimeLimitMinutes = seedTimeLimitMinutes,
         removeTorrentOnSeedLimit = removeTorrentOnSeedLimit,
         wifiOnly = wifiOnly,
+        meteredLimitMiB = meteredLimitMiB,
         chargingOnly = chargingOnly,
         pauseOnLowBattery = pauseOnLowBattery,
         lowBatteryThreshold = lowBatteryThreshold,

@@ -156,7 +156,16 @@ data class SessionStatsUi(
     val pausedByRuleReason: String? = null,
     val engineError: String? = null,
     val primaryActiveHash: String? = null,
-    val activeTransferSummary: String = ""
+    val activeTransferSummary: String = "",
+    val sessionTrafficBytes: Long = 0L,
+    val sessionGeneration: Long = 0L
+)
+
+data class TorrentQueueSnapshot(
+    val queuePosition: Int,
+    val filePriorities: List<Int>,
+    val magnetUri: String,
+    val torrentBytes: ByteArray?
 )
 
 data class CreateTorrentRequest(
