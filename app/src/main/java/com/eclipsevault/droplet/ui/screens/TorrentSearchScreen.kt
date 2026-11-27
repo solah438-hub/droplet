@@ -72,11 +72,10 @@ fun TorrentSearchScreen(
     isSearching: Boolean,
     errorMessage: String?,
     selectedSource: TorrentSearchSource,
-    torznabConfigured: Boolean,
+    unavailableSources: List<String>,
     onSourceChange: (TorrentSearchSource) -> Unit,
     onSearch: (String) -> Unit,
     onAddResult: (SearchResultUi, Boolean) -> Unit,
-    onOpenNetworkSettings: () -> Unit,
     onBack: () -> Unit
 ) {
     var query by androidx.compose.runtime.saveable.rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
@@ -107,11 +106,7 @@ fun TorrentSearchScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
-                actions = {
-                    IconButton(onClick = onOpenNetworkSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Configure search sources")
-                    }
-                }
+
             )
         }
     ) { innerPadding ->
@@ -182,30 +177,7 @@ fun TorrentSearchScreen(
                     }
                 }
 
-                if (selectedSource == TorrentSearchSource.TORZNAB && !torznabConfigured) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Configure a custom Torznab / Jackett / Prowlarr API endpoint in Settings to enable private or custom indexers.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onOpenNetworkSettings) {
-                                Text("Configure")
-                            }
-                        }
-                    }
-                }
+                if (unavailableSources.isNotEmpty()) Text("Unavailable: " + unavailableSources.joinToString(), modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
 
                 if (results.isNotEmpty()) {
                     OutlinedTextField(minSize, { minSize = it.filter(Char::isDigit).take(10) }, label = { Text("Minimum size (MiB)") },
@@ -242,7 +214,7 @@ fun TorrentSearchScreen(
                             Text(
                                 text = if (results.isNotEmpty()) "No results match the size filter."
                                 else if (hasSearched) "No matching torrents found."
-                                else "Search Internet Archive, Academic Torrents, or a configured Torznab indexer.",
+                                else "Search public torrents across Knaben and Bitsearch.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center

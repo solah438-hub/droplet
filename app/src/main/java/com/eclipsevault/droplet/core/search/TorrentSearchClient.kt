@@ -1,23 +1,26 @@
 package com.eclipsevault.droplet.core.search
 
+import com.eclipsevault.droplet.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
-import org.w3c.dom.Element
-import org.w3c.dom.Node
-import org.xml.sax.InputSource
-import java.io.StringReader
+import java.util.Locale
 import java.util.concurrent.TimeUnit
-import javax.xml.parsers.DocumentBuilderFactory
 
 enum class TorrentSearchSource(val label: String) {
-    ALL("All Sources"),
-    INTERNET_ARCHIVE("Internet Archive"),
-    ACADEMIC("Academic Torrents"),
-    TORZNAB("Custom Torznab")
+    ALL("All sources"),
+    KNABEN("Knaben"),
+    BITSEARCH("Bitsearch")
 }
 
 data class SearchResultUi(
@@ -32,211 +35,91 @@ data class SearchResultUi(
     val categoryLabel: String = ""
 )
 
-class TorrentSearchClient(private val cacheDirectory: java.io.File? = null) {
+data class PublicTorrentResults(val items: List<SearchResultUi>, val unavailableSources: List<String>)
 
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
-    }
-
-    private val academic by lazy { cacheDirectory?.let { AcademicTorrentIndex(it, client) } }
-
-    suspend fun search(
-        query: String,
-        source: TorrentSearchSource,
-        torznabUrl: String,
-        torznabApiKey: String
-    ): Result<List<SearchResultUi>> = withContext(Dispatchers.IO) {
-        val cleanQuery = query.trim()
-        if (cleanQuery.isBlank()) return@withContext Result.success(emptyList())
-
-        val results = mutableListOf<SearchResultUi>()
-        var lastError: Throwable? = null
-        var succeeded = false
-
-        if (source == TorrentSearchSource.ALL || source == TorrentSearchSource.INTERNET_ARCHIVE) {
-            runCatching { searchInternetArchive(cleanQuery) }
-                .onSuccess { succeeded = true; results.addAll(it) }
-                .onFailure { lastError = it }
-        }
-
-        if (source == TorrentSearchSource.ALL || source == TorrentSearchSource.ACADEMIC) {
-            runCatching { checkNotNull(academic).search(cleanQuery) }
-                .onSuccess { succeeded = true; results.addAll(it) }
-                .onFailure { lastError = it }
-        }
-
-        if ((source == TorrentSearchSource.ALL || source == TorrentSearchSource.TORZNAB) &&
-            torznabUrl.isNotBlank()
-        ) {
-            runCatching { searchTorznab(cleanQuery, torznabUrl, torznabApiKey) }
-                .onSuccess { succeeded = true; results.addAll(it) }
-                .onFailure { lastError = it }
-        } else if (source == TorrentSearchSource.TORZNAB && torznabUrl.isBlank()) {
-            return@withContext Result.failure(
-                IllegalStateException("Configure your Torznab / Jackett / Prowlarr URL in Settings first")
-            )
-        }
-
-        if (!succeeded && lastError != null) {
-            Result.failure(lastError!!)
-        } else {
-            Result.success(results.distinctBy { it.downloadUrl }.sortedByDescending { it.seeders })
-        }
-    }
-
-    private fun searchInternetArchive(query: String): List<SearchResultUi> {
-        val url = "https://archive.org/advancedsearch.php".toHttpUrlOrNull()!!
-            .newBuilder()
-            .addQueryParameter("q", "$query AND mediatype:(software OR movies OR audio OR data)")
-            .addQueryParameter("fl[]", "identifier")
-            .addQueryParameter("fl[]", "title")
-            .addQueryParameter("fl[]", "item_size")
-            .addQueryParameter("fl[]", "downloads")
-            .addQueryParameter("fl[]", "mediatype")
-            .addQueryParameter("rows", "25")
-            .addQueryParameter("page", "1")
-            .addQueryParameter("output", "json")
-            .build()
-
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Droplet-BitTorrent/1.4")
-            .build()
-
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("Internet Archive HTTP ${resp.code}")
-            val body = resp.body?.string() ?: error("Empty search response")
-            val json = JSONObject(body)
-            val docs = json.optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
-            val list = ArrayList<SearchResultUi>(docs.length())
-            for (i in 0 until docs.length()) {
-                val doc = docs.optJSONObject(i) ?: continue
-                val id = doc.optString("identifier").takeIf { it.isNotBlank() } ?: continue
-                val title = doc.optString("title", id).ifBlank { id }
-                val size = doc.optLong("item_size", 0L).coerceAtLeast(0L)
-                val mediaType = doc.optString("mediatype", "")
-                val torrentUrl = "https://archive.org/download/$id/${id}_archive.torrent"
-                list.add(
-                    SearchResultUi(
-                        id = "ia_$id",
-                        title = title,
-                        downloadUrl = torrentUrl,
-                        isMagnet = false,
-                        sizeBytes = size,
-                        seeders = -1,
-                        leechers = -1,
-                        source = "Internet Archive",
-                        categoryLabel = mediaType
-                    )
-                )
-            }
-            return list
-        }
-    }
-
-    private fun searchTorznab(query: String, baseUrl: String, apiKey: String): List<SearchResultUi> {
-        val parsed = baseUrl.trim().toHttpUrlOrNull()
-            ?: error("Invalid Torznab URL")
-        val url = parsed.newBuilder()
-            .addQueryParameter("t", "search")
-            .addQueryParameter("q", query)
-            .apply {
-                if (apiKey.isNotBlank()) addQueryParameter("apikey", apiKey.trim())
-            }
-            .build()
-
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Droplet-BitTorrent/1.4")
-            .build()
-
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("Torznab HTTP ${resp.code}")
-            val xml = resp.body?.string() ?: error("Empty Torznab response")
-            return parseTorznabXml(xml)
-        }
-    }
-
-    fun parseTorznabXml(xml: String): List<SearchResultUi> {
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = false
-            isExpandEntityReferences = false
-            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-        }
-        val doc = factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
-        val items = doc.getElementsByTagName("item")
-        val out = mutableListOf<SearchResultUi>()
-
-        for (i in 0 until items.length) {
-            val itemEl = items.item(i) as? Element ?: continue
-            var title = ""
-            var link = ""
-            var enclosure = ""
-            var magnet = ""
-            var size = 0L
-            var seeders = -1
-            var leechers = -1
-            var category = ""
-
-            val children = itemEl.childNodes
-            for (j in 0 until children.length) {
-                val node = children.item(j)
-                if (node.nodeType != Node.ELEMENT_NODE) continue
-                val el = node as Element
-                when (el.tagName.lowercase()) {
-                    "title" -> title = el.textContent?.trim().orEmpty()
-                    "link" -> if (link.isBlank()) link = el.textContent?.trim().orEmpty()
-                    "size" -> if (size == 0L) size = el.textContent?.trim()?.toLongOrNull() ?: 0L
-                    "category" -> if (category.isBlank()) category = el.textContent?.trim().orEmpty()
-                    "enclosure" -> {
-                        val u = el.getAttribute("url").orEmpty()
-                        val len = el.getAttribute("length").toLongOrNull() ?: 0L
-                        if (u.startsWith("magnet:", ignoreCase = true)) magnet = u else enclosure = u
-                        if (len > 0L && size == 0L) size = len
-                    }
-                    "torznab:attr", "newznab:attr" -> {
-                        val attrName = el.getAttribute("name").orEmpty().lowercase()
-                        val attrVal = el.getAttribute("value").orEmpty()
-                        when (attrName) {
-                            "seeders" -> seeders = attrVal.toIntOrNull() ?: seeders
-                            "peers" -> {
-                                val peers = attrVal.toIntOrNull() ?: -1
-                                if (peers >= 0) leechers = (peers - maxOf(seeders, 0)).coerceAtLeast(0)
-                            }
-                            "leechers" -> leechers = attrVal.toIntOrNull() ?: leechers
-                            "size" -> size = attrVal.toLongOrNull() ?: size
-                            "magneturl" -> if (attrVal.startsWith("magnet:", ignoreCase = true)) magnet = attrVal
-                        }
-                    }
+class TorrentSearchClient(
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .callTimeout(18, TimeUnit.SECONDS).build()
+) {
+    suspend fun search(query: String, source: TorrentSearchSource): PublicTorrentResults = supervisorScope {
+        val clean = query.trim().take(180)
+        val providers = if (source == TorrentSearchSource.ALL) {
+            listOf(TorrentSearchSource.KNABEN, TorrentSearchSource.BITSEARCH)
+        } else listOf(source)
+        if (clean.isBlank()) return@supervisorScope PublicTorrentResults(emptyList(), emptyList())
+        val responses = providers.map { provider ->
+            async {
+                provider to try {
+                    Result.success(withContext(Dispatchers.IO) { fetch(provider, clean) })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
                 }
             }
+        }.awaitAll()
+        if (responses.all { it.second.isFailure }) {
+            error(responses.singleOrNull()?.second?.exceptionOrNull()?.message
+                ?: "Public torrent indexes are unavailable. Try again shortly.")
+        }
+        val results = responses.flatMap { it.second.getOrDefault(emptyList()) }
+            .sortedByDescending { it.seeders }.distinctBy { it.id }
+        PublicTorrentResults(results, responses.filter { it.second.isFailure }.map { it.first.label })
+    }
 
-            val dl = when {
-                magnet.isNotBlank() -> magnet
-                enclosure.isNotBlank() -> enclosure
-                else -> link
+    private fun fetch(provider: TorrentSearchSource, query: String): List<SearchResultUi> {
+        val request = Request.Builder().header("User-Agent", "Droplet/" + BuildConfig.VERSION_NAME)
+            .header("Accept", "application/json")
+        when (provider) {
+            TorrentSearchSource.KNABEN -> {
+                val body = JSONObject().put("query", query).put("search_field", "title")
+                    .put("search_type", "100%").put("size", 45).put("hide_unsafe", true).put("hide_xxx", true)
+                request.url("https://api.knaben.org/v1").post(body.toString().toRequestBody("application/json".toMediaType()))
             }
-            if (title.isNotBlank() && dl.isNotBlank()) {
-                out.add(
-                    SearchResultUi(
-                        id = "tz_${out.size}_${title.hashCode()}",
-                        title = title.trim(),
-                        downloadUrl = dl.trim(),
-                        isMagnet = dl.trim().startsWith("magnet:", ignoreCase = true),
-                        sizeBytes = size,
-                        seeders = seeders,
-                        leechers = leechers,
-                        source = "Torznab",
-                        categoryLabel = category
-                    )
-                )
+            TorrentSearchSource.BITSEARCH -> request.url("https://bitsearch.eu/api/v1/search".toHttpUrl()
+                .newBuilder().addQueryParameter("q", query).addQueryParameter("sort", "seeders")
+                .addQueryParameter("limit", "45").build())
+            TorrentSearchSource.ALL -> error("Choose a provider.")
+        }
+        return client.newCall(request.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val reason = if (response.code == 429) " reached its request limit." else " returned HTTP " + response.code + "."
+                error(provider.label + reason)
+            }
+            val body = response.body ?: error(provider.label + " returned an empty response.")
+            check(body.contentLength() <= 2_097_152) { "Torrent search response is too large." }
+            val bytes = body.source()
+            check(!bytes.request(2_097_153L)) { "Torrent search response is too large." }
+            parsePublicResults(JSONObject(bytes.readUtf8()), provider)
+        }
+    }
+}
+
+private val publicInfoHash = Regex("[0-9a-f]{40}", RegexOption.IGNORE_CASE)
+private val magnetHash = Regex("(?:[?&])xt=urn:btih:([0-9a-f]{40})(?:&|$)", RegexOption.IGNORE_CASE)
+
+internal fun parsePublicResults(payload: JSONObject, provider: TorrentSearchSource): List<SearchResultUi> {
+    val knaben = provider == TorrentSearchSource.KNABEN
+    val rows: JSONArray = payload.optJSONArray(if (knaben) "hits" else "results")
+        ?: error(provider.label + " returned an unexpected response.")
+    return (0 until minOf(rows.length(), 100)).mapNotNull { index ->
+        val row = rows.optJSONObject(index) ?: return@mapNotNull null
+        val title = row.optString("title").trim().take(300)
+        val category = row.optString("category").take(80)
+        if (title.isBlank() || category.contains("adult", true) || category.contains("xxx", true)) return@mapNotNull null
+        val provided = if (knaben) row.optString("magnetUrl") else ""
+        val knownHash = row.optString(if (knaben) "hash" else "infohash").takeIf(publicInfoHash::matches)
+        val providedHash = magnetHash.find(provided)?.groupValues?.get(1)
+        val hash = (knownHash ?: providedHash)?.lowercase(Locale.ROOT) ?: return@mapNotNull null
+        // Only import the identified content and approved tracker parameters. Search providers cannot specify web seeds.
+        val magnet = buildString {
+            append("magnet:?xt=urn:btih:").append(hash)
+            if (provided.startsWith("magnet:?", true) && providedHash.equals(hash, true)) {
+                provided.substringAfter('?').split('&').asSequence().filter { it.startsWith("tr=") }
+                    .filter { it.length <= 600 }.take(25).forEach { append('&').append(it) }
             }
         }
-        return out
+        SearchResultUi(hash, title, magnet, true, row.optLong(if (knaben) "bytes" else "size").coerceAtLeast(0),
+            row.optInt("seeders", -1), row.optInt(if (knaben) "peers" else "leechers", -1), provider.label, category)
     }
 }

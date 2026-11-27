@@ -104,6 +104,13 @@ import com.eclipsevault.droplet.ui.navigation.TorrentDetailRoute
 import com.eclipsevault.droplet.ui.navigation.DirectDownloadsRoute
 import com.eclipsevault.droplet.ui.screens.DirectDownloadsScreen
 import com.eclipsevault.droplet.ui.navigation.TorrentSearchRoute
+import com.eclipsevault.droplet.ui.navigation.DiscoverRoute
+import com.eclipsevault.droplet.ui.navigation.DiscoverShelfRoute
+import com.eclipsevault.droplet.ui.navigation.DiscoverTitleRoute
+import com.eclipsevault.droplet.ui.screens.DiscoverScreen
+import com.eclipsevault.droplet.ui.screens.DiscoverShelfScreen
+import com.eclipsevault.droplet.ui.screens.DiscoverTitleScreen
+import com.eclipsevault.droplet.core.tmdb.DiscoverTitle
 import com.eclipsevault.droplet.ui.navigation.TorrentsRoute
 import com.eclipsevault.droplet.ui.screens.ChangelogScreen
 import com.eclipsevault.droplet.ui.screens.CreateTorrentScreen
@@ -256,6 +263,8 @@ private fun DropletAppShell(
     val musicPlaylist by viewModel.musicPlaylist.collectAsStateWithLifecycle()
 
     val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
+    val discoverWatchlist by viewModel.discoverWatchlist.collectAsStateWithLifecycle()
+    val unavailableSearchSources by viewModel.unavailableSearchSources.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val torrents by viewModel.filteredTorrents.collectAsStateWithLifecycle()
     val isQueueEmpty by viewModel.isQueueEmpty.collectAsStateWithLifecycle()
@@ -352,7 +361,7 @@ private fun DropletAppShell(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = navBackStackEntry?.destination
-    val searchSelected = currentDest?.hasRoute<TorrentSearchRoute>() == true
+    val searchSelected = currentDest?.hasRoute<DiscoverRoute>() == true
     val isTopLevel = currentDest?.hasRoute<TorrentsRoute>() == true ||
         currentDest?.hasRoute<SettingsRoute>() == true || searchSelected
 
@@ -380,8 +389,8 @@ private fun DropletAppShell(
     var showExploreChoices by remember { mutableStateOf(false) }
     val customAppIntent = settings.customAppPackage.takeIf { it.isNotBlank() }
         ?.let(context.packageManager::getLaunchIntentForPackage)
-    val openTorrentSearch: () -> Unit = {
-        navController.navigate(TorrentSearchRoute) {
+    val openDiscover: () -> Unit = {
+        navController.navigate(DiscoverRoute) {
             popUpTo(TorrentsRoute) { saveState = true }
             launchSingleTop = true
             restoreState = true
@@ -389,7 +398,7 @@ private fun DropletAppShell(
     }
     val onExploreClick: () -> Unit = {
         fabDismissSignal++
-        if (customAppIntent != null) showExploreChoices = true else openTorrentSearch()
+        if (customAppIntent != null) showExploreChoices = true else openDiscover()
     }
     if (showExploreChoices && customAppIntent != null) {
         androidx.compose.material3.AlertDialog(
@@ -397,12 +406,12 @@ private fun DropletAppShell(
             title = { Text("Explore") },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    androidx.compose.material3.TextButton(onClick = { showExploreChoices = false; openTorrentSearch() }) { Text("Torrent Search") }
+                    androidx.compose.material3.TextButton(onClick = { showExploreChoices = false; openDiscover() }) { Text("Discover") }
                     androidx.compose.material3.TextButton(onClick = {
                         showExploreChoices = false
                         runCatching { context.startActivity(customAppIntent) }.onFailure {
                             Toast.makeText(context, "Shortcut app is unavailable", Toast.LENGTH_SHORT).show()
-                            openTorrentSearch()
+                            openDiscover()
                         }
                     }) { Text(settings.customAppLabel.ifBlank { "Open shortcut app" }) }
                 }
@@ -560,7 +569,7 @@ private fun DropletAppShell(
                                 onClick = onExploreClick,
                                 colors = railItemColors,
                                 icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                label = { Text(if (customAppIntent == null) "Search" else "Explore") }
+                                label = { Text(if (customAppIntent == null) "Discover" else "Explore") }
                             )
                             NavigationRailItem(
                                 selected = currentDest?.hasRoute<SettingsRoute>() == true,
@@ -734,7 +743,7 @@ private fun DropletAppShell(
                                 },
                                 onOpenCreateTorrent = { navController.navigate(CreateTorrentRoute) },
                                 onOpenRssFeeds = { navController.navigate(RssFeedsRoute) },
-                                onOpenSearchTorrents = openTorrentSearch,
+                                onOpenSearchTorrents = { navController.navigate(TorrentSearchRoute) { launchSingleTop = true } },
                                 onOpenDirectDownloads = if (settings.directDownloadsEnabled) ({ navController.navigate(DirectDownloadsRoute) }) else null,
                                 onScanWatchFolder = viewModel::triggerWatchFolderScan,
                                 onAcceptClipboardPrompt = viewModel::acceptClipboardPrompt,
@@ -812,6 +821,40 @@ private fun DropletAppShell(
                             )
                         }
 
+                        composable<DiscoverRoute> {
+                            DiscoverScreen(
+                                configured = settingsLoaded && viewModel.isDiscoverConfigured(),
+                                credentialRevision = settings.tmdbApiKey.hashCode(),
+                                shelves = viewModel.discoverShelves, watchlist = discoverWatchlist,
+                                load = viewModel::discoverShelf,
+                                onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) },
+                                onOpenShelf = { navController.navigate(DiscoverShelfRoute(it.id)) },
+                                onSearch = { navController.navigate(TorrentSearchRoute) },
+                                onSettings = { navController.navigate(SettingsCategoryRoute(SettingsCategories.MEDIA)) }
+                            )
+                        }
+
+                        composable<DiscoverShelfRoute> { entry ->
+                            val route = entry.toRoute<DiscoverShelfRoute>()
+                            viewModel.discoverShelves.firstOrNull { it.id == route.id }?.let { shelf ->
+                                DiscoverShelfScreen(shelf, discoverWatchlist, viewModel::discoverShelf,
+                                    onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) },
+                                    onBack = { navController.popBackStack() })
+                            }
+                        }
+
+                        composable<DiscoverTitleRoute> { entry ->
+                            val route = entry.toRoute<DiscoverTitleRoute>()
+                            DiscoverTitleScreen(route.kind, route.id, discoverWatchlist, viewModel::discoverDetails,
+                                viewModel::discoverRelated, viewModel::toggleDiscoverWatchlist,
+                                onSearch = { query ->
+                                    viewModel.searchTorrents(query, com.eclipsevault.droplet.core.search.TorrentSearchSource.ALL)
+                                    navController.navigate(TorrentSearchRoute)
+                                },
+                                onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) { launchSingleTop = true } },
+                                onBack = { navController.popBackStack() })
+                        }
+
                         composable<TorrentSearchRoute> {
                             TorrentSearchScreen(
                                 results = searchResults,
@@ -819,13 +862,10 @@ private fun DropletAppShell(
                                 isSearching = isSearchingTorrents,
                                 errorMessage = torrentSearchError,
                                 selectedSource = torrentSearchSource,
-                                torznabConfigured = settings.customTorznabUrl.isNotBlank(),
+                                unavailableSources = unavailableSearchSources,
                                 onSourceChange = viewModel::setTorrentSearchSource,
                                 onSearch = { q -> viewModel.searchTorrents(q) },
                                 onAddResult = viewModel::addSearchResult,
-                                onOpenNetworkSettings = {
-                                    navController.navigate(SettingsCategoryRoute(SettingsCategories.SEARCH))
-                                },
                                 onBack = { navController.popBackStack() }
                             )
                         }

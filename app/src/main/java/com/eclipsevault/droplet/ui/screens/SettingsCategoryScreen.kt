@@ -147,7 +147,6 @@ fun SettingsCategoryScreen(
         SettingsCategories.APPEARANCE -> "Appearance"
         SettingsCategories.MEDIA -> "Media & playback"
         SettingsCategories.SHORTCUT -> "Navigation shortcut"
-        SettingsCategories.SEARCH -> "Torrent search sources"
         SettingsCategories.DIRECT -> "Direct downloads"
         SettingsCategories.CATEGORIES -> "Categories & Auto-Folders"
         SettingsCategories.WATCH_FOLDER -> "Watch Folder Automation"
@@ -209,7 +208,6 @@ fun SettingsCategoryScreen(
                     SettingsCategories.APPEARANCE -> AppearanceSettingsContent(settings, onUpdateSetting)
                     SettingsCategories.MEDIA -> MediaSettingsContent(settings, onSaveTmdbApiKey, onTestTmdbCredential, onUpdateSetting)
                     SettingsCategories.SHORTCUT -> ShortcutSettingsContent(settings, installedApps, onSelectCustomApp, onRefreshInstalledApps)
-                    SettingsCategories.SEARCH -> SearchSourceSettings(settings, onUpdateSetting)
                     SettingsCategories.DIRECT -> DirectDownloadsSettings(settings, onUpdateSetting)
                     SettingsCategories.CATEGORIES -> CategoriesSettingsContent(
                         categories = categories,
@@ -663,7 +661,7 @@ private fun ShortcutSettingsContent(settings: DropletSettings, installedApps: Li
             icon = Icons.Default.Apps,
             iconTint = MaterialTheme.colorScheme.primary,
             title = "Custom Nav Bar App Shortcut",
-            subtitle = "Choose an installed app to show alongside Torrent Search on the middle navigation button",
+            subtitle = "Choose an installed app to show alongside Discover on the middle navigation button",
             summary = if (settings.customAppLabel.isNotBlank()) settings.customAppLabel else "Not set (tap to choose)",
             onClick = {
                 onRefreshInstalledApps()
@@ -1715,45 +1713,4 @@ private fun BackupSettingsContent(
             }
         }
     }
-}
-
-@Composable
-private fun SearchSourceSettings(settings: DropletSettings, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit) {
-    var torznabUrlDraft by remember(settings.customTorznabUrl) { mutableStateOf(settings.customTorznabUrl) }
-    var torznabKeyDraft by remember(settings.customTorznabApiKey) { mutableStateOf(settings.customTorznabApiKey) }
-    OneUiSectionCard {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Custom Torznab Search Indexer", style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = "Optional Jackett or Prowlarr Torznab endpoint used alongside Internet Archive in Torrent Search.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = torznabUrlDraft,
-                onValueChange = { torznabUrlDraft = it },
-                label = { Text("Torznab API URL") },
-                placeholder = { Text("https://indexer.example.org/api") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = torznabKeyDraft,
-                onValueChange = { torznabKeyDraft = it },
-                label = { Text("Torznab API Key (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    onUpdateSetting {
-                        it[SettingsRepository.KEY_CUSTOM_TORZNAB_URL] = torznabUrlDraft.trim()
-                        it[SettingsRepository.KEY_CUSTOM_TORZNAB_API_KEY] = torznabKeyDraft.trim()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save Search Endpoint") }
-        }
-    }
-
 }

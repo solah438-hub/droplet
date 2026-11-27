@@ -5,7 +5,6 @@ import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.core.backup.BackupManager
 import com.eclipsevault.droplet.core.qr.QrCodeCodec
 import com.eclipsevault.droplet.core.rss.RssManager
-import com.eclipsevault.droplet.core.search.TorrentSearchClient
 import com.eclipsevault.droplet.core.tmdb.ParsedMediaKind
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
 import com.eclipsevault.droplet.core.tmdb.TorrentMediaParser
@@ -357,32 +356,6 @@ class DropletUnitTest {
         assertTrue(manager.matchesFilters("Linux.Distro.1080p.x265", "1080p", "CAM|TS"))
         assertFalse(manager.matchesFilters("Sample.CAM.x264", "1080p|x264", "CAM|TS"))
         assertFalse(manager.matchesFilters("Linux.Distro.720p", "1080p", ""))
-    }
-
-    @Test
-    fun torrentSearchClient_parsesTorznabXmlAttributes() {
-        val client = TorrentSearchClient()
-        val xml = """
-            <rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
-              <channel>
-                <item>
-                  <title>Debian 12 Netinst</title>
-                  <enclosure url="https://tracker.test/debian.torrent" length="629145600" type="application/x-bittorrent" />
-                  <torznab:attr name="seeders" value="42" />
-                  <torznab:attr name="peers" value="50" />
-                  <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01" />
-                </item>
-              </channel>
-            </rss>
-        """.trimIndent()
-        val results = client.parseTorznabXml(xml)
-        assertEquals(1, results.size)
-        val first = results.first()
-        assertEquals("Debian 12 Netinst", first.title)
-        assertTrue(first.isMagnet)
-        assertEquals(629145600L, first.sizeBytes)
-        assertEquals(42, first.seeders)
-        assertEquals(8, first.leechers)
     }
 
     @Test

@@ -414,6 +414,15 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
     private fun normalizeCredential(raw: String): String = raw.trim().trim('"', '\'').trim()
         .replaceFirst(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")
 
+    internal suspend fun fetchCatalog(path: String, parameters: Map<String, String>): String = withContext(Dispatchers.IO) {
+        val apiKey = effectiveApiKey()
+        require(apiKey.isNotBlank()) { "Add a TMDB key in Media & playback to open Discover." }
+        val url = "https://api.themoviedb.org/3/".toHttpUrl().newBuilder()
+            .addPathSegments(path).addQueryParameter("language", "en-US").addQueryParameter("include_adult", "false")
+            .apply { parameters.forEach { (key, value) -> addQueryParameter(key, value) } }.build()
+        executeGet(url.toString(), apiKey)
+    }
+
     suspend fun searchAndFetchDetails(
         rawQueryOrTorrentName: String,
         filePaths: List<String> = emptyList()
@@ -632,6 +641,8 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
             seasons = emptyList(),
             videos = detail.videos?.results.orEmpty()
                 .filter { it.key.isNotBlank() && it.name.isNotBlank() }
+                .sortedWith(compareByDescending<TmdbVideoJson> { it.type.equals("Trailer", true) }
+                    .thenByDescending { it.site.equals("YouTube", true) }.thenByDescending { it.official })
                 .take(8)
                 .map {
                     TmdbVideoUi(
@@ -759,6 +770,8 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
                 },
             videos = detail.videos?.results.orEmpty()
                 .filter { it.key.isNotBlank() && it.name.isNotBlank() }
+                .sortedWith(compareByDescending<TmdbVideoJson> { it.type.equals("Trailer", true) }
+                    .thenByDescending { it.site.equals("YouTube", true) }.thenByDescending { it.official })
                 .take(8)
                 .map {
                     TmdbVideoUi(

@@ -25,6 +25,11 @@ import com.eclipsevault.droplet.core.stream.DropletPlayback
 import com.eclipsevault.droplet.core.stream.OnlineSubtitleClient
 import com.eclipsevault.droplet.core.stream.SubtitleMatch
 import com.eclipsevault.droplet.core.stream.SubtitleProvider
+import com.eclipsevault.droplet.core.tmdb.DiscoverCatalog
+import com.eclipsevault.droplet.core.tmdb.DiscoverPage
+import com.eclipsevault.droplet.core.tmdb.DiscoverTitle
+import com.eclipsevault.droplet.core.tmdb.discoverWatchlistJson
+import kotlinx.coroutines.sync.withLock
 import com.eclipsevault.droplet.core.tmdb.TmdbEpisodeUi
 import com.eclipsevault.droplet.core.tmdb.TmdbFullLookupState
 import com.eclipsevault.droplet.core.tmdb.TmdbLookupState
@@ -1307,6 +1312,59 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+
+    private val discoverCatalog = DiscoverCatalog(tmdbClient)
+    fun isDiscoverConfigured(): Boolean = tmdbClient.isConfigured()
+    val discoverShelves = discoverCatalog.shelves
+    val discoverWatchlist = settings.map { decodeWatchlist(it.discoverWatchlist) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun toggleDiscoverWatchlist(title: DiscoverTitle) = updateSetting { prefs ->
+        val key = SettingsRepository.KEY_DISCOVER_WATCHLIST
+        val saved = decodeWatchlist(prefs[key].orEmpty())
+        val updated = if (saved.any { it.key == title.key }) saved.filterNot { it.key == title.key }
+            else (listOf(title) + saved).take(250)
+        prefs[key] = discoverWatchlistJson.encodeToString(updated)
+    }
+
+    private fun decodeWatchlist(raw: String): List<DiscoverTitle> =
+        if (raw.isBlank()) emptyList() else runCatching {
+            discoverWatchlistJson.decodeFromString<List<DiscoverTitle>>(raw)
+        }.getOrDefault(emptyList())
+
+    private val recentDiscoverSeeds = kotlinx.coroutines.sync.Mutex()
+    private var cachedDiscoverSeeds: Pair<List<Pair<String, String>>, List<DiscoverTitle>>? = null
+
+    suspend fun discoverShelf(id: String, page: Int, watchlist: List<DiscoverTitle>): DiscoverPage {
+        val seeds = if (id == "for-you") downloadedDiscoverTitles() else emptyList()
+        return discoverCatalog.page(id, page, watchlist, seeds)
+    }
+
+    private suspend fun downloadedDiscoverTitles(): List<DiscoverTitle> = recentDiscoverSeeds.withLock {
+        val complete = (engine.torrents.value.asSequence().filter { it.progress >= 0.999f && it.totalSizeBytes > 0 }
+            .map { it.infoHash to it.name }.toList() +
+            repository.getAllTorrents().asSequence().filter { it.progress >= 0.999f && it.totalSizeBytes > 0 }
+                .map { it.infoHash to it.name }.toList()).distinct().take(6)
+        cachedDiscoverSeeds?.takeIf { it.first == complete && it.second.isNotEmpty() }?.let { return@withLock it.second }
+        val titles = complete.mapNotNull { (hash, name) ->
+            val cached = repository.getCachedTmdb(hash)
+            if (cached != null) DiscoverTitle(cached.id, if (cached.mediaType == "TV Series") "tv" else "movie",
+                cached.title, year = cached.releaseDate.take(4), poster = cached.posterUrl, backdrop = cached.backdropUrl)
+            else try {
+                discoverCatalog.findDownloadedTitle(name)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        cachedDiscoverSeeds = complete to titles
+        titles
+    }
+
+    suspend fun discoverDetails(kind: String, id: Int): TmdbMediaFullDetails = discoverCatalog.details(kind, id)
+    suspend fun discoverRelated(kind: String, id: Int): DiscoverPage = discoverCatalog.recommendations(kind, id, 1)
+
     // ---- Torrent Search ----
     private var torrentSearchJob: kotlinx.coroutines.Job? = null
     var lastSearchQuery: String = ""
@@ -1317,27 +1375,31 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         if (lastSearchQuery.isNotBlank()) searchTorrents(lastSearchQuery, source)
     }
 
+    private val _unavailableSearchSources = MutableStateFlow<List<String>>(emptyList())
+    val unavailableSearchSources = _unavailableSearchSources.asStateFlow()
+
     fun searchTorrents(query: String, source: TorrentSearchSource = _torrentSearchSource.value) {
         val clean = query.trim()
         if (clean.isBlank()) return
         lastSearchQuery = clean
+        _torrentSearchSource.value = source
         torrentSearchJob?.cancel()
         torrentSearchJob = viewModelScope.launch {
             _searchResults.value = emptyList()
+            _unavailableSearchSources.value = emptyList()
             _isSearchingTorrents.value = true
             _torrentSearchError.value = null
-            val s = settings.value
-            searchClient.search(
-                query = clean,
-                source = source,
-                torznabUrl = s.customTorznabUrl,
-                torznabApiKey = s.customTorznabApiKey
-            ).onSuccess { list ->
-                _searchResults.value = list
-            }.onFailure { err ->
-                _torrentSearchError.value = err.message ?: "Search failed"
+            try {
+                val found = searchClient.search(clean, source)
+                _searchResults.value = found.items
+                _unavailableSearchSources.value = found.unavailableSources
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _torrentSearchError.value = failure.message ?: "Search failed."
+            } finally {
+                _isSearchingTorrents.value = false
             }
-            _isSearchingTorrents.value = false
         }
     }
 
@@ -1612,7 +1674,6 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_COMPACT_LIST] = bs.compactListMode
                     prefs[SettingsRepository.KEY_DETAIL_MODE] =
                         runCatching { TorrentDetailMode.valueOf(bs.detailMode) }.getOrDefault(TorrentDetailMode.MEDIA).name
-                    prefs[SettingsRepository.KEY_DETAIL_MODE_ONBOARDED] = true
                     prefs[SettingsRepository.KEY_TMDB_API_KEY] = bs.tmdbApiKey
                     prefs[SettingsRepository.KEY_CUSTOM_APP_PACKAGE] = bs.customAppPackage
                     prefs[SettingsRepository.KEY_CUSTOM_APP_LABEL] = bs.customAppLabel
@@ -1638,8 +1699,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_WATCH_FOLDER_ENABLED] = bs.watchFolderEnabled
                     prefs[SettingsRepository.KEY_WATCH_FOLDER_DELETE] = bs.watchFolderDeleteAfterImport
                     prefs[SettingsRepository.KEY_WATCH_FOLDER_INTERVAL_MIN] = bs.watchFolderIntervalMinutes
-                    prefs[SettingsRepository.KEY_CUSTOM_TORZNAB_URL] = bs.customTorznabUrl
-                    prefs[SettingsRepository.KEY_CUSTOM_TORZNAB_API_KEY] = bs.customTorznabApiKey
+
+
                     prefs[SettingsRepository.KEY_DHT] = bs.enableDht
                     prefs[SettingsRepository.KEY_PEX] = bs.enablePex
                     prefs[SettingsRepository.KEY_LSD] = bs.enableLsd

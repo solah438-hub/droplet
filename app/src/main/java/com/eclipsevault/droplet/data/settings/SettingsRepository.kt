@@ -45,6 +45,7 @@ data class DropletSettings(
     val dynamicColor: Boolean = false,
     val compactListMode: Boolean = false,
     val detailMode: TorrentDetailMode = TorrentDetailMode.MEDIA,
+    val discoverWatchlist: String = "",
     val detailModeOnboarded: Boolean = false,
     val speedScheduleEnabled: Boolean = false,
     val speedScheduleStart: Int = 1320,
@@ -80,8 +81,6 @@ data class DropletSettings(
     val watchFolderTreeUri: String = "",
     val watchFolderDeleteAfterImport: Boolean = false,
     val watchFolderIntervalMinutes: Int = 15,
-    val customTorznabUrl: String = "",
-    val customTorznabApiKey: String = "",
     // Network & Peer Discovery
     val enableDht: Boolean = true,
     val enablePex: Boolean = true,
@@ -174,6 +173,7 @@ class SettingsRepository(private val context: Context) {
                 compactListMode = prefs[KEY_COMPACT_LIST] ?: false,
                 detailMode = prefs[KEY_DETAIL_MODE]?.let { runCatching { TorrentDetailMode.valueOf(it) }.getOrNull() }
                     ?: TorrentDetailMode.MEDIA,
+                discoverWatchlist = prefs[KEY_DISCOVER_WATCHLIST] ?: "",
                 detailModeOnboarded = prefs[KEY_DETAIL_MODE_ONBOARDED] ?: false,
                 speedScheduleEnabled = prefs[KEY_SPEED_SCHEDULE] ?: false,
                 speedScheduleStart = prefs[KEY_SPEED_START] ?: 1320,
@@ -208,8 +208,6 @@ class SettingsRepository(private val context: Context) {
                 watchFolderTreeUri = prefs[KEY_WATCH_FOLDER_TREE_URI] ?: "",
                 watchFolderDeleteAfterImport = prefs[KEY_WATCH_FOLDER_DELETE] ?: false,
                 watchFolderIntervalMinutes = prefs[KEY_WATCH_FOLDER_INTERVAL_MIN] ?: 15,
-                customTorznabUrl = prefs[KEY_CUSTOM_TORZNAB_URL] ?: "",
-                customTorznabApiKey = prefs[KEY_CUSTOM_TORZNAB_API_KEY] ?: "",
                 enableDht = prefs[KEY_DHT] ?: true,
                 enablePex = prefs[KEY_PEX] ?: true,
                 enableLsd = prefs[KEY_LSD] ?: true,
@@ -281,7 +279,8 @@ class SettingsRepository(private val context: Context) {
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val KEY_COMPACT_LIST = booleanPreferencesKey("compact_list")
         val KEY_DETAIL_MODE = stringPreferencesKey("detail_mode")
-        val KEY_DETAIL_MODE_ONBOARDED = booleanPreferencesKey("detail_mode_onboarded")
+        val KEY_DISCOVER_WATCHLIST = stringPreferencesKey("discover_watchlist")
+        val KEY_DETAIL_MODE_ONBOARDED = booleanPreferencesKey("detail_mode_setup_confirmed")
         val KEY_SPEED_SCHEDULE = booleanPreferencesKey("speed_schedule")
         val KEY_SPEED_START = intPreferencesKey("speed_start")
         val KEY_SPEED_END = intPreferencesKey("speed_end")
@@ -313,8 +312,6 @@ class SettingsRepository(private val context: Context) {
         val KEY_WATCH_FOLDER_TREE_URI = stringPreferencesKey("watch_folder_tree_uri")
         val KEY_WATCH_FOLDER_DELETE = booleanPreferencesKey("watch_folder_delete")
         val KEY_WATCH_FOLDER_INTERVAL_MIN = intPreferencesKey("watch_folder_interval_min")
-        val KEY_CUSTOM_TORZNAB_URL = stringPreferencesKey("custom_torznab_url")
-        val KEY_CUSTOM_TORZNAB_API_KEY = stringPreferencesKey("custom_torznab_api_key")
         val KEY_DHT = booleanPreferencesKey("enable_dht")
         val KEY_PEX = booleanPreferencesKey("enable_pex")
         val KEY_LSD = booleanPreferencesKey("enable_lsd")

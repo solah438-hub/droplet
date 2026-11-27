@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.7.0] - 2026-11-28 — Vaadhoo
+
+- Added Discover with a featured carousel, expandable TMDB collections, trailers, a local watchlist, and recommendations based on saved titles and completed torrents.
+- Replaced the previous torrent search providers with Knaben and Bitsearch. Search from Discover, a title’s details, or the Torrents menu.
+- Redesigned the torrent Activity tab and added a one-time setup prompt for the default Torrent Details view.
+
 ## [1.6.0] - 2026-11-28 — Dhoni
 
 - Make TMDB artwork and More Info easier to reach. Accept v3 API keys and read tokens, with a connection test in Media & playback.

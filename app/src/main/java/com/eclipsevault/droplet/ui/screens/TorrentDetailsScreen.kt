@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -516,6 +517,7 @@ fun TorrentDetailsContent(
                     "state" -> StateTab(
                         details = details,
                         includeBottomFooter = includeBottomFooter,
+                        pauseReason = actions.pauseReason,
                         onEditLimits = { showLimitsDialog = true }
                     )
                     "files" -> FilesTab(
@@ -2300,72 +2302,102 @@ private fun AssignEpisodeToFileDialog(
 private fun StateTab(
     details: TorrentDetailsUi,
     includeBottomFooter: Boolean,
+    pauseReason: String?,
     onEditLimits: () -> Unit
 ) {
-    val s = details.summary
+    val summary = details.summary
     val semantic = DropletThemeTokens.semantic
+    val progress = Formatters.safeUnitFloat(summary.progress)
+    val active = summary.state == TorrentState.DOWNLOADING || summary.state == TorrentState.SEEDING
+    val down = Formatters.formatSpeed(summary.downloadSpeedBytes)
+    val up = Formatters.formatSpeed(summary.uploadSpeedBytes)
+
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Card(
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Throughput History", style = MaterialTheme.typography.titleMedium)
-                SpeedSparklineChart(samples = details.speedHistory)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        "↓ ${Formatters.formatSpeed(s.downloadSpeedBytes)}",
-                        style = MonoTelemetryStyle,
-                        color = semantic.downloadingOnContainer
-                    )
-                    Text(
-                        "↑ ${Formatters.formatSpeed(s.uploadSpeedBytes)}",
-                        style = MonoTelemetryStyle,
-                        color = semantic.seedingOnContainer
-                    )
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    TorrentStateBadge(summary.state)
+                    Text((progress * 100).toInt().toString() + "%", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                }
+                DropletAnimatedProgressBar(progress, torrentStateColor(summary.state), isActive = active)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(Formatters.formatBytes(summary.downloadedBytes) + " of " + Formatters.formatBytes(summary.totalSizeBytes),
+                        style = MaterialTheme.typography.labelMedium)
+                    if (summary.etaSeconds > 0) Text(Formatters.formatEta(summary.etaSeconds) + " left",
+                        style = MaterialTheme.typography.labelMedium)
+                }
+                summary.errorMessage?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                if (summary.state == TorrentState.PAUSED || summary.state == TorrentState.QUEUED) {
+                    pauseReason?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
 
-        Card(
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DetailKeyValue("Downloaded", Formatters.formatBytes(s.downloadedBytes), monospace = true)
-                DetailKeyValue("Uploaded", Formatters.formatBytes(s.uploadedBytes), monospace = true)
-                DetailKeyValue("Share ratio", String.format(Locale.US, "%.2f", Formatters.safeNonNegFloat(s.ratio)), monospace = true)
-                DetailKeyValue("ETA", Formatters.formatEta(s.etaSeconds), monospace = true)
-                DetailKeyValue("Seeds / Peers", "${s.connectedSeeds}/${s.totalSeeds} seeds • ${s.connectedPeers}/${s.totalPeers} peers", monospace = true)
-                DetailKeyValue("Availability", String.format(Locale.US, "%.2fx", Formatters.safeNonNegFloat(details.availability)), monospace = true)
-                DetailKeyValue("Wasted data", Formatters.formatBytes(details.wastedBytes), monospace = true)
-                DetailKeyValue(
-                    "Speed limits",
-                    "Down: ${if (details.downloadLimitKiB == 0) "∞" else "${details.downloadLimitKiB} KiB/s"} • Up: ${if (details.uploadLimitKiB == 0) "∞" else "${details.uploadLimitKiB} KiB/s"}",
-                    monospace = true
-                )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActivitySpeedTile("Download", down, semantic.downloadingOnContainer, Modifier.weight(1f))
+            ActivitySpeedTile("Upload", up, semantic.seedingOnContainer, Modifier.weight(1f))
+        }
+
+        ActivitySection("Speed history") {
+            SpeedSparklineChart(samples = details.speedHistory)
+        }
+
+        ActivitySection("Swarm") {
+            DetailKeyValue("Seeds connected", summary.connectedSeeds.toString() + " / " + summary.totalSeeds, monospace = true)
+            DetailKeyValue("Peers connected", summary.connectedPeers.toString() + " / " + summary.totalPeers, monospace = true)
+            DetailKeyValue("Availability", String.format(Locale.US, "%.2fx", Formatters.safeNonNegFloat(details.availability)), monospace = true)
+            if (details.totalPieces > 0) DetailKeyValue("Pieces verified",
+                details.completedPieces.toString() + " / " + details.totalPieces, monospace = true)
+        }
+
+        ActivitySection("Transfer totals") {
+            DetailKeyValue("Downloaded", Formatters.formatBytes(summary.downloadedBytes), monospace = true)
+            DetailKeyValue("Uploaded", Formatters.formatBytes(summary.uploadedBytes), monospace = true)
+            DetailKeyValue("Share ratio", String.format(Locale.US, "%.2f", Formatters.safeNonNegFloat(summary.ratio)), monospace = true)
+            DetailKeyValue("Wasted data", Formatters.formatBytes(details.wastedBytes), monospace = true)
+        }
+
+        ActivitySection("Speed limits") {
+            fun limit(value: Int) = if (value <= 0) "Unlimited" else value.toString() + " KiB/s"
+            DetailKeyValue("Download", limit(details.downloadLimitKiB))
+            DetailKeyValue("Upload", limit(details.uploadLimitKiB))
+            OutlinedButton(onClick = onEditLimits, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Edit torrent limits")
             }
         }
+        if (includeBottomFooter) FloatingNavFooterSpacer()
+    }
+}
 
-        OutlinedButton(onClick = onEditLimits, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Configure Per-Torrent Speed Limits")
+@Composable
+private fun ActivitySpeedTile(title: String, speed: String, tint: Color, modifier: Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = tint)
+            Text(speed, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
+    }
+}
 
-        if (includeBottomFooter) {
-            FloatingNavFooterSpacer()
+@Composable
+private fun ActivitySection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            content()
         }
     }
 }

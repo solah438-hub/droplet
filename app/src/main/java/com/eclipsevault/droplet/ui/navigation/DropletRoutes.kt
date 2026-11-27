@@ -15,6 +15,15 @@ data object CreateTorrentRoute
 data object RssFeedsRoute
 
 @Serializable
+data object DiscoverRoute
+
+@Serializable
+data class DiscoverShelfRoute(val id: String)
+
+@Serializable
+data class DiscoverTitleRoute(val kind: String, val id: Int)
+
+@Serializable
 data object TorrentSearchRoute
 
 @Serializable
@@ -37,7 +46,6 @@ object SettingsCategories {
     const val APP_BEHAVIOR = "app_behavior"
     const val MEDIA = "media"
     const val SHORTCUT = "shortcut"
-    const val SEARCH = "search"
     const val DIRECT = "direct"
     const val NETWORK = "network"
     const val PROXY = "proxy"

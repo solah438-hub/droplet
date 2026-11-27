@@ -21,7 +21,7 @@ class DropletApplication : Application() {
     val appUpdates: AppUpdates by lazy { AppUpdates(this) }
     val tmdbClient: TmdbClient by lazy { TmdbClient() }
     val rssManager: RssManager by lazy { RssManager() }
-    val torrentSearchClient: TorrentSearchClient by lazy { TorrentSearchClient(cacheDir) }
+    val torrentSearchClient: TorrentSearchClient by lazy { TorrentSearchClient() }
     val torrentStreamServer: TorrentStreamServer by lazy {
         TorrentStreamServer(
             resolveFile = { hash, idx -> torrentEngine.resolveTorrentFile(hash, idx) },

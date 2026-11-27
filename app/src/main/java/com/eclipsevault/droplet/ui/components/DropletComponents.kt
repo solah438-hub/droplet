@@ -354,7 +354,7 @@ fun FloatingPillNavBar(
                 }
 
                 PillNavItem(
-                    label = if (hasCustomApp) "Explore" else "Search",
+                    label = if (hasCustomApp) "Explore" else "Discover",
                     selected = isSearchSelected,
                     badgeCount = 0,
                     badgeColor = semantic.downloading,
@@ -362,7 +362,7 @@ fun FloatingPillNavBar(
                     onLongClick = onCustomAppLongClick,
                     modifier = Modifier.weight(1f).testTag("nav_custom_app")
                 ) { tint ->
-                    Icon(Icons.Default.Search, contentDescription = "Torrent Search", tint = tint, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Default.Search, contentDescription = "Discover", tint = tint, modifier = Modifier.size(22.dp))
                 }
 
                 PillNavItem(
@@ -1916,7 +1916,7 @@ fun DetailModeOnboardingDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Choose your Default Torrent Detail Page Mode. You can change this anytime later in Settings.",
+                    text = "Choose how torrent details open. You can change your default in Settings → Media & playback.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

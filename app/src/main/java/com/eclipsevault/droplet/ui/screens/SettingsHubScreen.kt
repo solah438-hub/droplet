@@ -155,7 +155,6 @@ fun SettingsHubScreen(
                         HubSetting("Proxy", "SOCKS, HTTP, authentication", Icons.Default.Security) { onOpenCategory(SettingsCategories.PROXY) },
                         HubSetting("Peer filtering", "IP filter and banned peers", Icons.Default.Security) { onOpenCategory(SettingsCategories.IP_FILTER) },
                         HubSetting("Diagnostics", "Port, external IP, VPN, proxy testing", Icons.Default.Build) { onOpenCategory(SettingsCategories.DIAGNOSTICS) },
-                        HubSetting("Torrent search sources", "Internet Archive, Academic Torrents, Torznab, Jackett, Prowlarr", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.SEARCH) },
                         HubSetting("Desktop handoff", "Pair a desktop or NAS and follow transfers", Icons.Default.Build) { onOpenDesktop() }
                     ),
                     "Personalization" to listOf(

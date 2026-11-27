@@ -20,10 +20,14 @@ Download the signed APK from [GitHub Releases](https://github.com/solah438-hub/d
 | **Add and organize** | Open magnets and `.torrent` files, paste links, scan QR codes, choose files, and organize transfers by category. |
 | **Download and seed** | Manage queue order, rates, ratio and time limits, network rules, metered-data budgets, and temporary profiles. |
 | **Store and recover** | Move or relink files, use compatible removable drives, and restore the torrent queue and file priorities from JSON. |
-| **Watch and find** | Stream in the built-in player, resume playback, play torrent music playlists, browse TMDB metadata, and search Internet Archive, Academic Torrents, or your own Torznab index. |
+| **Watch and find** | Stream in the built-in player, resume playback, play torrent music playlists, browse TMDB collections and trailers in Discover, and search public torrents with Knaben and Bitsearch. |
 | **Automate** | Preview RSS rules, import from a watch folder, and send selected transfers to a compatible desktop or NAS. |
 
 The [desktop integration contract](DESKTOP_HANDOFF.md) describes the server required for handoff.
+
+## Discover
+
+Add your TMDB credential under **Settings → Media & playback** to browse films and series. Save titles with the bookmark button. The local watchlist and completed torrents that Droplet matches on TMDB seed the recommendations row. **Find torrents** opens public search, which works with or without a TMDB key.
 
 ## Optional features
 

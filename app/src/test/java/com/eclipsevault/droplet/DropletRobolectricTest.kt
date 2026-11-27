@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.eclipsevault.droplet.core.AppIdentity
 import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,6 +17,50 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DropletRobolectricTest {
+
+    @Test
+    fun publicTorrentResultsAcceptOnlyValidatedMagnets() {
+        val hash = "abcdef0123456789abcdef0123456789abcdef01"
+        val knaben = org.json.JSONObject("""{"hits":[
+          {"title":"Debian","hash":"$hash","bytes":1234,"seeders":42,"peers":5,
+           "magnetUrl":"magnet:?xt=urn:btih:$hash&tr=udp%3A%2F%2Ftracker.example.org%3A6969&ws=https://example.org/file"},
+          {"title":"Malformed","hash":"not-a-hash"}
+        ]}""")
+        val torrent = com.eclipsevault.droplet.core.search.parsePublicResults(knaben,
+            com.eclipsevault.droplet.core.search.TorrentSearchSource.KNABEN).single()
+        assertEquals(hash, torrent.id)
+        assertEquals(42, torrent.seeders)
+        assertEquals(1234L, torrent.sizeBytes)
+        assertTrue(torrent.downloadUrl.contains("&tr="))
+        assertTrue(!torrent.downloadUrl.contains("&ws="))
+        val bitsearch = org.json.JSONObject("""{"results":[{"title":"Debian","infohash":"$hash","size":1234}]}""")
+        val other = com.eclipsevault.droplet.core.search.parsePublicResults(bitsearch,
+            com.eclipsevault.droplet.core.search.TorrentSearchSource.BITSEARCH).single()
+        assertEquals(hash, other.id)
+        assertEquals("magnet:?xt=urn:btih:$hash", other.downloadUrl)
+    }
+
+    @Test
+    fun discoverCatalogUsesApplicationAuthenticationForTvShelves() = kotlinx.coroutines.runBlocking {
+        val http = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            assertEquals("/3/discover/tv", req.url.encodedPath)
+            assertEquals("PK", req.url.queryParameter("with_origin_country"))
+            assertEquals("18", req.url.queryParameter("with_genres"))
+            assertEquals("Bearer example.read.token", req.header("Authorization"))
+            val body = """{"total_pages":2,"results":[{"id":7,"name":"Drama","poster_path":"/poster.jpg"},
+              {"id":9,"name":"Excluded","adult":true}]}"""
+            okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val client = TmdbClient(http).apply { setCustomApiKey("example.read.token") }
+        val catalog = com.eclipsevault.droplet.core.tmdb.DiscoverCatalog(client)
+        val result = catalog.page("pk", 1, emptyList(), emptyList())
+        assertTrue(result.hasMore)
+        assertEquals("tv:7", result.titles.single().key)
+        assertEquals("https://image.tmdb.org/t/p/w342/poster.jpg", result.titles.single().poster)
+    }
+
 
     @Test
     fun `verify app name and identity`() {
