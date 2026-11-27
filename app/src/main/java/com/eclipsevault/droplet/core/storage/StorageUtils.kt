@@ -48,6 +48,12 @@ object StorageUtils {
         }.getOrDefault(-1L)
     }
 
+    fun isInsideDirectory(file: File, root: File): Boolean {
+        val path = file.canonicalPath
+        val directory = root.canonicalPath
+        return path == directory || path.startsWith(directory.trimEnd(File.separatorChar) + File.separator)
+    }
+
     fun isDirectoryPosixWritable(dir: File): Boolean {
         return runCatching {
             if (!dir.exists() && !dir.mkdirs()) return@runCatching false
@@ -145,7 +151,7 @@ object StorageUtils {
                 File("/storage/$volume").takeIf { it.isDirectory } ?: return@runCatching null
             }.canonicalFile
             val target = File(baseDir, relPath).canonicalFile
-            if (target.toPath().startsWith(baseDir.toPath()) && isDirectoryPosixWritable(target)) {
+            if (isInsideDirectory(target, baseDir) && isDirectoryPosixWritable(target)) {
                 target.absolutePath
             } else null
         }.getOrNull()

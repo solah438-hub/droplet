@@ -423,7 +423,7 @@ class TorrentEngine(
                 for ((index, file) in selected.withIndex()) {
                     val (relativePath, size) = file
                     val source = File(root, relativePath).canonicalFile
-                    check(source.toPath().startsWith(root.toPath()) && source.isFile && source.length() == size) {
+                    check(StorageUtils.isInsideDirectory(source, root) && source.isFile && source.length() == size) {
                         "Missing or incomplete file: ${File(relativePath).name}"
                     }
                     check(StorageUtils.copyFileToSafTree(context, source, relativePath, meta.safExportTreeUri)) {
@@ -1385,7 +1385,7 @@ class TorrentEngine(
                     check((0 until info.numFiles()).any { index ->
                         if (files.padFileAt(index)) return@any false
                         val file = File(destination, files.filePath(index)).canonicalFile
-                        file.toPath().startsWith(destination.toPath()) && file.isFile
+                        StorageUtils.isInsideDirectory(file, destination) && file.isFile
                     }) { "No matching torrent files found in this folder" }
                 } finally {
                     keepAlive(files)
