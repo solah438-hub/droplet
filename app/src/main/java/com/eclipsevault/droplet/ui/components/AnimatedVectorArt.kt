@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +101,7 @@ fun DropletSplashOverlay(visible: Boolean, onDismissFinished: () -> Unit, modifi
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                AnimatedDropletEmblemVector(Modifier.size(62.dp))
                 Text(AppIdentity.APP_NAME, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Text("BitTorrent for Android", style = MaterialTheme.typography.labelLarge, color = Color(0xFF9ADFF5))
             }

@@ -68,6 +68,7 @@ import com.eclipsevault.droplet.ui.theme.MonoTelemetryStyle
 @Composable
 fun TorrentSearchScreen(
     results: List<SearchResultUi>,
+    initialQuery: String = "",
     isSearching: Boolean,
     errorMessage: String?,
     selectedSource: TorrentSearchSource,
@@ -78,8 +79,18 @@ fun TorrentSearchScreen(
     onOpenNetworkSettings: () -> Unit,
     onBack: () -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var hasSearched by remember { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+    var minSize by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var sort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Seeders") }
+    val hasSearched = initialQuery.isNotBlank()
+    val minimum = minSize.toLongOrNull()?.coerceIn(0, Long.MAX_VALUE / 1_048_576) ?: 0L
+    val filtered = results.filter { it.sizeBytes >= minimum * 1_048_576 }.let { list ->
+        when (sort) {
+            "Size" -> list.sortedByDescending { it.sizeBytes }
+            "Title" -> list.sortedBy { it.title.lowercase() }
+            else -> list.sortedByDescending { it.seeders }
+        }
+    }
     val semantic = DropletThemeTokens.semantic
 
     Scaffold(
@@ -98,7 +109,7 @@ fun TorrentSearchScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenNetworkSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Configure Torznab endpoint")
+                        Icon(Icons.Default.Settings, contentDescription = "Configure search sources")
                     }
                 }
             )
@@ -125,7 +136,7 @@ fun TorrentSearchScreen(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Search Internet Archive or Torznab...") },
+                        placeholder = { Text("Search torrents") },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
@@ -139,7 +150,6 @@ fun TorrentSearchScreen(
                         keyboardActions = KeyboardActions(
                             onSearch = {
                                 if (query.isNotBlank()) {
-                                    hasSearched = true
                                     onSearch(query)
                                 }
                             }
@@ -149,7 +159,6 @@ fun TorrentSearchScreen(
                     Button(
                         onClick = {
                             if (query.isNotBlank()) {
-                                hasSearched = true
                                 onSearch(query)
                             }
                         },
@@ -198,6 +207,16 @@ fun TorrentSearchScreen(
                     }
                 }
 
+                if (results.isNotEmpty()) {
+                    OutlinedTextField(minSize, { minSize = it.filter(Char::isDigit).take(10) }, label = { Text("Minimum size (MiB)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("Seeders", "Size", "Title")) { option ->
+                            FilterChip(selected = sort == option, onClick = { sort = option }, label = { Text(option) })
+                        }
+                    }
+                }
                 when {
                     isSearching -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -218,11 +237,12 @@ fun TorrentSearchScreen(
                             )
                         }
                     }
-                    results.isEmpty() -> {
+                    filtered.isEmpty() -> {
                         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                text = if (hasSearched) "No matching torrents found."
-                                else "Search legal open-archive releases from Internet Archive or connect your own Torznab indexer.",
+                                text = if (results.isNotEmpty()) "No results match the size filter."
+                                else if (hasSearched) "No matching torrents found."
+                                else "Search Internet Archive, Academic Torrents, or a configured Torznab indexer.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -235,7 +255,7 @@ fun TorrentSearchScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(results, key = { it.id }) { item ->
+                            items(filtered, key = { it.id }) { item ->
                                 Card(
                                     shape = RoundedCornerShape(18.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),

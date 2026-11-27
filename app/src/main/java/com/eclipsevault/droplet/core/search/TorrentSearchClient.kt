@@ -16,6 +16,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 enum class TorrentSearchSource(val label: String) {
     ALL("All Sources"),
     INTERNET_ARCHIVE("Internet Archive"),
+    ACADEMIC("Academic Torrents"),
     TORZNAB("Custom Torznab")
 }
 
@@ -31,7 +32,7 @@ data class SearchResultUi(
     val categoryLabel: String = ""
 )
 
-class TorrentSearchClient {
+class TorrentSearchClient(private val cacheDirectory: java.io.File? = null) {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -39,6 +40,8 @@ class TorrentSearchClient {
             .readTimeout(20, TimeUnit.SECONDS)
             .build()
     }
+
+    private val academic by lazy { cacheDirectory?.let { AcademicTorrentIndex(it, client) } }
 
     suspend fun search(
         query: String,
@@ -51,10 +54,17 @@ class TorrentSearchClient {
 
         val results = mutableListOf<SearchResultUi>()
         var lastError: Throwable? = null
+        var succeeded = false
 
         if (source == TorrentSearchSource.ALL || source == TorrentSearchSource.INTERNET_ARCHIVE) {
             runCatching { searchInternetArchive(cleanQuery) }
-                .onSuccess { results.addAll(it) }
+                .onSuccess { succeeded = true; results.addAll(it) }
+                .onFailure { lastError = it }
+        }
+
+        if (source == TorrentSearchSource.ALL || source == TorrentSearchSource.ACADEMIC) {
+            runCatching { checkNotNull(academic).search(cleanQuery) }
+                .onSuccess { succeeded = true; results.addAll(it) }
                 .onFailure { lastError = it }
         }
 
@@ -62,7 +72,7 @@ class TorrentSearchClient {
             torznabUrl.isNotBlank()
         ) {
             runCatching { searchTorznab(cleanQuery, torznabUrl, torznabApiKey) }
-                .onSuccess { results.addAll(it) }
+                .onSuccess { succeeded = true; results.addAll(it) }
                 .onFailure { lastError = it }
         } else if (source == TorrentSearchSource.TORZNAB && torznabUrl.isBlank()) {
             return@withContext Result.failure(
@@ -70,10 +80,10 @@ class TorrentSearchClient {
             )
         }
 
-        if (results.isEmpty() && lastError != null) {
+        if (!succeeded && lastError != null) {
             Result.failure(lastError!!)
         } else {
-            Result.success(results.sortedByDescending { it.seeders })
+            Result.success(results.distinctBy { it.downloadUrl }.sortedByDescending { it.seeders })
         }
     }
 
@@ -116,8 +126,8 @@ class TorrentSearchClient {
                         downloadUrl = torrentUrl,
                         isMagnet = false,
                         sizeBytes = size,
-                        seeders = 1,
-                        leechers = 0,
+                        seeders = -1,
+                        leechers = -1,
                         source = "Internet Archive",
                         categoryLabel = mediaType
                     )

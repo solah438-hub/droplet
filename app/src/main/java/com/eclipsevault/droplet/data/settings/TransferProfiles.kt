@@ -49,9 +49,9 @@ fun DropletSettings.activeTransferProfile(now: Long = System.currentTimeMillis()
     TransferProfile.fromId(transferProfileId)?.takeIf { transferProfileExpires > now }
         ?: TransferProfile.fromId(previousTransferProfileId)?.takeIf { previousTransferProfileExpires > now }
 
-fun DropletSettings.effectiveTransferSettings(): DropletSettings {
+fun DropletSettings.effectiveTransferSettings(now: Long = System.currentTimeMillis()): DropletSettings {
     fun cap(current: Int, limit: Int) = if (current == 0) limit else minOf(current, limit)
-    return when (activeTransferProfile()) {
+    val profile = when (activeTransferProfile(now)) {
         TransferProfile.OVERNIGHT -> copy(wifiOnly = true, maxActiveDownloads = 0, keepSeedingOnComplete = true)
         TransferProfile.BATTERY -> copy(
             maxActiveDownloads = minOf(maxActiveDownloads, 1),
@@ -69,4 +69,17 @@ fun DropletSettings.effectiveTransferSettings(): DropletSettings {
         )
         null -> this
     }
+    val local = java.util.Calendar.getInstance().apply { timeInMillis = now }
+    val minute = local.get(java.util.Calendar.HOUR_OF_DAY) * 60 + local.get(java.util.Calendar.MINUTE)
+    if (!speedScheduleEnabled || !speedWindowContains(minute, speedScheduleStart, speedScheduleEnd)) return profile
+    return profile.copy(
+        maxDownloadSpeedKiB = if (scheduledDownloadKiB > 0) cap(profile.maxDownloadSpeedKiB, scheduledDownloadKiB) else profile.maxDownloadSpeedKiB,
+        maxUploadSpeedKiB = if (scheduledUploadKiB > 0) cap(profile.maxUploadSpeedKiB, scheduledUploadKiB) else profile.maxUploadSpeedKiB
+    )
+}
+
+internal fun speedWindowContains(minute: Int, start: Int, end: Int): Boolean = when {
+    start == end -> true
+    start < end -> minute in start until end
+    else -> minute >= start || minute < end
 }

@@ -1740,6 +1740,57 @@ class TorrentEngine(
         }
     }
 
+
+    suspend fun maySearchRelatedTorrent(infoHash: String): Boolean = withContext(engineDispatcher) {
+        val handle = findHandle(infoHash) ?: return@withContext false
+        val info = handle.torrentFile() ?: return@withContext false
+        info.isValid && !info.isPrivate
+    }
+
+    suspend fun mergeMatchingSwarmPieces(infoHash: String): Int = withContext(engineDispatcher) {
+        val handle = findHandle(infoHash) ?: error("Wait for torrent metadata first.")
+        val info = handle.publicV1Torrent() ?: error("Piece sharing requires a public torrent with v1 piece hashes.")
+        val targets = mutableMapOf<SwarmPieceKey, MutableList<Int>>()
+        for (index in 0 until info.numPieces()) {
+            if (index % 512 == 0) kotlinx.coroutines.yield()
+            if (!handle.isValid) return@withContext 0
+            if (targets.size >= 20_000) break
+            if (!handle.havePiece(index) && handle.piecePriority(index) != Priority.IGNORE) {
+                val key = info.swarmPieceKey(index)
+                if (key.bytes in 1..(16 * 1024 * 1024)) targets.getOrPut(key) { mutableListOf() }.add(index)
+            }
+        }
+        if (targets.isEmpty()) return@withContext 0
+        val destinationRoot = repository.getTorrent(infoHash)?.savePath ?: return@withContext 0
+        val donors = _torrents.value.filter { it.infoHash != infoHash && it.progress > 0f && it.savePath.isNotBlank() }
+        var transferred = 0
+        for (donor in donors) {
+            val source = findHandle(donor.infoHash) ?: continue
+            val sourceInfo = source.publicV1Torrent() ?: continue
+            val root = withContext(Dispatchers.IO) { File(donor.savePath).canonicalFile }
+            if (root == File(destinationRoot).canonicalFile && sourceInfo.name() == info.name()) continue
+            for (piece in 0 until sourceInfo.numPieces()) {
+                if (piece % 512 == 0) kotlinx.coroutines.yield()
+                if (targets.isEmpty() || !handle.isValid) return@withContext transferred
+                if (!source.isValid) break
+                val key = sourceInfo.swarmPieceKey(piece)
+                val matches = targets[key] ?: continue
+                if (!source.havePiece(piece)) continue
+                val slices = sourceInfo.swarmPieceSlices(piece, key.bytes)
+                val data = withContext(Dispatchers.IO) { readVerifiedSwarmPiece(root, key, slices) } ?: continue
+                if (!handle.isValid) return@withContext transferred
+                matches.forEach { target ->
+                    if (!handle.havePiece(target) && handle.piecePriority(target) != Priority.IGNORE) {
+                        handle.addPiece(target, data)
+                        transferred++
+                    }
+                }
+                targets.remove(key)
+            }
+        }
+        transferred
+    }
+
     fun getTorrentFileBytes(infoHash: String): ByteArray? {
         val cached = File(resumeDir, "$infoHash.torrent")
         return if (cached.exists()) cached.readBytes() else null

@@ -20,10 +20,17 @@ Download the signed APK from [GitHub Releases](https://github.com/solah438-hub/d
 | **Add and organize** | Open magnets and `.torrent` files, paste links, scan QR codes, choose files, and organize transfers by category. |
 | **Download and seed** | Manage queue order, rates, ratio and time limits, network rules, metered-data budgets, and temporary profiles. |
 | **Store and recover** | Move or relink files, use compatible removable drives, and restore the torrent queue and file priorities from JSON. |
-| **Watch and find** | Stream in the built-in player, resume playback, use subtitles, browse media metadata, and search configured indexes. |
+| **Watch and find** | Stream in the built-in player, resume playback, play torrent music playlists, browse TMDB metadata, and search Internet Archive, Academic Torrents, or your own Torznab index. |
 | **Automate** | Preview RSS rules, import from a watch folder, and send selected transfers to a compatible desktop or NAS. |
 
 The [desktop integration contract](DESKTOP_HANDOFF.md) describes the server required for handoff.
+
+## Optional features
+
+- Enable **Online subtitles** in **Settings → Media & playback**, then add an OpenSubtitles.com or SubDL key. The video player exposes online search only when enabled.
+- Enable **Direct downloads** in **Settings → Direct downloads** to queue HTTP and HTTPS links through Android’s download manager.
+- Set daily **Scheduled speed caps** in **Settings → Bandwidth & queue**. They respect any tighter global or profile cap.
+- Find related releases or reuse hash-matched v1 pieces from other public torrents under **Torrent details → Trackers**.
 
 ## Build locally
 
@@ -33,7 +40,7 @@ Use JDK 21 and Android SDK Platform **36.1**. Droplet targets Android 16 and run
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-On Windows, run `gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. Add a TMDB key in **Settings → Appearance** or set `TMDB_API_KEY` in a local `.env` file if you want media metadata. Core torrent features work without an API key.
+On Windows, run `gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. Add a TMDB key in **Settings → Media & playback** or set `TMDB_API_KEY` in a local `.env` file if you want media metadata. Core torrent features work without an API key.
 
 ## Publish an update
 

@@ -24,6 +24,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -36,6 +40,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.eclipsevault.droplet.core.stream.DropletPlayback
 import com.eclipsevault.droplet.core.stream.NowPlaying
+import com.eclipsevault.droplet.core.torrent.TorrentFileItem
 import kotlinx.coroutines.delay
 
 @Composable
@@ -71,7 +76,15 @@ fun NowPlayingBar(now: NowPlaying, playback: DropletPlayback, modifier: Modifier
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @OptIn(UnstableApi::class)
 @Composable
-fun NowPlayingSheet(now: NowPlaying, playback: DropletPlayback, nextEpisode: (() -> Unit)?) {
+fun NowPlayingSheet(
+    now: NowPlaying,
+    playback: DropletPlayback,
+    nextEpisode: (() -> Unit)?,
+    musicPlaylist: List<TorrentFileItem>,
+    playTrack: (Int) -> Unit,
+    onFindSubtitles: (() -> Unit)?
+) {
+    var showPlaylist by remember { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(now.key) {
         while (true) {
@@ -111,8 +124,18 @@ fun NowPlayingSheet(now: NowPlaying, playback: DropletPlayback, nextEpisode: (()
                         )
                     }.onFailure { Toast.makeText(context, "No compatible player found", Toast.LENGTH_SHORT).show() }
                 }) { Text("Open in another player") }
-                nextEpisode?.let { go -> TextButton(onClick = go) { Text("Next episode") } }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (musicPlaylist.isNotEmpty()) TextButton(onClick = { showPlaylist = true }) { Text("Playlist") }
+                nextEpisode?.let { go -> TextButton(onClick = go) { Text(if (musicPlaylist.isEmpty()) "Next episode" else "Next track") } }
+                onFindSubtitles?.let { find -> TextButton(onClick = find) { Text("Find subtitles") } }
+            }
+        }
+    }
+    if (showPlaylist && musicPlaylist.isNotEmpty()) {
+        MusicPlaylistDialog(musicPlaylist, now.key.substringAfterLast(':').toIntOrNull(), { showPlaylist = false }) { index ->
+            showPlaylist = false
+            playTrack(index)
         }
     }
 }

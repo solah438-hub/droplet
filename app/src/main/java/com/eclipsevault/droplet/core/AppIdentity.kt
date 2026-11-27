@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Olhali Patch 1"
+    const val VERSION_CODENAME = "Dhoni"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,11 +13,23 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
+            versionName = "1.6.0",
+            versionCode = 12,
+            releaseDate = "2026-11-28",
+            codename = "Dhoni",
+            isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(ReleaseCategoryType.FIXED, listOf("Restored TMDB artwork and More Info visibility, improved credential handling, and made full and compact torrent cards distinct.")),
+                ReleaseCategory(ReleaseCategoryType.IMPROVED, listOf("Moved Episodes next to Files and rebuilt Settings around searchable categories.", "Added Torrent Search to the center navigation and animated the launch icon.")),
+                ReleaseCategory(ReleaseCategoryType.NEW, listOf("Discover related torrents, reuse matching public v1 swarm pieces, and play music playlists.", "Search Academic Torrents, schedule speed caps, and optionally enable online subtitles and direct downloads."))
+            )
+        ),
+        ReleaseEntry(
             versionName = "1.5.1",
             versionCode = 11,
             releaseDate = "2026-11-28",
             codename = "Olhali Patch 1",
-            isCurrent = true,
+            isCurrent = false,
             categories = listOf(
                 ReleaseCategory(
                     type = ReleaseCategoryType.FIXED,

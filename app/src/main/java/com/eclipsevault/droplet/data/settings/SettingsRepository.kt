@@ -46,6 +46,15 @@ data class DropletSettings(
     val compactListMode: Boolean = false,
     val detailMode: TorrentDetailMode = TorrentDetailMode.MEDIA,
     val detailModeOnboarded: Boolean = false,
+    val speedScheduleEnabled: Boolean = false,
+    val speedScheduleStart: Int = 1320,
+    val speedScheduleEnd: Int = 420,
+    val scheduledDownloadKiB: Int = 1024,
+    val scheduledUploadKiB: Int = 128,
+    val directDownloadsEnabled: Boolean = false,
+    val onlineSubtitlesEnabled: Boolean = false,
+    val openSubtitlesKey: String = "",
+    val subDlKey: String = "",
     val tmdbApiKey: String = "",
     // Custom Nav Bar App Shortcut
     val customAppPackage: String = "",
@@ -166,6 +175,15 @@ class SettingsRepository(private val context: Context) {
                 detailMode = prefs[KEY_DETAIL_MODE]?.let { runCatching { TorrentDetailMode.valueOf(it) }.getOrNull() }
                     ?: TorrentDetailMode.MEDIA,
                 detailModeOnboarded = prefs[KEY_DETAIL_MODE_ONBOARDED] ?: false,
+                speedScheduleEnabled = prefs[KEY_SPEED_SCHEDULE] ?: false,
+                speedScheduleStart = prefs[KEY_SPEED_START] ?: 1320,
+                speedScheduleEnd = prefs[KEY_SPEED_END] ?: 420,
+                scheduledDownloadKiB = prefs[KEY_SPEED_DOWN] ?: 1024,
+                scheduledUploadKiB = prefs[KEY_SPEED_UP] ?: 128,
+                directDownloadsEnabled = prefs[KEY_DIRECT_DOWNLOADS] ?: false,
+                onlineSubtitlesEnabled = prefs[KEY_ONLINE_SUBTITLES] ?: false,
+                openSubtitlesKey = prefs[KEY_OPEN_SUBTITLES_KEY] ?: "",
+                subDlKey = prefs[KEY_SUBDL_KEY] ?: "",
                 tmdbApiKey = prefs[KEY_TMDB_API_KEY] ?: "",
                 customAppPackage = prefs[KEY_CUSTOM_APP_PACKAGE] ?: "",
                 customAppLabel = prefs[KEY_CUSTOM_APP_LABEL] ?: "",
@@ -264,6 +282,15 @@ class SettingsRepository(private val context: Context) {
         val KEY_COMPACT_LIST = booleanPreferencesKey("compact_list")
         val KEY_DETAIL_MODE = stringPreferencesKey("detail_mode")
         val KEY_DETAIL_MODE_ONBOARDED = booleanPreferencesKey("detail_mode_onboarded")
+        val KEY_SPEED_SCHEDULE = booleanPreferencesKey("speed_schedule")
+        val KEY_SPEED_START = intPreferencesKey("speed_start")
+        val KEY_SPEED_END = intPreferencesKey("speed_end")
+        val KEY_SPEED_DOWN = intPreferencesKey("speed_down")
+        val KEY_SPEED_UP = intPreferencesKey("speed_up")
+        val KEY_DIRECT_DOWNLOADS = booleanPreferencesKey("direct_downloads")
+        val KEY_ONLINE_SUBTITLES = booleanPreferencesKey("online_subtitles")
+        val KEY_OPEN_SUBTITLES_KEY = stringPreferencesKey("open_subtitles_key")
+        val KEY_SUBDL_KEY = stringPreferencesKey("subdl_key")
         val KEY_TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val KEY_CUSTOM_APP_PACKAGE = stringPreferencesKey("custom_app_package")
         val KEY_CUSTOM_APP_LABEL = stringPreferencesKey("custom_app_label")

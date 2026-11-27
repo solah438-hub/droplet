@@ -159,6 +159,9 @@ data class TorrentDetailActions(
     val onSetFirstLastPiece: (String, Boolean) -> Unit,
     val onSetFilePriority: (String, Int, FilePriorityLevel) -> Unit,
     val onOpenFile: (String, TorrentFileItem) -> Unit,
+    val onMediaSettings: () -> Unit = {},
+    val onRelatedTorrents: (String, String) -> Unit = { _, _ -> },
+    val onMergeSwarm: (String) -> Unit = {},
     val onStreamFile: (String, TorrentFileItem) -> Unit = { _, _ -> },
     val onRenameFile: (String, Int, String) -> Unit = { _, _, _ -> },
     val onAddTracker: (String, String) -> Unit,
@@ -283,7 +286,7 @@ fun TorrentDetailsContent(
     modifier: Modifier = Modifier
 ) {
     val summary = details.summary
-    var selectedTab by remember(summary.infoHash) { mutableIntStateOf(0) }
+    var selectedTab by remember(summary.infoHash, detailMode) { mutableStateOf(if (detailMode == TorrentDetailMode.MEDIA) "overview" else "files") }
     var showDeleteDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showAddTrackerDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showLimitsDialog by remember(summary.infoHash) { mutableStateOf(false) }
@@ -314,20 +317,17 @@ fun TorrentDetailsContent(
     val showEpisodesTab = detailMode == TorrentDetailMode.MEDIA &&
         (tmdbMedia?.mediaType == "TV Series" || (tmdbMedia == null && parsedMedia?.mediaHint == ParsedMediaKind.SERIES))
 
-    val tabKeys = remember(showEpisodesTab, details.files.size, details.trackers.size, details.peers.size) {
+    val tabKeys = remember(detailMode, showEpisodesTab, details.files.size, details.trackers.size, details.peers.size) {
         buildList {
+            if (detailMode == TorrentDetailMode.MEDIA) add("overview" to "Overview")
             add("files" to "Files")
+            if (showEpisodesTab) add("episodes" to "Episodes")
             add("state" to "Activity")
             add("trackers" to "Trackers")
-            add("overview" to "Overview")
-            if (showEpisodesTab) add("episodes" to "Episodes")
+            if (detailMode != TorrentDetailMode.MEDIA) add("overview" to "Overview")
             add("peers" to "Peers (${details.peers.size})")
             add("pieces" to "Pieces")
         }
-    }
-
-    LaunchedEffect(tabKeys.size) {
-        if (selectedTab >= tabKeys.size) selectedTab = 0
     }
 
     LaunchedEffect(detailMode, summary.infoHash, summary.name, details.files.size) {
@@ -416,7 +416,7 @@ fun TorrentDetailsContent(
                     )
                 }
             }
-            val safeSelectedTab = selectedTab.coerceIn(0, tabKeys.lastIndex)
+            val safeSelectedTab = tabKeys.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
             ScrollableTabRow(
                 selectedTabIndex = safeSelectedTab,
                 edgePadding = 12.dp,
@@ -439,14 +439,14 @@ fun TorrentDetailsContent(
             ) {
                 tabKeys.forEachIndexed { index, (key, title) ->
                     Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        selected = safeSelectedTab == index,
+                        onClick = { selectedTab = tabKeys[index].first },
                         selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         text = {
                             Text(
                                 text = title,
-                                fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Medium
+                                fontWeight = if (safeSelectedTab == index) FontWeight.SemiBold else FontWeight.Medium
                             )
                         },
                         modifier = Modifier.testTag("detail_tab_$key")
@@ -454,7 +454,7 @@ fun TorrentDetailsContent(
                 }
             }
 
-            val currentKey = tabKeys.getOrNull(selectedTab)?.first ?: "overview"
+            val currentKey = tabKeys.getOrNull(safeSelectedTab)?.first ?: "files"
             AnimatedContent(
                 targetState = currentKey,
                 transitionSpec = {
@@ -535,6 +535,8 @@ fun TorrentDetailsContent(
                         onForceReannounce = { actions.onReannounce(summary.infoHash) },
                         onBoostDiscovery = { actions.onBoostPeerDiscovery(summary.infoHash) },
                         onAddTracker = { showAddTrackerDialog = true },
+                        onRelated = { actions.onRelatedTorrents(summary.infoHash, summary.name) },
+                        onMergeSwarm = { actions.onMergeSwarm(summary.infoHash) },
                         onRemoveTracker = { actions.onRemoveTracker(summary.infoHash, it) }
                     )
                     "peers" -> PeersTab(
@@ -779,16 +781,13 @@ private fun OverviewAndTmdbTab(
         ) { mode ->
             if (mode == TorrentDetailMode.MEDIA) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (tmdbState is TmdbLookupState.Found || tmdbState is TmdbLookupState.Loading) {
-                        TmdbHeroCard(
-                            tmdbState = tmdbState,
-                            onRefresh = { actions.onLoadTmdb(s.infoHash, s.name, true, null) },
-                            onEditQuery = onEditTmdbQuery,
-                            onOpenMoreInfo = actions.onOpenMoreInfo
-                        )
-                    } else {
-                        TextButton(onClick = onEditTmdbQuery) { Text("Find media details") }
-                    }
+                    TmdbHeroCard(
+                        tmdbState = tmdbState,
+                        onRefresh = { actions.onLoadTmdb(s.infoHash, s.name, true, null) },
+                        onEditQuery = onEditTmdbQuery,
+                        onOpenMediaSettings = actions.onMediaSettings,
+                        onOpenMoreInfo = actions.onOpenMoreInfo
+                    )
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
@@ -1152,6 +1151,7 @@ private fun TmdbHeroCard(
     tmdbState: TmdbLookupState,
     onRefresh: () -> Unit,
     onEditQuery: () -> Unit,
+    onOpenMediaSettings: () -> Unit,
     onOpenMoreInfo: (TmdbMediaUi) -> Unit
 ) {
     val semantic = DropletThemeTokens.semantic
@@ -1194,10 +1194,11 @@ private fun TmdbHeroCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("TMDB Media Metadata", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "Paste your TMDB API key in Settings → Appearance (or TMDB_API_KEY secret) to display posters, ratings, and series episodes.",
+                            text = "Add a TMDB key or read token to display posters, ratings, and series episodes.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        TextButton(onClick = onOpenMediaSettings) { Text("Media settings") }
                     }
                 }
             }
@@ -1595,7 +1596,7 @@ private fun EpisodesTab(
                             Text("Series Info Needed", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = when (tmdbState) {
-                                    is TmdbLookupState.NotConfigured -> "Paste your TMDB API key in Settings → Appearance to fetch episode posters and synopses."
+                                    is TmdbLookupState.NotConfigured -> "Paste your TMDB API key in Settings → Media & playback to fetch episode posters and synopses."
                                     is TmdbLookupState.Error -> tmdbState.message
                                     else -> "Could not match \"$torrentName\" to a TMDB TV series yet."
                                 },
@@ -2411,6 +2412,10 @@ private fun FilesTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        val firstTrack = files.filter { StorageUtils.guessMimeType(it.name).startsWith("audio/") }.minByOrNull { it.path.lowercase() }
+        firstTrack?.let { track ->
+            item(key = "audio_playlist") { OutlinedButton(onClick = { onStreamFile(track) }, modifier = Modifier.fillMaxWidth()) { Text("Play music playlist") } }
+        }
         item(key = "files_toolbar") {
             TorrentFilesToolbar(
                 query = query,
@@ -2587,6 +2592,8 @@ private fun TrackersTab(
     onForceReannounce: () -> Unit,
     onBoostDiscovery: () -> Unit,
     onAddTracker: () -> Unit,
+    onRelated: () -> Unit,
+    onMergeSwarm: () -> Unit,
     onRemoveTracker: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -2609,6 +2616,10 @@ private fun TrackersTab(
             IconButton(onClick = onForceReannounce) {
                 Icon(Icons.Default.Refresh, contentDescription = "Reannounce")
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onRelated, modifier = Modifier.weight(1f)) { Text("Find related torrents") }
+            TextButton(onClick = onMergeSwarm, modifier = Modifier.weight(1f)) { Text("Merge matching pieces") }
         }
         if (trackers.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

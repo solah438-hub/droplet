@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import kotlinx.coroutines.launch
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,6 +118,7 @@ fun SettingsCategoryScreen(
     onSelectCustomApp: (String, String) -> Unit,
     onRefreshInstalledApps: () -> Unit,
     onSaveTmdbApiKey: (String) -> Unit,
+    onTestTmdbCredential: suspend (String) -> Result<Unit>,
     onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit,
     onImportIpFilter: (Uri) -> Unit,
     onSaveCategory: (String, String, String) -> Unit = { _, _, _ -> },
@@ -138,8 +140,15 @@ fun SettingsCategoryScreen(
     }
 
     val title = when (category) {
-        SettingsCategories.GENERAL -> "General & Storage"
-        SettingsCategories.APPEARANCE -> "Appearance, TMDB & Shortcut"
+        SettingsCategories.GENERAL -> "Storage"
+        SettingsCategories.TRANSFER_DEFAULTS -> "Torrent defaults"
+        SettingsCategories.TRACKER_DEFAULTS -> "Default trackers"
+        SettingsCategories.APP_BEHAVIOR -> "App behavior"
+        SettingsCategories.APPEARANCE -> "Appearance"
+        SettingsCategories.MEDIA -> "Media & playback"
+        SettingsCategories.SHORTCUT -> "Navigation shortcut"
+        SettingsCategories.SEARCH -> "Torrent search sources"
+        SettingsCategories.DIRECT -> "Direct downloads"
         SettingsCategories.CATEGORIES -> "Categories & Auto-Folders"
         SettingsCategories.WATCH_FOLDER -> "Watch Folder Automation"
         SettingsCategories.NETWORK -> "Network & Peer Discovery"
@@ -187,21 +196,21 @@ fun SettingsCategoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (category) {
-                    SettingsCategories.GENERAL -> GeneralSettingsContent(
+                    SettingsCategories.GENERAL -> StorageSettingsContent(settings, onUpdateSetting)
+                    SettingsCategories.TRANSFER_DEFAULTS -> TorrentDefaultSettings(settings, onUpdateSetting)
+                    SettingsCategories.TRACKER_DEFAULTS -> TrackerDefaultSettings(settings, onUpdateSetting)
+                    SettingsCategories.APP_BEHAVIOR -> AppBehaviorSettings(
                         settings = settings,
                         onUpdateSetting = onUpdateSetting,
                         onResetPreferences = onResetPreferences,
                         onShutdownEngine = onShutdownEngine,
                         onRestartEngine = onRestartEngine
                     )
-                    SettingsCategories.APPEARANCE -> AppearanceSettingsContent(
-                        settings = settings,
-                        installedApps = installedApps,
-                        onSelectCustomApp = onSelectCustomApp,
-                        onRefreshInstalledApps = onRefreshInstalledApps,
-                        onSaveTmdbApiKey = onSaveTmdbApiKey,
-                        onUpdateSetting = onUpdateSetting
-                    )
+                    SettingsCategories.APPEARANCE -> AppearanceSettingsContent(settings, onUpdateSetting)
+                    SettingsCategories.MEDIA -> MediaSettingsContent(settings, onSaveTmdbApiKey, onTestTmdbCredential, onUpdateSetting)
+                    SettingsCategories.SHORTCUT -> ShortcutSettingsContent(settings, installedApps, onSelectCustomApp, onRefreshInstalledApps)
+                    SettingsCategories.SEARCH -> SearchSourceSettings(settings, onUpdateSetting)
+                    SettingsCategories.DIRECT -> DirectDownloadsSettings(settings, onUpdateSetting)
                     SettingsCategories.CATEGORIES -> CategoriesSettingsContent(
                         categories = categories,
                         defaultSavePath = settings.defaultSavePath,
@@ -260,24 +269,18 @@ fun SettingsCategoryScreen(
 }
 
 @Composable
-private fun GeneralSettingsContent(
+private fun StorageSettingsContent(
     settings: DropletSettings,
-    onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit,
-    onResetPreferences: () -> Unit,
-    onShutdownEngine: () -> Unit,
-    onRestartEngine: () -> Unit
+    onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     var pathDraft by remember(settings.defaultSavePath) { mutableStateOf(settings.defaultSavePath) }
     var incompletePathDraft by remember(settings.incompleteSavePath) { mutableStateOf(settings.incompleteSavePath) }
     var lowSpaceThresholdDraft by remember(settings.lowStorageThresholdMb) { mutableStateOf(settings.lowStorageThresholdMb.toString()) }
-    var defaultTrackersDraft by remember(settings.customDefaultTrackers) { mutableStateOf(settings.customDefaultTrackers) }
-    var torznabUrlDraft by remember(settings.customTorznabUrl) { mutableStateOf(settings.customTorznabUrl) }
-    var torznabKeyDraft by remember(settings.customTorznabApiKey) { mutableStateOf(settings.customTorznabApiKey) }
+
 
     var showDefaultFolderPicker by remember { mutableStateOf(false) }
     var showIncompleteFolderPicker by remember { mutableStateOf(false) }
-    var showResetConfirm by remember { mutableStateOf(false) }
 
     val defaultSafPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -430,137 +433,6 @@ private fun GeneralSettingsContent(
         }
     }
 
-    OneUiSectionCard {
-        OneUiSwitchRow(
-            title = "Keep .torrent metadata files",
-            subtitle = "Cache .torrent files internally for fast session restore",
-            checked = settings.keepTorrentFiles,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_KEEP_TORRENT_FILES] = v } }
-        )
-        OneUiDivider()
-        OneUiSwitchRow(
-            title = "Keep seeding after completion",
-            subtitle = "Automatically pause when unchecked",
-            checked = settings.keepSeedingOnComplete,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_KEEP_SEEDING] = v } }
-        )
-        OneUiDivider()
-        OneUiSwitchRow(
-            title = "Sequential download by default",
-            subtitle = "Download pieces in order when adding new torrents",
-            checked = settings.sequentialByDefault,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_SEQUENTIAL_DEFAULT] = v } }
-        )
-        OneUiDivider()
-        OneUiSwitchRow(
-            title = "Clipboard magnet auto-detect",
-            subtitle = "Offer to queue a copied magnet URI when returning to Droplet",
-            checked = settings.clipboardAutoDetect,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_CLIPBOARD_AUTO_DETECT] = v } }
-        )
-        OneUiDivider()
-        OneUiSwitchRow(
-            title = "Start engine on device boot",
-            checked = settings.autoStartOnBoot,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_AUTO_START_BOOT] = v } }
-        )
-        OneUiDivider()
-        OneUiSwitchRow(
-            title = "Confirm swipe-back exit",
-            subtitle = "Require a second back swipe on the main screen to exit",
-            checked = settings.confirmExitSwipe,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_CONFIRM_EXIT] = v } }
-        )
-    }
-
-    OneUiSectionCard {
-        OneUiSwitchRow(
-            title = "Auto-inject default trackers",
-            subtitle = "Append custom trackers automatically to newly added magnets",
-            checked = settings.autoInjectDefaultTrackers,
-            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_AUTO_INJECT_DEFAULT_TRACKERS] = v } }
-        )
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = defaultTrackersDraft,
-                onValueChange = { defaultTrackersDraft = it },
-                label = { Text("Default tracker URLs (one per line)") },
-                minLines = 3,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = {
-                        val existing = defaultTrackersDraft.lines().map { it.trim() }.filter { it.isNotBlank() }
-                        defaultTrackersDraft = (existing + PUBLIC_OPEN_TRACKERS_PRESET).distinct().joinToString("\n")
-                    },
-                    label = { Text("Insert Open Trackers") }
-                )
-                Button(
-                    onClick = {
-                        onUpdateSetting { it[SettingsRepository.KEY_CUSTOM_DEFAULT_TRACKERS] = defaultTrackersDraft.trim() }
-                    }
-                ) { Text("Save Trackers") }
-            }
-        }
-    }
-
-    OneUiSectionCard {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Custom Torznab Search Indexer", style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = "Optional Jackett or Prowlarr Torznab endpoint used alongside Internet Archive in Torrent Search.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = torznabUrlDraft,
-                onValueChange = { torznabUrlDraft = it },
-                label = { Text("Torznab API URL") },
-                placeholder = { Text("https://indexer.example.org/api") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = torznabKeyDraft,
-                onValueChange = { torznabKeyDraft = it },
-                label = { Text("Torznab API Key (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    onUpdateSetting {
-                        it[SettingsRepository.KEY_CUSTOM_TORZNAB_URL] = torznabUrlDraft.trim()
-                        it[SettingsRepository.KEY_CUSTOM_TORZNAB_API_KEY] = torznabKeyDraft.trim()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Save Search Endpoint") }
-        }
-    }
-
-    OneUiSectionCard {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Engine Control & Reset", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onRestartEngine, modifier = Modifier.weight(1f)) {
-                    Text("Start Engine")
-                }
-                OutlinedButton(onClick = onShutdownEngine, modifier = Modifier.weight(1f)) {
-                    Text("Stop Engine")
-                }
-            }
-            OutlinedButton(
-                onClick = { showResetConfirm = true },
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Reset Preferences Only")
-            }
-        }
-    }
 
     if (showDefaultFolderPicker) {
         FolderPickerDialog(
@@ -594,6 +466,123 @@ private fun GeneralSettingsContent(
         )
     }
 
+
+}
+
+@Composable
+private fun TorrentDefaultSettings(settings: DropletSettings, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit) {
+    OneUiSectionCard {
+        OneUiSwitchRow(
+            title = "Keep .torrent metadata files",
+            subtitle = "Cache .torrent files internally for fast session restore",
+            checked = settings.keepTorrentFiles,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_KEEP_TORRENT_FILES] = v } }
+        )
+        OneUiDivider()
+        OneUiSwitchRow(
+            title = "Keep seeding after completion",
+            subtitle = "Automatically pause when unchecked",
+            checked = settings.keepSeedingOnComplete,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_KEEP_SEEDING] = v } }
+        )
+        OneUiDivider()
+        OneUiSwitchRow(
+            title = "Sequential download by default",
+            subtitle = "Download pieces in order when adding new torrents",
+            checked = settings.sequentialByDefault,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_SEQUENTIAL_DEFAULT] = v } }
+        )
+
+    }
+}
+
+@Composable
+private fun TrackerDefaultSettings(settings: DropletSettings, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit) {
+    var defaultTrackersDraft by remember(settings.customDefaultTrackers) { mutableStateOf(settings.customDefaultTrackers) }
+    OneUiSectionCard {
+        OneUiSwitchRow(
+            title = "Auto-inject default trackers",
+            subtitle = "Append custom trackers automatically to newly added magnets",
+            checked = settings.autoInjectDefaultTrackers,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_AUTO_INJECT_DEFAULT_TRACKERS] = v } }
+        )
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = defaultTrackersDraft,
+                onValueChange = { defaultTrackersDraft = it },
+                label = { Text("Default tracker URLs (one per line)") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = {
+                        val existing = defaultTrackersDraft.lines().map { it.trim() }.filter { it.isNotBlank() }
+                        defaultTrackersDraft = (existing + PUBLIC_OPEN_TRACKERS_PRESET).distinct().joinToString("\n")
+                    },
+                    label = { Text("Insert Open Trackers") }
+                )
+                Button(
+                    onClick = {
+                        onUpdateSetting { it[SettingsRepository.KEY_CUSTOM_DEFAULT_TRACKERS] = defaultTrackersDraft.trim() }
+                    }
+                ) { Text("Save Trackers") }
+            }
+        }
+    }
+
+
+}
+
+@Composable
+private fun AppBehaviorSettings(settings: DropletSettings, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit, onResetPreferences: () -> Unit, onShutdownEngine: () -> Unit, onRestartEngine: () -> Unit) {
+    var showResetConfirm by remember { mutableStateOf(false) }
+    OneUiSectionCard {
+        OneUiSwitchRow(
+            title = "Clipboard magnet auto-detect",
+            subtitle = "Offer to queue a copied magnet URI when returning to Droplet",
+            checked = settings.clipboardAutoDetect,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_CLIPBOARD_AUTO_DETECT] = v } }
+        )
+        OneUiDivider()
+        OneUiSwitchRow(
+            title = "Start engine on device boot",
+            checked = settings.autoStartOnBoot,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_AUTO_START_BOOT] = v } }
+        )
+        OneUiDivider()
+        OneUiSwitchRow(
+            title = "Confirm swipe-back exit",
+            subtitle = "Require a second back swipe on the main screen to exit",
+            checked = settings.confirmExitSwipe,
+            onCheckedChange = { v -> onUpdateSetting { it[SettingsRepository.KEY_CONFIRM_EXIT] = v } }
+        )
+    }
+
+
+    OneUiSectionCard {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Engine Control & Reset", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onRestartEngine, modifier = Modifier.weight(1f)) {
+                    Text("Start Engine")
+                }
+                OutlinedButton(onClick = onShutdownEngine, modifier = Modifier.weight(1f)) {
+                    Text("Stop Engine")
+                }
+            }
+            OutlinedButton(
+                onClick = { showResetConfirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Reset Preferences Only")
+            }
+        }
+    }
+
+
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
@@ -619,34 +608,7 @@ private fun GeneralSettingsContent(
 }
 
 @Composable
-private fun AppearanceSettingsContent(
-    settings: DropletSettings,
-    installedApps: List<InstalledAppItem>,
-    onSelectCustomApp: (String, String) -> Unit,
-    onRefreshInstalledApps: () -> Unit,
-    onSaveTmdbApiKey: (String) -> Unit,
-    onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit
-) {
-    var showAppPicker by remember { mutableStateOf(false) }
-    var apiKeyDraft by remember(settings.tmdbApiKey) { mutableStateOf(settings.tmdbApiKey) }
-    var showApiKey by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-
-    OneUiSectionCard {
-        OneUiNavRow(
-            icon = Icons.Default.Apps,
-            iconTint = MaterialTheme.colorScheme.primary,
-            title = "Custom Nav Bar App Shortcut",
-            subtitle = "Choose an installed app to launch directly from the middle nav pill button",
-            summary = if (settings.customAppLabel.isNotBlank()) settings.customAppLabel else "Not set (tap to choose)",
-            onClick = {
-                onRefreshInstalledApps()
-                showAppPicker = true
-            },
-            testTag = "settings_custom_app_shortcut"
-        )
-    }
-
+private fun AppearanceSettingsContent(settings: DropletSettings, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit) {
     OneUiSectionCard {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             Text(
@@ -690,6 +652,56 @@ private fun AppearanceSettingsContent(
         )
     }
 
+
+}
+
+@Composable
+private fun ShortcutSettingsContent(settings: DropletSettings, installedApps: List<InstalledAppItem>, onSelectCustomApp: (String, String) -> Unit, onRefreshInstalledApps: () -> Unit) {
+    var showAppPicker by remember { mutableStateOf(false) }
+    OneUiSectionCard {
+        OneUiNavRow(
+            icon = Icons.Default.Apps,
+            iconTint = MaterialTheme.colorScheme.primary,
+            title = "Custom Nav Bar App Shortcut",
+            subtitle = "Choose an installed app to show alongside Torrent Search on the middle navigation button",
+            summary = if (settings.customAppLabel.isNotBlank()) settings.customAppLabel else "Not set (tap to choose)",
+            onClick = {
+                onRefreshInstalledApps()
+                showAppPicker = true
+            },
+            testTag = "settings_custom_app_shortcut"
+        )
+    }
+
+
+    if (showAppPicker) {
+        CustomAppPickerDialog(
+            apps = installedApps,
+            currentPackage = settings.customAppPackage,
+            onDismiss = { showAppPicker = false },
+            onSelectApp = { app ->
+                onSelectCustomApp(app.packageName, app.label)
+                showAppPicker = false
+            },
+            onClearApp = {
+                onSelectCustomApp("", "")
+                showAppPicker = false
+            }
+        )
+    }
+}
+
+
+@Composable
+private fun MediaSettingsContent(settings: DropletSettings, onSaveTmdbApiKey: (String) -> Unit, onTestTmdbCredential: suspend (String) -> Result<Unit>, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit) {
+    var apiKeyDraft by remember(settings.tmdbApiKey) { mutableStateOf(settings.tmdbApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+
+
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
     OneUiSectionCard {
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             Text(
@@ -733,15 +745,15 @@ private fun AppearanceSettingsContent(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("TMDB API Key", style = MaterialTheme.typography.titleSmall)
             Text(
-                text = "Paste your TMDB v3 API key to enable movie & series metadata and episode stills. Leave blank to fall back to the build-configured key if any.",
+                text = "Enter a TMDB v3 API key or API Read Access Token for posters, More Info and episode stills.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedTextField(
                 value = apiKeyDraft,
-                onValueChange = { apiKeyDraft = it },
+                onValueChange = { apiKeyDraft = it; status = null },
                 label = { Text("TMDB API key") },
-                placeholder = { Text("Paste TMDB API v3 key...") },
+                placeholder = { Text("Paste a key or read token") },
                 leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
                 trailingIcon = {
                     Row {
@@ -764,6 +776,16 @@ private fun AppearanceSettingsContent(
                     .fillMaxWidth()
                     .testTag("settings_tmdb_api_key_input")
             )
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            TextButton(enabled = !testing && apiKeyDraft.isNotBlank(), onClick = {
+                val submitted = apiKeyDraft
+                testing = true
+                scope.launch {
+                    val result = onTestTmdbCredential(submitted)
+                    if (apiKeyDraft == submitted) status = result.fold({ "TMDB connection works. Save to apply." }, { it.message ?: "Could not reach TMDB." })
+                    testing = false
+                }
+            }) { Text(if (testing) "Testing…" else "Test connection") }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = { onSaveTmdbApiKey(apiKeyDraft) },
@@ -792,21 +814,8 @@ private fun AppearanceSettingsContent(
         }
     }
 
-    if (showAppPicker) {
-        CustomAppPickerDialog(
-            apps = installedApps,
-            currentPackage = settings.customAppPackage,
-            onDismiss = { showAppPicker = false },
-            onSelectApp = { app ->
-                onSelectCustomApp(app.packageName, app.label)
-                showAppPicker = false
-            },
-            onClearApp = {
-                onSelectCustomApp("", "")
-                showAppPicker = false
-            }
-        )
-    }
+
+    OnlineSubtitleSettings(settings, onUpdateSetting)
 }
 
 @Composable
@@ -1218,6 +1227,7 @@ private fun BandwidthSettingsContent(
             }
         }
     }
+    SpeedScheduleSettings(settings, onUpdateSetting)
 }
 
 @Composable
@@ -1705,4 +1715,45 @@ private fun BackupSettingsContent(
             }
         }
     }
+}
+
+@Composable
+private fun SearchSourceSettings(settings: DropletSettings, onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit) {
+    var torznabUrlDraft by remember(settings.customTorznabUrl) { mutableStateOf(settings.customTorznabUrl) }
+    var torznabKeyDraft by remember(settings.customTorznabApiKey) { mutableStateOf(settings.customTorznabApiKey) }
+    OneUiSectionCard {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Custom Torznab Search Indexer", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "Optional Jackett or Prowlarr Torznab endpoint used alongside Internet Archive in Torrent Search.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = torznabUrlDraft,
+                onValueChange = { torznabUrlDraft = it },
+                label = { Text("Torznab API URL") },
+                placeholder = { Text("https://indexer.example.org/api") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = torznabKeyDraft,
+                onValueChange = { torznabKeyDraft = it },
+                label = { Text("Torznab API Key (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    onUpdateSetting {
+                        it[SettingsRepository.KEY_CUSTOM_TORZNAB_URL] = torznabUrlDraft.trim()
+                        it[SettingsRepository.KEY_CUSTOM_TORZNAB_API_KEY] = torznabKeyDraft.trim()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Save Search Endpoint") }
+        }
+    }
+
 }

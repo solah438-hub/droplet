@@ -3,6 +3,15 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.6.0] - 2026-11-28 — Dhoni
+
+- Make TMDB artwork and More Info easier to reach. Accept v3 API keys and read tokens, with a connection test in Media & playback.
+- Place Episodes next to Files, distinguish compact and full torrent cards, and animate the launch mark.
+- Add searchable Settings categories and a center navigation button for Torrent Search and the optional app shortcut.
+- Add Academic Torrents, related-torrent search, and verified piece reuse between compatible queued public torrents.
+- Add torrent music playlists, scheduled speed caps, and opt-in OpenSubtitles and SubDL search and downloads.
+- Add an opt-in direct download queue for HTTP and HTTPS.
+
 ## [1.5.1] - 2026-11-28 — Olhali Patch 1
 
 - Keep the empty-queue actions visible with compact animated vector artwork.

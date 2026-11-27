@@ -22,6 +22,9 @@ import com.eclipsevault.droplet.core.search.SearchResultUi
 import com.eclipsevault.droplet.core.search.TorrentSearchSource
 import com.eclipsevault.droplet.core.storage.StorageUtils
 import com.eclipsevault.droplet.core.stream.DropletPlayback
+import com.eclipsevault.droplet.core.stream.OnlineSubtitleClient
+import com.eclipsevault.droplet.core.stream.SubtitleMatch
+import com.eclipsevault.droplet.core.stream.SubtitleProvider
 import com.eclipsevault.droplet.core.tmdb.TmdbEpisodeUi
 import com.eclipsevault.droplet.core.tmdb.TmdbFullLookupState
 import com.eclipsevault.droplet.core.tmdb.TmdbLookupState
@@ -107,6 +110,10 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     val playback = DropletPlayback(app)
     val storageOperations = engine.storageOperations
     private var playbackPlaylist: List<TorrentFileItem> = emptyList()
+    private var activePlaybackFile: TorrentFileItem? = null
+    private var playbackRequest = 0
+    private val _musicPlaylist = MutableStateFlow<List<TorrentFileItem>>(emptyList())
+    val musicPlaylist = _musicPlaylist.asStateFlow()
     private var playbackTorrentHash: String? = null
     private val _nextEpisodeAvailable = MutableStateFlow(false)
     val nextEpisodeAvailable = _nextEpisodeAvailable.asStateFlow()
@@ -261,6 +268,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val snackbarMessage = _snackbarMessage.asSharedFlow()
 
+    private var tmdbLookupJob: kotlinx.coroutines.Job? = null
+    private var tmdbFullJob: kotlinx.coroutines.Job? = null
     private var lastLoadedTmdbHash: String? = null
     private var lastLoadedTmdbFileCount: Int = 0
 
@@ -1299,14 +1308,22 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---- Torrent Search ----
+    private var torrentSearchJob: kotlinx.coroutines.Job? = null
+    var lastSearchQuery: String = ""
+        private set
+
     fun setTorrentSearchSource(source: TorrentSearchSource) {
         _torrentSearchSource.value = source
+        if (lastSearchQuery.isNotBlank()) searchTorrents(lastSearchQuery, source)
     }
 
     fun searchTorrents(query: String, source: TorrentSearchSource = _torrentSearchSource.value) {
         val clean = query.trim()
         if (clean.isBlank()) return
-        viewModelScope.launch {
+        lastSearchQuery = clean
+        torrentSearchJob?.cancel()
+        torrentSearchJob = viewModelScope.launch {
+            _searchResults.value = emptyList()
             _isSearchingTorrents.value = true
             _torrentSearchError.value = null
             val s = settings.value
@@ -1388,6 +1405,30 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun findRelatedTorrents(infoHash: String, name: String, onAllowed: () -> Unit) {
+        viewModelScope.launch {
+            if (!runCatching { engine.maySearchRelatedTorrent(infoHash) }.getOrDefault(false)) {
+                _snackbarMessage.tryEmit("Related search requires public torrent metadata.")
+                return@launch
+            }
+            val parsed = com.eclipsevault.droplet.core.tmdb.TorrentMediaParser.parse(name)
+            searchTorrents(parsed.cleanTitle.ifBlank { name })
+            onAllowed()
+        }
+    }
+
+    private var swarmMergeJob: kotlinx.coroutines.Job? = null
+
+    fun mergeSwarmPieces(infoHash: String) {
+        if (swarmMergeJob?.isActive == true) return
+        swarmMergeJob = viewModelScope.launch {
+            _snackbarMessage.tryEmit("Checking queued torrents for matching pieces…")
+            runCatching { engine.mergeMatchingSwarmPieces(infoHash) }
+                .onSuccess { count -> _snackbarMessage.tryEmit(if (count == 0) "No reusable pieces found in the queue." else "Sent " + count + " verified pieces to the torrent engine.") }
+                .onFailure { _snackbarMessage.tryEmit(it.message ?: "Swarm merge failed.") }
+        }
+    }
+
     // ---- Streaming ----
     fun playTorrentMedia(infoHash: String, file: TorrentFileItem) {
         val key = "$infoHash:${file.index}"
@@ -1395,17 +1436,70 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
             playback.setExpanded(true)
             return
         }
-        if (playbackTorrentHash != infoHash || episodeMappings.value.containsKey(file.index)) {
-            playbackTorrentHash = infoHash
+        val files = selectedDetails.value?.takeIf { it.summary.infoHash == infoHash }?.files.orEmpty()
+        val audio = StorageUtils.guessMimeType(file.name).startsWith("audio/")
+        if (files.isNotEmpty() || playbackTorrentHash != infoHash) {
             val mappings = episodeMappings.value
-            playbackPlaylist = selectedDetails.value?.takeIf { it.summary.infoHash == infoHash }?.files.orEmpty()
-                .filter { mappings.containsKey(it.index) && StorageUtils.isStreamableMediaFile(it.name) }
-                .sortedWith(compareBy<TorrentFileItem> { mappings[it.index]?.first }.thenBy { mappings[it.index]?.second })
+            playbackPlaylist = if (audio) {
+                files.filter { StorageUtils.guessMimeType(it.name).startsWith("audio/") }
+                    .sortedBy { trackSortKey(it.path.ifBlank { it.name }) }
+            } else {
+                files.filter { mappings.containsKey(it.index) && StorageUtils.isStreamableMediaFile(it.name) }
+                    .sortedWith(compareBy<TorrentFileItem> { mappings[it.index]?.first }.thenBy { mappings[it.index]?.second })
+            }
         }
+        playbackTorrentHash = infoHash
+        val request = ++playbackRequest
         streamTorrentFile(infoHash, file) { streamUrl, mimeType ->
-            playback.open(key, file.name, streamUrl, mimeType)
+            if (request != playbackRequest) return@streamTorrentFile
+            activePlaybackFile = file
+            _musicPlaylist.value = if (audio) playbackPlaylist else emptyList()
             val index = playbackPlaylist.indexOfFirst { it.index == file.index }
-            _nextEpisodeAvailable.value = index >= 0 && index < playbackPlaylist.lastIndex
+            val hasNext = index >= 0 && index < playbackPlaylist.lastIndex
+            _nextEpisodeAvailable.value = hasNext
+            playback.open(key, file.name, streamUrl, mimeType, if (audio && hasNext) ::playNextEpisode else null)
+        }
+    }
+
+    private fun trackSortKey(path: String): String = path.lowercase().replace(Regex("\\d+")) {
+        it.value.trimStart('0').padStart(12, '0')
+    }
+
+    fun playMusicTrack(index: Int) {
+        val hash = playbackTorrentHash ?: return
+        _musicPlaylist.value.firstOrNull { it.index == index }?.let { playTorrentMedia(hash, it) }
+    }
+
+    private val onlineSubtitles by lazy { OnlineSubtitleClient(app) }
+
+    private fun subtitleKey(provider: SubtitleProvider): String {
+        val latest = settings.value
+        check(latest.onlineSubtitlesEnabled) { "Online subtitles are disabled." }
+        val key = when (provider) {
+            SubtitleProvider.OPEN_SUBTITLES -> latest.openSubtitlesKey
+            SubtitleProvider.SUBDL -> latest.subDlKey
+        }
+        require(key.isNotBlank()) { "Set the provider key in Media & playback." }
+        return key
+    }
+
+    suspend fun searchOnlineSubtitles(playerKey: String, provider: SubtitleProvider, language: String, title: String?): List<SubtitleMatch> {
+        check(playback.state.value?.key == playerKey) { "Playback changed. Try again." }
+        val file = checkNotNull(activePlaybackFile)
+        val hash = checkNotNull(playbackTorrentHash)
+        val current = selectedDetails.value?.takeIf { it.summary.infoHash == hash }?.files?.firstOrNull { it.index == file.index } ?: file
+        val disk = if (provider == SubtitleProvider.OPEN_SUBTITLES && current.sizeBytes > 0 && current.downloadedBytes >= current.sizeBytes) {
+            engine.resolveTorrentFile(hash, current.index)
+        } else null
+        return onlineSubtitles.search(provider, subtitleKey(provider), file.name, language, disk, title)
+    }
+
+    suspend fun downloadOnlineSubtitle(playerKey: String, provider: SubtitleProvider, match: SubtitleMatch) {
+        check(playback.state.value?.key == playerKey) { "Playback changed. Try again." }
+        val subtitle = onlineSubtitles.download(provider, subtitleKey(provider), match)
+        if (!settings.value.onlineSubtitlesEnabled || !playback.attachSubtitle(playerKey, subtitle)) {
+            subtitle.file.delete()
+            error("The subtitle is no longer needed for this playback.")
         }
     }
 
@@ -1588,6 +1682,13 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_SCHEDULE_ENABLED] = bs.scheduleEnabled
                     prefs[SettingsRepository.KEY_SCHEDULE_START] = bs.scheduleStartMinute
                     prefs[SettingsRepository.KEY_SCHEDULE_END] = bs.scheduleEndMinute
+                    prefs[SettingsRepository.KEY_SPEED_SCHEDULE] = bs.speedScheduleEnabled
+                    prefs[SettingsRepository.KEY_SPEED_START] = bs.speedScheduleStart.coerceIn(0, 1439)
+                    prefs[SettingsRepository.KEY_SPEED_END] = bs.speedScheduleEnd.coerceIn(0, 1439)
+                    prefs[SettingsRepository.KEY_SPEED_DOWN] = bs.scheduledDownloadKiB.coerceIn(0, 2_097_151)
+                    prefs[SettingsRepository.KEY_SPEED_UP] = bs.scheduledUploadKiB.coerceIn(0, 2_097_151)
+                    prefs[SettingsRepository.KEY_DIRECT_DOWNLOADS] = bs.directDownloadsEnabled
+                    prefs[SettingsRepository.KEY_ONLINE_SUBTITLES] = bs.onlineSubtitlesEnabled
                     prefs[SettingsRepository.KEY_NOTIFY_FINISHED] = bs.notifyFinished
                     prefs[SettingsRepository.KEY_NOTIFY_ERRORS] = bs.notifyErrors
                     prefs[SettingsRepository.KEY_NOTIFY_SERVICE_DETAIL] = bs.showDetailedServiceNotification
@@ -1700,14 +1801,16 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
         if (!forceRefresh && overrideQuery == null && !shouldRetryWithNewFiles &&
             lastLoadedTmdbHash == infoHash &&
-            (_tmdbState.value is TmdbLookupState.Found || _tmdbState.value is TmdbLookupState.NotConfigured)
+            (_tmdbState.value is TmdbLookupState.Found || tmdbLookupJob?.isActive == true)
         ) {
             return
         }
         lastLoadedTmdbHash = infoHash
         lastLoadedTmdbFileCount = currentFiles.size
 
-        viewModelScope.launch {
+        tmdbLookupJob?.cancel()
+        tmdbLookupJob = viewModelScope.launch {
+            if (_watchedInfoHash.value != infoHash) return@launch
             if (!tmdbClient.isConfigured()) {
                 _tmdbState.value = TmdbLookupState.NotConfigured
                 return@launch
@@ -1781,6 +1884,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadFullTmdbInfo(id: Int, mediaType: String, forceRefresh: Boolean = false) {
+        tmdbFullJob?.cancel()
         val cacheKey = "${mediaType.lowercase()}_$id"
         if (!forceRefresh) {
             fullDetailsCache[cacheKey]?.let { cached ->
@@ -1788,7 +1892,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 return
             }
         }
-        viewModelScope.launch {
+        tmdbFullJob = viewModelScope.launch {
             _tmdbFullState.value = TmdbFullLookupState.Loading
             tmdbClient.fetchFullMediaDetails(id, mediaType)
                 .onSuccess { details ->
@@ -1802,6 +1906,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearFullTmdbState() {
+        tmdbFullJob?.cancel()
         _tmdbFullState.value = TmdbFullLookupState.Idle
     }
 
@@ -1845,6 +1950,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    suspend fun testTmdbCredential(rawKey: String): Result<Unit> = tmdbClient.testCredential(rawKey)
+
     fun setTmdbApiKey(rawKey: String) {
         val trimmed = rawKey.trim()
         tmdbClient.setCustomApiKey(trimmed)
@@ -1864,6 +1971,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         val previous = _watchedInfoHash.value
         _watchedInfoHash.value = infoHash
         if (infoHash == null || (previous != infoHash && infoHash != lastLoadedTmdbHash)) {
+            tmdbLookupJob?.cancel()
+            tmdbFullJob?.cancel()
             lastLoadedTmdbHash = null
             lastLoadedTmdbFileCount = 0
             _tmdbState.value = TmdbLookupState.Idle
@@ -1877,6 +1986,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     fun stopWatchingTorrent(infoHash: String) {
         if (_watchedInfoHash.value == infoHash) {
             _watchedInfoHash.value = null
+            tmdbLookupJob?.cancel()
+            tmdbFullJob?.cancel()
             lastLoadedTmdbHash = null
             lastLoadedTmdbFileCount = 0
             _tmdbState.value = TmdbLookupState.Idle

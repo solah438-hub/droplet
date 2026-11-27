@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,7 +100,6 @@ import com.eclipsevault.droplet.ui.theme.MonoTelemetryStyle
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsHubScreen(
-    settings: DropletSettings,
     onOpenCategory: (String) -> Unit,
     onOpenChangelog: () -> Unit,
     onOpenUpdates: () -> Unit,
@@ -106,7 +107,7 @@ fun SettingsHubScreen(
     modifier: Modifier = Modifier
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val semantic = DropletThemeTokens.semantic
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     Scaffold(
         modifier = modifier
@@ -138,227 +139,59 @@ fun SettingsHubScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. Creator / Application Identity Card (NEVER displays com.eclipsevault.xxx)
-                item {
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                        modifier = Modifier.fillMaxWidth().testTag("settings_identity_card")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AnimatedDropletEmblemVector(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = AppIdentity.APP_NAME,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "v${AppIdentity.VERSION_NAME} — ${AppIdentity.VERSION_CODENAME}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Created by ${AppIdentity.CREATOR_NAME}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                )
-                            }
+                item { androidx.compose.material3.OutlinedTextField(query, { query = it }, placeholder = { Text("Search settings") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                val groups = listOf(
+                    "Transfers" to listOf(
+                        HubSetting("Storage", "Folders, free space, completed files", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.GENERAL) },
+                        HubSetting("Torrent defaults", "Sequential downloads, seeding, and keep torrent files", Icons.Default.Speed) { onOpenCategory(SettingsCategories.TRANSFER_DEFAULTS) },
+                        HubSetting("Bandwidth & queue", "Speed caps, scheduled limits, priorities, seeding", Icons.Default.Speed) { onOpenCategory(SettingsCategories.BANDWIDTH) },
+                        HubSetting("Power & active hours", "Wi-Fi, data, charging, wake locks", Icons.Default.Speed) { onOpenCategory(SettingsCategories.POWER) },
+                        HubSetting("Transfer profiles", "Battery saver, travel, overnight seeding", Icons.Default.Speed) { onOpenCategory(SettingsCategories.PROFILES) },
+                        HubSetting("Direct downloads", "Optional HTTP and HTTPS download queue", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.DIRECT) }
+                    ),
+                    "Connections" to listOf(
+                        HubSetting("Network & privacy", "VPN kill switch, interfaces, DHT, peer discovery", Icons.Default.Security) { onOpenCategory(SettingsCategories.NETWORK) },
+                        HubSetting("Default trackers", "Open trackers and automatic tracker injection", Icons.Default.Security) { onOpenCategory(SettingsCategories.TRACKER_DEFAULTS) },
+                        HubSetting("Proxy", "SOCKS, HTTP, authentication", Icons.Default.Security) { onOpenCategory(SettingsCategories.PROXY) },
+                        HubSetting("Peer filtering", "IP filter and banned peers", Icons.Default.Security) { onOpenCategory(SettingsCategories.IP_FILTER) },
+                        HubSetting("Diagnostics", "Port, external IP, VPN, proxy testing", Icons.Default.Build) { onOpenCategory(SettingsCategories.DIAGNOSTICS) },
+                        HubSetting("Torrent search sources", "Internet Archive, Academic Torrents, Torznab, Jackett, Prowlarr", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.SEARCH) },
+                        HubSetting("Desktop handoff", "Pair a desktop or NAS and follow transfers", Icons.Default.Build) { onOpenDesktop() }
+                    ),
+                    "Personalization" to listOf(
+                        HubSetting("Appearance", "Theme, dynamic color, compact torrent cards", Icons.Default.Palette) { onOpenCategory(SettingsCategories.APPEARANCE) },
+                        HubSetting("Media & playback", "TMDB API key, posters, More Info, episodes, OpenSubtitles, SubDL, online subtitles", Icons.Default.Palette) { onOpenCategory(SettingsCategories.MEDIA) },
+                        HubSetting("Navigation shortcut", "Choose an app for the middle button", Icons.Default.Palette) { onOpenCategory(SettingsCategories.SHORTCUT) },
+                        HubSetting("Notifications", "Completion, errors, service information", Icons.Default.Notifications) { onOpenCategory(SettingsCategories.NOTIFICATIONS) }
+                    ),
+                    "Organization" to listOf(
+                        HubSetting("Categories", "Tags, badges, per-category folders", Icons.Default.Label) { onOpenCategory(SettingsCategories.CATEGORIES) },
+                        HubSetting("Watch folder", "Automatically import torrent files", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.WATCH_FOLDER) }
+                    ),
+                    "Support" to listOf(
+                        HubSetting("Updates", "GitHub releases and daily reminders", Icons.Default.NewReleases) { onOpenUpdates() },
+                        HubSetting("Backup & restore", "Export or import settings and queue data", Icons.Default.Build) { onOpenCategory(SettingsCategories.BACKUP) },
+                        HubSetting("Release history", "Changes in each version", Icons.Default.NewReleases) { onOpenChangelog() },
+                        HubSetting("App behavior", "Clipboard, boot, exit, engine start stop, reset preferences", Icons.Default.Build) { onOpenCategory(SettingsCategories.APP_BEHAVIOR) },
+                        HubSetting("About Droplet", "Version and acknowledgements", Icons.Default.Info) { onOpenCategory(SettingsCategories.ABOUT) }
+                    )
+                )
+                val terms = query.trim().split(Regex("\\s+"))
+                var matches = 0
+                groups.forEach { (group, entries) ->
+                    val visible = entries.filter { entry -> terms.all { (group + " " + entry.title + " " + entry.description).contains(it, ignoreCase = true) } }
+                    matches += visible.size
+                    if (visible.isNotEmpty()) item(key = group) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(group, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp))
+                            OneUiSectionCard { visible.forEachIndexed { index, entry ->
+                                if (index > 0) OneUiDivider()
+                                OneUiNavRow(entry.icon, MaterialTheme.colorScheme.primary, entry.title, entry.description, onClick = entry.open)
+                            } }
                         }
                     }
                 }
-
-                // 2. What's New / Changelog Card
-                item {
-                    OneUiSectionCard {
-                        OneUiNavRow(
-                            icon = Icons.Default.NewReleases,
-                            iconTint = semantic.downloadingOnContainer,
-                            title = "What's New",
-                            subtitle = "v${AppIdentity.VERSION_NAME} — ${AppIdentity.VERSION_CODENAME} • View release timeline",
-                            onClick = onOpenChangelog,
-                            testTag = "settings_changelog_card"
-                        )
-                    }
-                }
-
-                // 3. Categorized Settings Cards
-                item {
-                    OneUiSectionCard {
-                        OneUiNavRow(
-                            icon = Icons.Default.Folder,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            title = "Storage",
-                            subtitle = "Folders, free space, and completed downloads",
-                            summary = settings.defaultSavePath.substringAfterLast('/'),
-                            onClick = { onOpenCategory(SettingsCategories.GENERAL) },
-                            testTag = "settings_cat_general"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Palette,
-                            iconTint = MaterialTheme.colorScheme.secondary,
-                            title = "Appearance, TMDB & Nav Shortcut",
-                            subtitle = "Theme mode, detail mode, TMDB API key, nav bar shortcut",
-                            summary = buildString {
-                                append(settings.themeMode.label)
-                                append(" • ")
-                                append(settings.detailMode.label)
-                                if (settings.customAppLabel.isNotBlank()) {
-                                    append(" • ")
-                                    append(settings.customAppLabel)
-                                }
-                            },
-                            onClick = { onOpenCategory(SettingsCategories.APPEARANCE) },
-                            testTag = "settings_cat_appearance"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Label,
-                            iconTint = MaterialTheme.colorScheme.tertiary,
-                            title = "Categories & Auto-Folders",
-                            subtitle = "Custom tags, color badges, and per-category download folders",
-                            onClick = { onOpenCategory(SettingsCategories.CATEGORIES) },
-                            testTag = "settings_cat_categories"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.FolderOpen,
-                            iconTint = semantic.checkingOnContainer,
-                            title = "Automation",
-                            subtitle = "Import torrents from a watch folder",
-                            summary = if (settings.watchFolderEnabled) "Active (${settings.watchFolderIntervalMinutes}m)" else "Disabled",
-                            onClick = { onOpenCategory(SettingsCategories.WATCH_FOLDER) },
-                            testTag = "settings_cat_watch_folder"
-                        )
-                    }
-                }
-
-                item {
-                    OneUiSectionCard {
-                        OneUiNavRow(
-                            icon = Icons.Default.Lan,
-                            iconTint = semantic.downloadingOnContainer,
-                            title = "Network & Privacy",
-                            subtitle = "VPN, discovery, proxy, and peer filtering",
-                            summary = buildList {
-                                add(if (settings.randomPortOnStart) "Random port" else "Port ${settings.listenPort}")
-                                if (settings.vpnKillSwitch) add("VPN kill switch")
-                            }.joinToString(" • "),
-                            onClick = { onOpenCategory(SettingsCategories.NETWORK) },
-                            testTag = "settings_cat_network"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.NetworkCheck,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            title = "Network & Port Diagnostics",
-                            subtitle = "Inspect external IP, VPN interfaces, listening port, and proxy",
-                            onClick = { onOpenCategory(SettingsCategories.DIAGNOSTICS) },
-                            testTag = "settings_cat_diagnostics"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Speed,
-                            iconTint = semantic.seedingOnContainer,
-                            title = "Bandwidth, Queue & Seed Caps",
-                            subtitle = "Speed caps, queue limits, ratio & seed duration limits",
-                            summary = "Down: ${if (settings.maxDownloadSpeedKiB == 0) "∞" else "${settings.maxDownloadSpeedKiB} KiB/s"} • Up: ${if (settings.maxUploadSpeedKiB == 0) "∞" else "${settings.maxUploadSpeedKiB} KiB/s"}",
-                            onClick = { onOpenCategory(SettingsCategories.BANDWIDTH) },
-                            testTag = "settings_cat_bandwidth"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.BatteryChargingFull,
-                            iconTint = semantic.checkingOnContainer,
-                            title = "Power & Scheduling",
-                            subtitle = "Wi-Fi only, charging rules, wake locks, active hours",
-                            summary = buildList {
-                                if (settings.wifiOnly) add("Wi-Fi only")
-                                if (settings.chargingOnly) add("Charging")
-                                if (settings.scheduleEnabled) add("Scheduled")
-                            }.joinToString(" • ").ifEmpty { "Always active" },
-                            onClick = { onOpenCategory(SettingsCategories.POWER) },
-                            testTag = "settings_cat_power"
-                        )
-                    }
-                }
-
-                item {
-                    OneUiSectionCard {
-                        OneUiNavRow(
-                            icon = Icons.Default.Speed,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            title = "Transfer profiles",
-                            subtitle = "Temporary settings for travel, battery, and overnight seeding",
-                            onClick = { onOpenCategory(SettingsCategories.PROFILES) },
-                            testTag = "settings_cat_profiles"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Lan,
-                            iconTint = MaterialTheme.colorScheme.secondary,
-                            title = "Desktop handoff",
-                            subtitle = "Pair a desktop or NAS and follow its transfers",
-                            onClick = onOpenDesktop,
-                            testTag = "settings_cat_desktop"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Notifications,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            title = "Updates",
-                            subtitle = "Check GitHub Releases and manage daily reminders",
-                            summary = "Installed ${AppIdentity.VERSION_NAME}",
-                            onClick = onOpenUpdates,
-                            testTag = "settings_cat_updates"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Notifications,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            title = "Notifications",
-                            subtitle = "Completion alerts, error alerts, service bar telemetry",
-                            onClick = { onOpenCategory(SettingsCategories.NOTIFICATIONS) },
-                            testTag = "settings_cat_notifications"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Backup,
-                            iconTint = MaterialTheme.colorScheme.secondary,
-                            title = "Backup & Restore (JSON)",
-                            subtitle = "Export or import settings, categories, RSS feeds, and peer bans",
-                            onClick = { onOpenCategory(SettingsCategories.BACKUP) },
-                            testTag = "settings_cat_backup"
-                        )
-                        OneUiDivider()
-                        OneUiNavRow(
-                            icon = Icons.Default.Info,
-                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            title = "About Droplet",
-                            subtitle = "Version info, creator attribution, open-source licenses",
-                            onClick = { onOpenCategory(SettingsCategories.ABOUT) },
-                            testTag = "settings_cat_about"
-                        )
-                    }
-                }
-
+                if (matches == 0) item { Text("No settings found", modifier = Modifier.padding(16.dp)) }
                 item {
                     FloatingNavFooterSpacer()
                 }
@@ -457,7 +290,7 @@ fun OneUiSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -475,7 +308,7 @@ fun OneUiSwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -799,7 +632,7 @@ fun AboutDropletScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
-                            "• TMDB API — Movie & TV posters, synopsis, and cast metadata enrichment",
+                            "• This product uses the TMDB API but is not endorsed or certified by TMDB.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(
@@ -817,3 +650,5 @@ fun AboutDropletScreen(
         }
     }
 }
+
+private data class HubSetting(val title: String, val description: String, val icon: ImageVector, val open: () -> Unit)

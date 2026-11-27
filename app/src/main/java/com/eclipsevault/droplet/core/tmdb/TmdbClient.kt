@@ -378,28 +378,41 @@ private data class TmdbEpisodeJson(
     @SerialName("vote_average") val voteAverage: Double = 0.0
 )
 
-class TmdbClient {
-    private val json = Json { ignoreUnknownKeys = true }
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(12, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
     @Volatile
     private var userCustomApiKey: String = ""
 
     fun setCustomApiKey(key: String) {
-        userCustomApiKey = key.trim()
+        userCustomApiKey = normalizeCredential(key)
     }
 
     fun effectiveApiKey(): String {
         val custom = userCustomApiKey.trim()
         if (custom.isNotEmpty() && custom != "MY_TMDB_API_KEY") return custom
-        val builtIn = BuildConfig.TMDB_API_KEY.trim()
+        val builtIn = normalizeCredential(BuildConfig.TMDB_API_KEY)
         return if (builtIn != "MY_TMDB_API_KEY") builtIn else ""
     }
 
     fun isConfigured(): Boolean = effectiveApiKey().isNotEmpty()
+
+    suspend fun testCredential(raw: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val key = normalizeCredential(raw)
+            require(key.isNotEmpty()) { "Enter a v3 API key or API Read Access Token." }
+            executeGet("https://api.themoviedb.org/3/movie/11", key)
+            Unit
+        }
+    }
+
+    private fun normalizeCredential(raw: String): String = raw.trim().trim('"', '\'').trim()
+        .replaceFirst(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")
 
     suspend fun searchAndFetchDetails(
         rawQueryOrTorrentName: String,
@@ -419,14 +432,14 @@ class TmdbClient {
             // If torrent is strongly detected as a series, prefer TV search first with fallback to multi
             if (parsed.mediaHint == ParsedMediaKind.SERIES) {
                 val tvUrl = "https://api.themoviedb.org/3/search/tv".toHttpUrl().newBuilder()
-                    .addQueryParameter("api_key", apiKey)
+
                     .addQueryParameter("query", parsed.cleanTitle)
                     .addQueryParameter("include_adult", "false")
                     .addQueryParameter("language", "en-US")
                     .build()
-                val tvResp = json.decodeFromString<TmdbTvSearchResponse>(executeGet(tvUrl.toString()))
+                val tvResp = json.decodeFromString<TmdbTvSearchResponse>(executeGet(tvUrl.toString(), apiKey))
                 if (tvResp.results.isNotEmpty()) {
-                    val bestTv = pickBestTvCandidate(tvResp.results, parsed.year)
+                    val bestTv = pickBestTvCandidate(tvResp.results, parsed.year, parsed.cleanTitle)
                     val media = fetchTvDetails(
                         tvId = bestTv.id,
                         apiKey = apiKey,
@@ -439,13 +452,13 @@ class TmdbClient {
             }
 
             val searchUrl = "https://api.themoviedb.org/3/search/multi".toHttpUrl().newBuilder()
-                .addQueryParameter("api_key", apiKey)
+
                 .addQueryParameter("query", parsed.cleanTitle)
                 .addQueryParameter("include_adult", "false")
                 .addQueryParameter("language", "en-US")
                 .build()
 
-            val searchBody = executeGet(searchUrl.toString())
+            val searchBody = executeGet(searchUrl.toString(), apiKey)
             val searchResult = json.decodeFromString<TmdbMultiSearchResponse>(searchBody)
             val candidates = searchResult.results.filter {
                 it.mediaType == "movie" || it.mediaType == "tv"
@@ -455,7 +468,7 @@ class TmdbClient {
                 return@runCatching TmdbLookupState.NotFound(parsed.cleanTitle)
             }
 
-            val best = pickBestCandidate(candidates, parsed.year, parsed.mediaHint)
+            val best = pickBestCandidate(candidates, parsed.year, parsed.mediaHint, parsed.cleanTitle)
             val media = when (best.mediaType) {
                 "tv" -> fetchTvDetails(
                     tvId = best.id,
@@ -517,11 +530,11 @@ class TmdbClient {
 
     private fun fetchFullMovieDetails(movieId: Int, apiKey: String): TmdbMediaFullDetails {
         val url = "https://api.themoviedb.org/3/movie/$movieId".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", apiKey)
+
             .addQueryParameter("append_to_response", "credits,keywords,videos,release_dates")
             .addQueryParameter("language", "en-US")
             .build()
-        val detail = json.decodeFromString<TmdbMovieDetailsResponse>(executeGet(url.toString()))
+        val detail = json.decodeFromString<TmdbMovieDetailsResponse>(executeGet(url.toString(), apiKey))
         val usCert = detail.releaseDates?.results
             ?.firstOrNull { it.iso.equals("US", ignoreCase = true) }
             ?.releaseDates
@@ -634,11 +647,11 @@ class TmdbClient {
 
     private fun fetchFullTvDetails(tvId: Int, apiKey: String): TmdbMediaFullDetails {
         val url = "https://api.themoviedb.org/3/tv/$tvId".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", apiKey)
+
             .addQueryParameter("append_to_response", "credits,keywords,videos,content_ratings,external_ids")
             .addQueryParameter("language", "en-US")
             .build()
-        val detail = json.decodeFromString<TmdbTvDetailsResponse>(executeGet(url.toString()))
+        val detail = json.decodeFromString<TmdbTvDetailsResponse>(executeGet(url.toString(), apiKey))
         val usCert = detail.contentRatings?.results
             ?.firstOrNull { it.iso.equals("US", ignoreCase = true) }
             ?.rating
@@ -759,23 +772,27 @@ class TmdbClient {
         )
     }
 
-    private fun pickBestTvCandidate(candidates: List<TmdbTvSearchItem>, targetYear: Int?): TmdbTvSearchItem {
+    private fun pickBestTvCandidate(candidates: List<TmdbTvSearchItem>, targetYear: Int?, title: String): TmdbTvSearchItem {
+        val exact = candidates.filter { it.name.equals(title, ignoreCase = true) }
+        val preferred = exact.ifEmpty { candidates }
         if (targetYear != null) {
-            candidates.firstOrNull { (it.firstAirDate ?: "").startsWith(targetYear.toString()) }?.let { return it }
+            preferred.firstOrNull { (it.firstAirDate ?: "").startsWith(targetYear.toString()) }?.let { return it }
         }
-        return candidates.maxByOrNull { it.popularity } ?: candidates.first()
+        return preferred.maxByOrNull { it.popularity } ?: preferred.first()
     }
 
     private fun pickBestCandidate(
         candidates: List<TmdbMultiItem>,
         targetYear: Int?,
-        hint: ParsedMediaKind
+        hint: ParsedMediaKind,
+        title: String
     ): TmdbMultiItem {
-        val preferred = when (hint) {
+        val typed = when (hint) {
             ParsedMediaKind.SERIES -> candidates.filter { it.mediaType == "tv" }.ifEmpty { candidates }
             ParsedMediaKind.MOVIE -> candidates.filter { it.mediaType == "movie" }.ifEmpty { candidates }
             ParsedMediaKind.UNKNOWN -> candidates
         }
+        val preferred = typed.filter { (it.title ?: it.name).equals(title, ignoreCase = true) }.ifEmpty { typed }
         if (targetYear != null) {
             val yearMatch = preferred.firstOrNull { item ->
                 val date = item.releaseDate ?: item.firstAirDate ?: ""
@@ -788,11 +805,11 @@ class TmdbClient {
 
     private fun fetchMovieDetails(movieId: Int, apiKey: String, queryUsed: String): TmdbMediaUi {
         val url = "https://api.themoviedb.org/3/movie/$movieId".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", apiKey)
+
             .addQueryParameter("append_to_response", "credits")
             .addQueryParameter("language", "en-US")
             .build()
-        val detail = json.decodeFromString<TmdbMovieDetailsResponse>(executeGet(url.toString()))
+        val detail = json.decodeFromString<TmdbMovieDetailsResponse>(executeGet(url.toString(), apiKey))
         val director = detail.credits?.crew
             ?.firstOrNull { it.job.equals("Director", ignoreCase = true) }
             ?.name
@@ -829,11 +846,11 @@ class TmdbClient {
         detectedEpisode: Int?
     ): TmdbMediaUi {
         val url = "https://api.themoviedb.org/3/tv/$tvId".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", apiKey)
+
             .addQueryParameter("append_to_response", "credits")
             .addQueryParameter("language", "en-US")
             .build()
-        val detail = json.decodeFromString<TmdbTvDetailsResponse>(executeGet(url.toString()))
+        val detail = json.decodeFromString<TmdbTvDetailsResponse>(executeGet(url.toString(), apiKey))
         val creator = detail.createdBy.firstOrNull()?.name.orEmpty()
         val cast = detail.credits?.cast
             ?.sortedBy { it.order }
@@ -888,10 +905,10 @@ class TmdbClient {
         apiKey: String
     ): List<TmdbEpisodeUi> {
         val url = "https://api.themoviedb.org/3/tv/$tvId/season/$seasonNumber".toHttpUrl().newBuilder()
-            .addQueryParameter("api_key", apiKey)
+
             .addQueryParameter("language", "en-US")
             .build()
-        val resp = json.decodeFromString<TmdbSeasonDetailsResponse>(executeGet(url.toString()))
+        val resp = json.decodeFromString<TmdbSeasonDetailsResponse>(executeGet(url.toString(), apiKey))
         return resp.episodes.map { ep ->
             TmdbEpisodeUi(
                 id = ep.id,
@@ -907,12 +924,22 @@ class TmdbClient {
         }.sortedBy { it.episodeNumber }
     }
 
-    private fun executeGet(url: String): String {
-        val req = Request.Builder().url(url).get().build()
+    private fun executeGet(url: String, credential: String): String {
+        val jwt = credential.count { it == '.' } == 2
+        val requestUrl = url.toHttpUrl().newBuilder().apply {
+            if (!jwt) addQueryParameter("api_key", credential)
+        }.build()
+        val req = Request.Builder().url(requestUrl).apply {
+            if (jwt) header("Authorization", "Bearer $credential")
+        }.build()
         http.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                throw IllegalStateException("TMDB HTTP ${resp.code}")
+                error(when (resp.code) {
+                    401, 403 -> "TMDB rejected the credential. Check your v3 API key or API Read Access Token in Settings."
+                    429 -> "TMDB rate limit reached. Try again shortly."
+                    else -> "TMDB returned HTTP ${resp.code}."
+                })
             }
             return body
         }

@@ -178,6 +178,7 @@ fun TorrentsScreen(
     onOpenCreateTorrent: () -> Unit,
     onOpenRssFeeds: () -> Unit = {},
     onOpenSearchTorrents: () -> Unit = {},
+    onOpenDirectDownloads: (() -> Unit)? = null,
     onScanWatchFolder: () -> Unit = {},
     onAcceptClipboardPrompt: () -> Unit = {},
     onDismissClipboardPrompt: () -> Unit = {},
@@ -388,6 +389,9 @@ fun TorrentsScreen(
                                     Icon(Icons.Default.MoreVert, contentDescription = "More actions")
                                 }
                                 DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                                    onOpenDirectDownloads?.let { open ->
+                                        DropdownMenuItem(text = { Text("Direct downloads") }, onClick = { showOverflowMenu = false; open() })
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Search Torrents") },
                                         leadingIcon = { Icon(Icons.Default.TravelExplore, contentDescription = null) },

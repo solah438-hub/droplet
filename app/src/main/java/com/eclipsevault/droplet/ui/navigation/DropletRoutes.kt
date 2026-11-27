@@ -18,6 +18,9 @@ data object RssFeedsRoute
 data object TorrentSearchRoute
 
 @Serializable
+data object DirectDownloadsRoute
+
+@Serializable
 data object SettingsRoute
 
 @Serializable
@@ -29,6 +32,13 @@ data object ChangelogRoute
 object SettingsCategories {
     const val GENERAL = "general"
     const val APPEARANCE = "appearance"
+    const val TRANSFER_DEFAULTS = "transfer_defaults"
+    const val TRACKER_DEFAULTS = "tracker_defaults"
+    const val APP_BEHAVIOR = "app_behavior"
+    const val MEDIA = "media"
+    const val SHORTCUT = "shortcut"
+    const val SEARCH = "search"
+    const val DIRECT = "direct"
     const val NETWORK = "network"
     const val PROXY = "proxy"
     const val IP_FILTER = "ip_filter"

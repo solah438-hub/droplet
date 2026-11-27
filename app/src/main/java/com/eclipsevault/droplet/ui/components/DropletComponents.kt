@@ -299,21 +299,14 @@ fun FloatingPillNavBar(
     isTorrentsSelected: Boolean,
     isSettingsSelected: Boolean,
     activeDownloadCount: Int,
-    customAppLabel: String,
-    customAppPackage: String,
-    installedApps: List<InstalledAppItem>,
+    isSearchSelected: Boolean,
+    hasCustomApp: Boolean,
     onSelectTorrents: () -> Unit,
     onCustomAppClick: () -> Unit,
     onCustomAppLongClick: () -> Unit,
     onSelectSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val customAppItem = remember(customAppPackage, installedApps) {
-        installedApps.firstOrNull { it.packageName == customAppPackage }
-    }
-    val customAppBitmap = remember(customAppItem) {
-        customAppItem?.icon?.let { runCatching { it.toBitmap(64, 64).asImageBitmap() }.getOrNull() }
-    }
     val semantic = DropletThemeTokens.semantic
 
     // Transparent wrapper so scrolling content remains clearly visible around the floating pill
@@ -361,30 +354,15 @@ fun FloatingPillNavBar(
                 }
 
                 PillNavItem(
-                    label = if (customAppPackage.isNotBlank()) customAppLabel else "Set App",
-                    selected = false,
+                    label = if (hasCustomApp) "Explore" else "Search",
+                    selected = isSearchSelected,
                     badgeCount = 0,
                     badgeColor = semantic.downloading,
                     onClick = onCustomAppClick,
                     onLongClick = onCustomAppLongClick,
                     modifier = Modifier.weight(1f).testTag("nav_custom_app")
                 ) { tint ->
-                    if (customAppBitmap != null) {
-                        Image(
-                            bitmap = customAppBitmap,
-                            contentDescription = customAppLabel,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (customAppPackage.isNotBlank()) Icons.Default.OpenInNew else Icons.Default.Apps,
-                            contentDescription = "Custom app shortcut",
-                            tint = tint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    Icon(Icons.Default.Search, contentDescription = "Torrent Search", tint = tint, modifier = Modifier.size(22.dp))
                 }
 
                 PillNavItem(
@@ -703,6 +681,15 @@ fun TorrentCard(
                     style = MonoTelemetryStyle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            if (!compactMode) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(Formatters.formatBytes(item.totalSizeBytes), style = MonoTelemetryStyle)
+                    Text("↓ " + Formatters.formatSpeed(item.downloadSpeedBytes), style = MonoTelemetryStyle)
+                    Text("↑ " + Formatters.formatSpeed(item.uploadSpeedBytes), style = MonoTelemetryStyle)
+                }
             }
 
             AnimatedVisibility(visible = !item.errorMessage.isNullOrBlank()) {
