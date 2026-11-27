@@ -55,9 +55,10 @@ class DropletUnitTest {
     fun appIdentity_matchesUniversalAndProjectStandards() {
         assertEquals("Droplet", AppIdentity.APP_NAME)
         assertEquals("Ahmed Solah", AppIdentity.CREATOR_NAME)
-        assertEquals("Fushi Kandu", AppIdentity.VERSION_CODENAME)
-        assertEquals("1.4.0", AppIdentity.VERSION_NAME)
-        assertEquals(9, AppIdentity.VERSION_CODE)
+        val current = AppIdentity.releaseHistory.single { it.isCurrent }
+        assertEquals(current.codename, AppIdentity.VERSION_CODENAME)
+        assertEquals(current.versionName, AppIdentity.VERSION_NAME)
+        assertEquals(current.versionCode, AppIdentity.VERSION_CODE)
         assertEquals("com.eclipsevault.droplet", AppIdentity.PACKAGE_NAME)
         assertTrue(AppIdentity.releaseHistory.size >= 9)
         assertTrue(AppIdentity.releaseHistory.first().isCurrent)

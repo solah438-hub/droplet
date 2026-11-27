@@ -101,6 +101,8 @@ fun SettingsHubScreen(
     settings: DropletSettings,
     onOpenCategory: (String) -> Unit,
     onOpenChangelog: () -> Unit,
+    onOpenUpdates: () -> Unit,
+    onOpenDesktop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -202,8 +204,8 @@ fun SettingsHubScreen(
                         OneUiNavRow(
                             icon = Icons.Default.Folder,
                             iconTint = MaterialTheme.colorScheme.primary,
-                            title = "General & Storage",
-                            subtitle = "Download folder, sequential default, seeding completion",
+                            title = "Storage",
+                            subtitle = "Folders, free space, and completed downloads",
                             summary = settings.defaultSavePath.substringAfterLast('/'),
                             onClick = { onOpenCategory(SettingsCategories.GENERAL) },
                             testTag = "settings_cat_general"
@@ -239,8 +241,8 @@ fun SettingsHubScreen(
                         OneUiNavRow(
                             icon = Icons.Default.FolderOpen,
                             iconTint = semantic.checkingOnContainer,
-                            title = "Watch Folder Automation",
-                            subtitle = "Auto-import .torrent files from a monitored folder",
+                            title = "Automation",
+                            subtitle = "Import torrents from a watch folder",
                             summary = if (settings.watchFolderEnabled) "Active (${settings.watchFolderIntervalMinutes}m)" else "Disabled",
                             onClick = { onOpenCategory(SettingsCategories.WATCH_FOLDER) },
                             testTag = "settings_cat_watch_folder"
@@ -253,8 +255,8 @@ fun SettingsHubScreen(
                         OneUiNavRow(
                             icon = Icons.Default.Lan,
                             iconTint = semantic.downloadingOnContainer,
-                            title = "Network & Peer Discovery",
-                            subtitle = "DHT, UDP PeX, VPN binding, kill switch, proxy, IP filter",
+                            title = "Network & Privacy",
+                            subtitle = "VPN, discovery, proxy, and peer filtering",
                             summary = buildList {
                                 add(if (settings.randomPortOnStart) "Random port" else "Port ${settings.listenPort}")
                                 if (settings.vpnKillSwitch) add("VPN kill switch")
@@ -300,6 +302,34 @@ fun SettingsHubScreen(
 
                 item {
                     OneUiSectionCard {
+                        OneUiNavRow(
+                            icon = Icons.Default.Speed,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            title = "Transfer profiles",
+                            subtitle = "Temporary settings for travel, battery, and overnight seeding",
+                            onClick = { onOpenCategory(SettingsCategories.PROFILES) },
+                            testTag = "settings_cat_profiles"
+                        )
+                        OneUiDivider()
+                        OneUiNavRow(
+                            icon = Icons.Default.Lan,
+                            iconTint = MaterialTheme.colorScheme.secondary,
+                            title = "Desktop handoff",
+                            subtitle = "Pair a desktop or NAS and follow its transfers",
+                            onClick = onOpenDesktop,
+                            testTag = "settings_cat_desktop"
+                        )
+                        OneUiDivider()
+                        OneUiNavRow(
+                            icon = Icons.Default.Notifications,
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            title = "Updates",
+                            subtitle = "Check GitHub Releases and manage daily reminders",
+                            summary = "Installed ${AppIdentity.VERSION_NAME}",
+                            onClick = onOpenUpdates,
+                            testTag = "settings_cat_updates"
+                        )
+                        OneUiDivider()
                         OneUiNavRow(
                             icon = Icons.Default.Notifications,
                             iconTint = MaterialTheme.colorScheme.primary,

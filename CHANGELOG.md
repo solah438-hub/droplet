@@ -3,6 +3,26 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.5.0] - 2026-11-28 — Olhali
+
+### Added
+
+- Built-in player with saved positions, subtitle controls, a mini player, and episode navigation.
+- Transfer Health, RSS rule previews, timed transfer profiles, Quick Settings tile, and Android-side desktop handoff.
+- GitHub Release checks, verified APK downloads, and daily update reminders.
+- Relinking, transfer retry, metered-data budgets, queue backups, and restore-folder remapping.
+
+### Improved
+
+- Redesigned the splash, illustrations, torrent list, add menu, details, and settings.
+- Added direct destinations on compatible removable drives and clearer file deletion controls.
+
+### Fixed
+
+- Closed the Force Start bypass of the VPN rule and deferred public discovery until magnet metadata confirms a public torrent.
+- Handle Android's foreground transfer timeout, keep storage paths in sync with libtorrent, and prevent automatic exports from replacing existing files.
+- Resolve v2 torrent hashes consistently and check release identity against the current changelog entry.
+
 ## [1.4.0] - 2026-11-26 — Fushi Kandu
 
 ### Added

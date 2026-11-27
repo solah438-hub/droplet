@@ -34,6 +34,7 @@ object SettingsCategories {
     const val IP_FILTER = "ip_filter"
     const val BANDWIDTH = "bandwidth"
     const val POWER = "power"
+    const val PROFILES = "profiles"
     const val SCHEDULE = "schedule"
     const val NOTIFICATIONS = "notifications"
     const val CATEGORIES = "categories"

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
@@ -83,6 +84,8 @@ import com.eclipsevault.droplet.ui.components.AddMagnetDialog
 import com.eclipsevault.droplet.ui.components.CustomAppPickerDialog
 import com.eclipsevault.droplet.ui.components.DetailModeOnboardingDialog
 import com.eclipsevault.droplet.ui.components.DropletSplashOverlay
+import com.eclipsevault.droplet.ui.components.NowPlayingBar
+import com.eclipsevault.droplet.ui.components.NowPlayingSheet
 import com.eclipsevault.droplet.ui.components.FetchingMagnetMetadataDialog
 import com.eclipsevault.droplet.ui.components.FloatingPillNavBar
 import com.eclipsevault.droplet.ui.components.QrScannerDialog
@@ -101,7 +104,9 @@ import com.eclipsevault.droplet.ui.screens.ChangelogScreen
 import com.eclipsevault.droplet.ui.screens.CreateTorrentScreen
 import com.eclipsevault.droplet.ui.screens.RssFeedsScreen
 import com.eclipsevault.droplet.ui.screens.SettingsCategoryScreen
+import com.eclipsevault.droplet.ui.screens.DesktopHandoffActivity
 import com.eclipsevault.droplet.ui.screens.SettingsHubScreen
+import com.eclipsevault.droplet.ui.screens.UpdatesActivity
 import com.eclipsevault.droplet.ui.screens.TorrentDetailActions
 import com.eclipsevault.droplet.ui.screens.TorrentDetailsScreen
 import com.eclipsevault.droplet.ui.screens.TorrentSearchScreen
@@ -118,6 +123,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as DropletApplication).appUpdates.schedule()
         enableEdgeToEdge()
         handleIncomingIntent(intent)
 
@@ -161,6 +167,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        viewModel.playback.pauseAndSave()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -234,6 +245,9 @@ private fun DropletAppShell(
     val context = LocalContext.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
+    val nowPlaying by viewModel.playback.state.collectAsStateWithLifecycle()
+    val storageOperations by viewModel.storageOperations.collectAsStateWithLifecycle()
+    val nextEpisode by viewModel.nextEpisodeAvailable.collectAsStateWithLifecycle()
 
     val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -379,8 +393,10 @@ private fun DropletAppShell(
         }
     }
 
-    val detailActions = remember(viewModel, context) {
+    val detailActions = remember(viewModel, context, sessionStats.pausedByRuleReason, storageOperations) {
         TorrentDetailActions(
+            pauseReason = sessionStats.pausedByRuleReason,
+            storageOperations = storageOperations,
             onTogglePause = { hash, wasPaused ->
                 if (wasPaused) viewModel.resumeTorrent(hash) else viewModel.pauseTorrent(hash)
             },
@@ -414,19 +430,7 @@ private fun DropletAppShell(
                     Toast.makeText(context, "File not found on disk", Toast.LENGTH_SHORT).show()
                 }
             },
-            onStreamFile = { hash, fileItem ->
-                viewModel.streamTorrentFile(hash, fileItem) { streamUrl, mime ->
-                    runCatching {
-                        val streamIntent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(Uri.parse(streamUrl), mime)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(Intent.createChooser(streamIntent, "Stream ${fileItem.name}"))
-                    }.onFailure {
-                        Toast.makeText(context, "No streaming player found for ${fileItem.name}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            },
+            onStreamFile = viewModel::playTorrentMedia,
             onRenameFile = { hash, fileIdx, newPath ->
                 viewModel.renameTorrentFile(hash, fileIdx, newPath)
             },
@@ -464,6 +468,10 @@ private fun DropletAppShell(
             onRetryStorageExport = viewModel::retryStorageExport,
             onRelinkStorage = { hash, destination -> viewModel.moveTorrentStorage(hash, destination, relink = true) },
             onRetryTransfer = viewModel::retryTransfer,
+            onDesktopHandoff = { hash ->
+                if (viewModel.desktopPaired) viewModel.sendToDesktop(hash)
+                else context.startActivity(Intent(context, DesktopHandoffActivity::class.java))
+            },
             onSetSeedLimits = { hash, ratio, mins -> viewModel.setTorrentSeedLimits(hash, ratio, mins) },
             onConnectPeer = { hash, ip, port -> viewModel.connectPeer(hash, ip, port) },
             onBanPeerIp = { ip -> viewModel.banPeerIp(ip) },
@@ -705,6 +713,13 @@ private fun DropletAppShell(
                                 onBatchAssignCategory = viewModel::batchAssignCategory,
                                 onBatchDelete = viewModel::batchDeleteSelected,
                                 onOpenAddMagnet = { viewModel.openAddMagnet() },
+                                onPasteTorrentLink = {
+                                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                    viewModel.openAddMagnet(clipboard?.primaryClip?.let {
+                                        if (it.itemCount > 0) it.getItemAt(0).coerceToText(context).toString() else ""
+                                    }.orEmpty())
+                                },
+                                onOpenTorrentQr = { showQrScanner = true },
                                 onOpenTorrentFilePicker = {
                                     openTorrentLauncher.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
                                 },
@@ -799,7 +814,9 @@ private fun DropletAppShell(
                             SettingsHubScreen(
                                 settings = settings,
                                 onOpenCategory = { cat -> navController.navigate(SettingsCategoryRoute(cat)) },
-                                onOpenChangelog = { navController.navigate(ChangelogRoute) }
+                                onOpenChangelog = { navController.navigate(ChangelogRoute) },
+                                onOpenUpdates = { context.startActivity(Intent(context, UpdatesActivity::class.java)) },
+                                onOpenDesktop = { context.startActivity(Intent(context, DesktopHandoffActivity::class.java)) }
                             )
                         }
 
@@ -842,6 +859,16 @@ private fun DropletAppShell(
                         }
                     }
                 }
+            }
+
+            nowPlaying?.takeIf { !it.expanded }?.let { now ->
+                NowPlayingBar(
+                    now = now,
+                    playback = viewModel.playback,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(
+                        start = 14.dp, end = 14.dp, bottom = if (!useNavRail && isTopLevel) 72.dp else 10.dp
+                    )
+                )
             }
 
             // Floating transparent-backed pill navigation bar on compact top-level screens
@@ -986,6 +1013,10 @@ private fun DropletAppShell(
                 viewModel.completeDetailModeOnboarding(chosenMode)
             }
         )
+    }
+
+    nowPlaying?.takeIf { it.expanded }?.let { now ->
+        NowPlayingSheet(now, viewModel.playback, if (nextEpisode) viewModel::playNextEpisode else null)
     }
 
     DropletSplashOverlay(

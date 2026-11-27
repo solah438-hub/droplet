@@ -1,22 +1,49 @@
 <div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+  <img src="app/src/main/res/drawable-nodpi/droplet_empty_art.png" alt="A glass droplet over dark blue water" width="740">
+  <h1>Droplet</h1>
+  <p>A BitTorrent client for Android with an on-device queue, built-in playback, and flexible storage.</p>
+  <p>
+    <a href="https://github.com/solah438-hub/droplet/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/solah438-hub/droplet?label=Download%20APK"></a>
+    <img alt="Android 7.0 and later" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84">
+    <img alt="Kotlin and Jetpack Compose" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF">
+  </p>
 </div>
 
-# Run and deploy your AI Studio app
+## Download
 
-This contains everything you need to run your app locally.
+Download the signed APK from [GitHub Releases](https://github.com/solah438-hub/droplet/releases/latest). On later releases, open **Settings → Updates** to read the release notes, download the APK, and confirm installation through Android. The optional daily reminder checks for an available release approximately every 24 hours when a network connection is available.
 
-View your app in AI Studio: https://ai.studio/apps/1177489a-3e79-420b-a765-35317e2fe0a8
+## Features
 
-## Run Locally
+| Area | What you can do |
+| --- | --- |
+| **Add and organize** | Open magnets and `.torrent` files, paste links, scan QR codes, choose files, and organize transfers by category. |
+| **Download and seed** | Manage queue order, rates, ratio and time limits, network rules, metered-data budgets, and temporary profiles. |
+| **Store and recover** | Move or relink files, use compatible removable drives, and restore the torrent queue and file priorities from JSON. |
+| **Watch and find** | Stream in the built-in player, resume playback, use subtitles, browse media metadata, and search configured indexes. |
+| **Automate** | Preview RSS rules, import from a watch folder, and send selected transfers to a compatible desktop or NAS. |
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+The [desktop integration contract](DESKTOP_HANDOFF.md) describes the server required for handoff.
 
+## Build locally
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+Use JDK 21 and Android SDK Platform **36.1**. Droplet targets Android 16 and runs on Android 7.0 or later.
+
+```bash
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+On Windows, run `gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. Add a TMDB key in **Settings → Appearance** or set `TMDB_API_KEY` in a local `.env` file if you want media metadata. Core torrent features work without an API key.
+
+## Publish an update
+
+1. Increase `versionCode` and set a new three-part `versionName` in [the app build file](app/build.gradle.kts). Update the release history and changelog.
+2. Set `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` for the release certificate used by the installed APK. The configured alias is `upload`.
+3. Run `./gradlew :app:testDebugUnitTest :app:assembleRelease` and verify the APK with Android SDK `apksigner verify --print-certs`.
+4. Publish a stable GitHub Release tagged `v<versionName>`. Upload the signed APK as `Droplet-<versionName>.apk`. The updater checks the GitHub asset SHA-256 digest, Android package name, version code, and signing certificate.
+
+## Project
+
+Created by Ahmed Solah. Built with Kotlin, Jetpack Compose, Room, and libtorrent4j.
+
+[Changelog](CHANGELOG.md) · [Report an issue](https://github.com/solah438-hub/droplet/issues)

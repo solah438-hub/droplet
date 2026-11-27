@@ -148,14 +148,16 @@ class TorrentStreamServer(
                         end = totalSize - 1L
                         isPartial = true
                     } else if (left.isNotEmpty()) {
-                        start = left.toLongOrNull()?.coerceIn(0L, totalSize - 1L) ?: 0L
-                        end = right.toLongOrNull()?.coerceIn(start, totalSize - 1L) ?: (totalSize - 1L)
+                        start = left.toLongOrNull() ?: totalSize
+                        end = if (right.isBlank()) totalSize - 1L else {
+                            right.toLongOrNull()?.coerceAtMost(totalSize - 1L) ?: -1L
+                        }
                         isPartial = true
                     }
                 }
             }
 
-            if (start > end || start >= totalSize) {
+            if (start < 0 || start > end || start >= totalSize) {
                 val headers = buildString {
                     append("HTTP/1.1 416 Range Not Satisfiable\r\n")
                     append("Content-Range: bytes */$totalSize\r\n")

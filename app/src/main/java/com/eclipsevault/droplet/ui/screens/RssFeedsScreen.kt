@@ -58,6 +58,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -399,6 +401,7 @@ fun RssFeedsScreen(
         RssFeedEditorDialog(
             initial = current,
             categories = categories,
+            recentArticles = articles.filter { it.feedId == current?.id }.take(12),
             onSave = { title, url, autoDl, inc, exc, cat, path ->
                 onSaveFeed(current?.id ?: 0L, title, url, autoDl, inc, exc, cat, path)
                 showAddDialog = false
@@ -453,6 +456,7 @@ private fun EmptyRssBox(
 private fun RssFeedEditorDialog(
     initial: RssFeedEntity?,
     categories: List<CategoryEntity>,
+    recentArticles: List<RssArticleEntity>,
     onSave: (
         title: String,
         url: String,
@@ -475,6 +479,10 @@ private fun RssFeedEditorDialog(
     var showFolderPicker by remember { mutableStateOf(false) }
 
     val regexTester = remember { RssManager() }
+    val previewScope = rememberCoroutineScope()
+    var previewItems by remember(initial) { mutableStateOf<List<RssArticleEntity>?>(null) }
+    var previewStatus by remember(initial) { mutableStateOf<String?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
     val testMatches = remember(regexTestSample, includeRegex, excludeRegex) {
         if (regexTestSample.isBlank()) null
         else regexTester.matchesFilters(regexTestSample, includeRegex, excludeRegex)
@@ -549,6 +557,46 @@ private fun RssFeedEditorDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = if (testMatches) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
+                }
+                OutlinedButton(
+                    onClick = {
+                        previewLoading = true
+                        previewStatus = null
+                        val requestedUrl = url.trim()
+                        previewScope.launch {
+                            try {
+                                if (requestedUrl == initial?.url && recentArticles.isNotEmpty()) {
+                                    previewItems = recentArticles
+                                } else {
+                                    regexTester.fetchFeed(initial?.id ?: 0L, requestedUrl)
+                                        .onSuccess { previewItems = it.articles.take(12) }
+                                        .onFailure { previewStatus = it.message ?: "Couldn't fetch the feed" }
+                                }
+                            } finally {
+                                previewLoading = false
+                            }
+                        }
+                    },
+                    enabled = !previewLoading && (url.startsWith("https://") || url.startsWith("http://")),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (previewLoading) "Reading recent items…" else "Preview recent matches") }
+                previewStatus?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                previewItems?.let { items ->
+                    val results = remember(items, includeRegex, excludeRegex) {
+                        items.map { it to regexTester.explainFilters(it.title, includeRegex, excludeRegex) }
+                    }
+                    Text(
+                        "${results.count { it.second.matches }} of ${results.size} recent items would download",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    results.forEach { (article, decision) ->
+                        Text(article.title, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${if (decision.matches) "Match" else "Skipped"} · ${decision.reason}",
+                            color = if (decision.matches) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
                 if (categories.isNotEmpty()) {
                     Text("Category", style = MaterialTheme.typography.labelLarge)

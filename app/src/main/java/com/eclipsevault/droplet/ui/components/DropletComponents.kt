@@ -178,7 +178,13 @@ fun DropletAnimatedProgressBar(
         label = "droplet_bar_progress"
     )
 
-    val shimmerPhase: Float = if (isActive || indeterminate) {
+    val context = LocalContext.current
+    val reduceMotion = remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) == 0f
+    }
+    val shimmerPhase: Float = if (!reduceMotion && (isActive || indeterminate)) {
         val infinite = rememberInfiniteTransition(label = "progress_energy")
         val anim by infinite.animateFloat(
             initialValue = 0f,
@@ -544,7 +550,8 @@ fun TorrentCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onTogglePause: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pauseReason: String? = null
 ) {
     val semantic = DropletThemeTokens.semantic
     val stateColor = torrentStateColor(item.state)
@@ -621,85 +628,14 @@ fun TorrentCard(
                         maxLines = if (compactMode) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!compactMode) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            TorrentStateBadge(state = item.state)
-                            if (item.queuePosition >= 0) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = "#${item.queuePosition + 1}",
-                                        style = MonoTelemetryStyle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            if (item.category.isNotBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = item.category,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            if (item.forceStart) {
-                                Surface(
-                                    color = semantic.downloading.copy(alpha = 0.16f),
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = "FORCE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = semantic.downloadingOnContainer,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            if (item.superSeeding) {
-                                Surface(
-                                    color = semantic.seeding.copy(alpha = 0.16f),
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = "SUPER",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = semantic.seedingOnContainer,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            if (item.sequential) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = "SEQ",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
+                    if (!compactMode && item.category.isNotBlank()) {
+                        Text(
+                            item.category,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -741,80 +677,32 @@ fun TorrentCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            val transferDetail = when (item.state) {
+                TorrentState.DOWNLOADING -> if (item.etaSeconds > 0L) {
+                    "${Formatters.formatEta(item.etaSeconds)} remaining"
+                } else "Downloading · ${Formatters.formatSpeed(item.downloadSpeedBytes)}"
+                TorrentState.SEEDING -> "Seeding · Ratio ${String.format(Locale.US, "%.2f", Formatters.safeNonNegFloat(item.ratio))}"
+                TorrentState.PAUSED, TorrentState.QUEUED -> pauseReason ?: item.state.label
+                else -> item.state.label
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val pct = String.format(Locale.US, "%.1f%%", safeProgress * 100f)
                 Text(
-                    text = "${Formatters.formatBytes(item.downloadedBytes)} / ${Formatters.formatBytes(item.totalSizeBytes)} ($pct)",
-                    style = MonoTelemetryStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = transferDetail,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                if (item.state == TorrentState.DOWNLOADING) {
-                    Text(
-                        text = "ETA ${Formatters.formatEta(item.etaSeconds)}",
-                        style = MonoTelemetryStyle,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Text(
-                        text = "R ${String.format(Locale.US, "%.2f", Formatters.safeNonNegFloat(item.ratio))}",
-                        style = MonoTelemetryStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (!compactMode) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDownward,
-                                contentDescription = "Download speed",
-                                modifier = Modifier.size(14.dp),
-                                tint = semantic.downloadingOnContainer
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = Formatters.formatSpeed(item.downloadSpeedBytes),
-                                style = MonoTelemetryStyle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowUpward,
-                                contentDescription = "Upload speed",
-                                modifier = Modifier.size(14.dp),
-                                tint = semantic.seedingOnContainer
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = Formatters.formatSpeed(item.uploadSpeedBytes),
-                                style = MonoTelemetryStyle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "S:${item.connectedSeeds}/${item.totalSeeds} • P:${item.connectedPeers}/${item.totalPeers}",
-                        style = MonoTelemetryStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "${(safeProgress * 100).toInt()}%",
+                    style = MonoTelemetryStyle,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
 
             AnimatedVisibility(visible = !item.errorMessage.isNullOrBlank()) {
@@ -1002,7 +890,7 @@ fun AddMagnetDialog(
     var customName by remember { mutableStateOf("") }
     var sequential by remember { mutableStateOf(defaultSequential) }
     var startImmediately by remember { mutableStateOf(true) }
-    var selectFilesFirst by remember { mutableStateOf(false) }
+    var selectFilesFirst by remember { mutableStateOf(true) }
     var selectedCategory by remember { mutableStateOf("") }
     var skipHashCheck by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }
@@ -1776,7 +1664,7 @@ fun ConfirmDeleteTorrentDialog(
         title = { Text(if (count == 1) "Remove torrent?" else "Remove $count torrents?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Choose whether to keep downloaded files on device storage or permanently delete them.")
+                Text("Removing the torrent stops its transfers. Downloaded files stay on this device unless you select the option below.")
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1790,7 +1678,7 @@ fun ConfirmDeleteTorrentDialog(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Checkbox(checked = deleteFiles, onCheckedChange = { deleteFiles = it })
-                        Text("Also delete downloaded data", style = MaterialTheme.typography.bodyMedium)
+                        Text("Permanently delete downloaded files", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -1804,7 +1692,7 @@ fun ConfirmDeleteTorrentDialog(
                 ),
                 modifier = Modifier.testTag("confirm_delete_torrent")
             ) {
-                Text("Remove")
+                Text(if (deleteFiles) "Remove and delete files" else "Remove and keep files")
             }
         },
         dismissButton = {

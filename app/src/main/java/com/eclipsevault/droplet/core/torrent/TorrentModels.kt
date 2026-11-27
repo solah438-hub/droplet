@@ -161,6 +161,8 @@ data class SessionStatsUi(
     val sessionGeneration: Long = 0L
 )
 
+data class StorageOperationUi(val label: String, val progress: Float? = null)
+
 data class TorrentQueueSnapshot(
     val queuePosition: Int,
     val filePriorities: List<Int>,

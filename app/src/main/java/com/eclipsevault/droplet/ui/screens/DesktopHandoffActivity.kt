@@ -1,0 +1,149 @@
+package com.eclipsevault.droplet.ui.screens
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.eclipsevault.droplet.DropletApplication
+import com.eclipsevault.droplet.core.desktop.DesktopJob
+import com.eclipsevault.droplet.data.settings.DropletSettings
+import com.eclipsevault.droplet.ui.theme.DropletTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class DesktopHandoffActivity : ComponentActivity() {
+    @OptIn(ExperimentalMaterial3Api::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as DropletApplication
+        val desktop = app.desktopHandoff
+        setContent {
+            val settings by app.settingsRepository.settingsFlow.collectAsStateWithLifecycle(DropletSettings())
+            var paired by remember { mutableStateOf(desktop.isPaired) }
+            var address by remember { mutableStateOf(desktop.address) }
+            var token by remember { mutableStateOf("") }
+            var jobs by remember { mutableStateOf<List<DesktopJob>>(emptyList()) }
+            var error by remember { mutableStateOf<String?>(null) }
+            var busy by remember { mutableStateOf(false) }
+            LaunchedEffect(paired) {
+                if (!paired) return@LaunchedEffect
+                while (true) {
+                    try {
+                        jobs = desktop.jobs()
+                        error = null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message
+                    }
+                    delay(15_000)
+                }
+            }
+            DropletTheme(settings.themeMode, settings.dynamicColor) {
+                Scaffold(topBar = {
+                    TopAppBar(title = { Text("Desktop handoff") }, navigationIcon = {
+                        IconButton(onClick = { finish() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    })
+                }) { padding ->
+                    Column(
+                        Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (paired) {
+                            Text("Paired desktop", style = MaterialTheme.typography.titleLarge)
+                            Text(desktop.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(onClick = {
+                                desktop.unpair()
+                                paired = false
+                                jobs = emptyList()
+                                error = null
+                            }) { Text("Disconnect") }
+                            Text("Desktop transfers", style = MaterialTheme.typography.titleMedium)
+                            if (jobs.isEmpty()) Text("No desktop transfers yet.")
+                            jobs.forEach { job ->
+                                OneUiSectionCard {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(job.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(job.state, style = MaterialTheme.typography.bodySmall)
+                                        LinearProgressIndicator(
+                                            progress = { job.progress.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        job.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    }
+                                }
+                            }
+                        } else {
+                            Text("Connect a desktop or NAS", style = MaterialTheme.typography.headlineSmall)
+                            Text("Enter the address and access token from your compatible desktop app.")
+                            OutlinedTextField(
+                                address, { address = it }, label = { Text("Desktop HTTPS address") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                token, { token = it }, label = { Text("Access token") },
+                                singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    busy = true
+                                    error = null
+                                    lifecycleScope.launch {
+                                        try {
+                                            jobs = desktop.pair(address, token)
+                                            token = ""
+                                            paired = true
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            error = failure.message
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                enabled = !busy && address.isNotBlank() && token.isNotBlank()
+                            ) { Text(if (busy) "Connecting…" else "Connect desktop") }
+                        }
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -173,6 +173,8 @@ fun TorrentsScreen(
     onBatchDelete: (Boolean) -> Unit,
     onOpenAddMagnet: () -> Unit,
     onOpenTorrentFilePicker: () -> Unit,
+    onPasteTorrentLink: () -> Unit,
+    onOpenTorrentQr: () -> Unit,
     onOpenCreateTorrent: () -> Unit,
     onOpenRssFeeds: () -> Unit = {},
     onOpenSearchTorrents: () -> Unit = {},
@@ -466,71 +468,6 @@ fun TorrentsScreen(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                AnimatedVisibility(
-                    visible = fabExpanded,
-                    enter = fadeIn() + scaleIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + scaleOut() + slideOutVertically { it / 2 }
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                                shadowElevation = 3.dp
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_open_torrent),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            SmallFloatingActionButton(
-                                onClick = {
-                                    fabExpanded = false
-                                    onOpenTorrentFilePicker()
-                                },
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.testTag("fab_open_torrent")
-                            ) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = "Open .torrent file")
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                                shadowElevation = 3.dp
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_add_magnet),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            SmallFloatingActionButton(
-                                onClick = {
-                                    fabExpanded = false
-                                    onOpenAddMagnet()
-                                },
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.testTag("fab_add_magnet")
-                            ) {
-                                Icon(Icons.Default.Link, contentDescription = "Add magnet or URL")
-                            }
-                        }
-                    }
-                }
                 FloatingActionButton(
                     onClick = { fabExpanded = !fabExpanded },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -753,6 +690,7 @@ fun TorrentsScreen(
                                         item = item,
                                         compactMode = compactMode,
                                         isSelected = selectedHashes.contains(item.infoHash),
+                                        pauseReason = sessionStats.pausedByRuleReason,
                                         isActiveDetail = isWide && item.infoHash == activeDetailHash,
                                         onClick = {
                                             if (fabExpanded) {
@@ -825,26 +763,30 @@ fun TorrentsScreen(
                 }
             }
 
-            // Dismiss scrim whenever FAB speed-dial is expanded so tapping content collapses it cleanly
-            AnimatedVisibility(
-                visible = fabExpanded,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(140)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.14f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { fabExpanded = false }
-                        )
-                        .testTag("fab_dismiss_scrim")
-                )
-            }
         }
+    }
+
+    if (fabExpanded) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { fabExpanded = false },
+            title = { Text("Add torrent") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Enter magnet or URL" to onOpenAddMagnet,
+                        "Paste a link" to onPasteTorrentLink,
+                        "Choose .torrent file" to onOpenTorrentFilePicker,
+                        "Scan a QR code" to onOpenTorrentQr
+                    ).forEach { (label, action) ->
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { fabExpanded = false; action() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { fabExpanded = false }) { Text("Cancel") } }
+        )
     }
 
     if (showBatchDeleteDialog) {

@@ -31,6 +31,7 @@ import com.eclipsevault.droplet.core.storage.StorageUtils
 import com.eclipsevault.droplet.core.torrent.SessionStatsUi
 import com.eclipsevault.droplet.core.torrent.TorrentNotificationEvent
 import com.eclipsevault.droplet.data.settings.DropletSettings
+import com.eclipsevault.droplet.data.settings.effectiveTransferSettings
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +154,7 @@ class TorrentService : Service() {
                 .collect { (stats, settings) ->
                     if (foregroundStarted && !isShuttingDown) {
                         sampleMeteredTraffic(stats)
-                        updatePowerLocks(stats, settings)
+                        updatePowerLocks(stats, settings.effectiveTransferSettings())
                         checkAutoStopWhenIdle(stats, settings)
                         runCatching {
                             notificationManager.notify(
@@ -446,7 +447,7 @@ class TorrentService : Service() {
         val caps = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
         isUnmeteredNetwork = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
 
-        val s = latestSettings
+        val s = latestSettings.effectiveTransferSettings()
         val vpnBlocked = s.vpnKillSwitch && NetworkDiagnostics.defaultVpnInterface(this) == null
         val effectiveStoragePath = StorageUtils.resolveTreeUriToPosixPath(this, s.defaultSaveTreeUri)
             ?.takeIf { it.isNotBlank() }
@@ -475,7 +476,7 @@ class TorrentService : Service() {
         }
         val engine = (application as DropletApplication).torrentEngine
         engine.setRulePauseReason(reason, enforceForForcedTorrents = meteredLimitReached)
-        engine.start(s, vpnBlocked)
+        engine.start(latestSettings, vpnBlocked)
     }
 
     private fun isWithinSchedule(startMin: Int, endMin: Int): Boolean {
@@ -647,10 +648,25 @@ class TorrentService : Service() {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(if (isError) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
+            .setGroup("droplet_transfer_events")
             .setAutoCancel(true)
             .setContentIntent(openIntent)
             .build()
-        runCatching { notificationManager.notify(id, notification) }
+        runCatching {
+            notificationManager.notify(id, notification)
+            if (notificationManager.activeNotifications.count { it.notification.group == "droplet_transfer_events" } > 1) {
+                val summary = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+                    .setSmallIcon(R.drawable.ic_droplet_status)
+                    .setContentTitle("Droplet transfer alerts")
+                    .setContentText("Completion and error updates")
+                    .setGroup("droplet_transfer_events")
+                    .setGroupSummary(true)
+                    .setOnlyAlertOnce(true)
+                    .setContentIntent(openIntent)
+                    .build()
+                notificationManager.notify(8652, summary)
+            }
+        }
     }
 
     companion object {

@@ -65,6 +65,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -120,12 +121,14 @@ import com.eclipsevault.droplet.core.torrent.TorrentDetailsUi
 import com.eclipsevault.droplet.core.torrent.TorrentFileItem
 import com.eclipsevault.droplet.core.torrent.TorrentPeerItem
 import com.eclipsevault.droplet.core.torrent.TorrentState
+import com.eclipsevault.droplet.core.torrent.StorageOperationUi
 import com.eclipsevault.droplet.core.torrent.TorrentTrackerItem
 import com.eclipsevault.droplet.data.db.CategoryEntity
 import com.eclipsevault.droplet.data.settings.TorrentDetailMode
 import com.eclipsevault.droplet.ui.components.AnimatedMediaPlaceholderVector
 import com.eclipsevault.droplet.ui.components.CategoryPickerDialog
 import com.eclipsevault.droplet.ui.components.ConfirmDeleteTorrentDialog
+import com.eclipsevault.droplet.ui.components.TransferHealthDialog
 import com.eclipsevault.droplet.ui.components.ConnectPeerDialog
 import com.eclipsevault.droplet.ui.components.DropletAnimatedProgressBar
 import com.eclipsevault.droplet.ui.components.FileExtraActionsRow
@@ -178,6 +181,9 @@ data class TorrentDetailActions(
     val onRetryStorageExport: (String) -> Unit = {},
     val onRelinkStorage: (String, String) -> Unit = { _, _ -> },
     val onRetryTransfer: (String) -> Unit = {},
+    val onDesktopHandoff: (String) -> Unit = {},
+    val pauseReason: String? = null,
+    val storageOperations: Map<String, StorageOperationUi> = emptyMap(),
     val onSetSeedLimits: (String, Float, Int) -> Unit = { _, _, _ -> },
     val onConnectPeer: (String, String, Int) -> Unit = { _, _, _ -> },
     val onBanPeerIp: (String) -> Unit = {},
@@ -285,6 +291,7 @@ fun TorrentDetailsContent(
     var showCategoryDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showMoveStorageDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showRelinkDialog by remember(summary.infoHash) { mutableStateOf(false) }
+    var showHealthDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showSeedLimitsDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showQrDialog by remember(summary.infoHash) { mutableStateOf(false) }
     var showConnectPeerDialog by remember(summary.infoHash) { mutableStateOf(false) }
@@ -309,11 +316,11 @@ fun TorrentDetailsContent(
 
     val tabKeys = remember(showEpisodesTab, details.files.size, details.trackers.size, details.peers.size) {
         buildList {
+            add("files" to "Files")
+            add("state" to "Activity")
+            add("trackers" to "Trackers")
             add("overview" to "Overview")
             if (showEpisodesTab) add("episodes" to "Episodes")
-            add("state" to "State")
-            add("files" to "Files (${details.files.size})")
-            add("trackers" to "Trackers (${details.trackers.size})")
             add("peers" to "Peers (${details.peers.size})")
             add("pieces" to "Pieces")
         }
@@ -385,6 +392,30 @@ fun TorrentDetailsContent(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${summary.state.label} · ${(Formatters.safeUnitFloat(summary.progress) * 100).toInt()}%",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    TextButton(onClick = { showHealthDialog = true }) { Text("Transfer health") }
+                }
+                val storageOperation = actions.storageOperations[summary.infoHash]
+                val operationProgress = storageOperation?.progress
+                if (storageOperation != null) Text(storageOperation.label, style = MaterialTheme.typography.labelMedium)
+                if (storageOperation != null && operationProgress == null) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(
+                        progress = { operationProgress ?: Formatters.safeUnitFloat(summary.progress) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             val safeSelectedTab = selectedTab.coerceIn(0, tabKeys.lastIndex)
             ScrollableTabRow(
                 selectedTabIndex = safeSelectedTab,
@@ -583,6 +614,16 @@ fun TorrentDetailsContent(
         )
     }
 
+    if (showHealthDialog) {
+        TransferHealthDialog(
+            details, actions.pauseReason,
+            onDismiss = { showHealthDialog = false },
+            onRetry = { actions.onRetryTransfer(summary.infoHash) },
+            onRelink = { showRelinkDialog = true },
+            onReannounce = { actions.onReannounce(summary.infoHash) }
+        )
+    }
+
     if (showRelinkDialog) {
         MoveStorageDialog(
             currentPath = summary.savePath,
@@ -738,12 +779,16 @@ private fun OverviewAndTmdbTab(
         ) { mode ->
             if (mode == TorrentDetailMode.MEDIA) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    TmdbHeroCard(
-                        tmdbState = tmdbState,
-                        onRefresh = { actions.onLoadTmdb(s.infoHash, s.name, true, null) },
-                        onEditQuery = onEditTmdbQuery,
-                        onOpenMoreInfo = actions.onOpenMoreInfo
-                    )
+                    if (tmdbState is TmdbLookupState.Found || tmdbState is TmdbLookupState.Loading) {
+                        TmdbHeroCard(
+                            tmdbState = tmdbState,
+                            onRefresh = { actions.onLoadTmdb(s.infoHash, s.name, true, null) },
+                            onEditQuery = onEditTmdbQuery,
+                            onOpenMoreInfo = actions.onOpenMoreInfo
+                        )
+                    } else {
+                        TextButton(onClick = onEditTmdbQuery) { Text("Find media details") }
+                    }
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
@@ -900,6 +945,11 @@ private fun OverviewAndTmdbTab(
             onClick = onOpenRelinkStorage,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Relink existing files") }
+
+        OutlinedButton(
+            onClick = { actions.onDesktopHandoff(s.infoHash) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Send to desktop") }
 
         if (details.safExportPending && s.progress >= 1f) {
             OutlinedButton(

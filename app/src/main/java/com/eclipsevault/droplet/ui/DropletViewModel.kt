@@ -14,11 +14,14 @@ import androidx.lifecycle.viewModelScope
 import com.eclipsevault.droplet.DropletApplication
 import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.core.backup.BackupManager
+import com.eclipsevault.droplet.core.desktop.DesktopJobRequest
+import com.eclipsevault.droplet.core.torrent.AddTorrentOutcome
 import com.eclipsevault.droplet.core.network.NetworkDiagnostics
 import com.eclipsevault.droplet.core.network.NetworkDiagnosticsReport
 import com.eclipsevault.droplet.core.search.SearchResultUi
 import com.eclipsevault.droplet.core.search.TorrentSearchSource
 import com.eclipsevault.droplet.core.storage.StorageUtils
+import com.eclipsevault.droplet.core.stream.DropletPlayback
 import com.eclipsevault.droplet.core.tmdb.TmdbEpisodeUi
 import com.eclipsevault.droplet.core.tmdb.TmdbFullLookupState
 import com.eclipsevault.droplet.core.tmdb.TmdbLookupState
@@ -61,6 +64,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -97,6 +101,15 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val rssManager = app.rssManager
     private val searchClient = app.torrentSearchClient
     private val streamServer = app.torrentStreamServer
+    private val rssHistory = app.getSharedPreferences("rss_queue_history", Context.MODE_PRIVATE)
+    private val rssAutoQueueLock = kotlinx.coroutines.sync.Mutex()
+    val desktopPaired: Boolean get() = app.desktopHandoff.isPaired
+    val playback = DropletPlayback(app)
+    val storageOperations = engine.storageOperations
+    private var playbackPlaylist: List<TorrentFileItem> = emptyList()
+    private var playbackTorrentHash: String? = null
+    private val _nextEpisodeAvailable = MutableStateFlow(false)
+    val nextEpisodeAvailable = _nextEpisodeAvailable.asStateFlow()
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -1159,9 +1172,12 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 if (feed.autoDownload) {
                     newArticles.forEach { art ->
                         if (rssManager.matchesFilters(art.title, feed.includeRegex, feed.excludeRegex)) {
-                            if (queueRssArticleInternal(art, feed.category, feed.savePath)) {
+                            val outcome = rssAutoQueueLock.withLock {
+                                queueRssArticleInternal(art, feed.category, feed.savePath, automatic = true)
+                            }
+                            if (outcome != null) {
                                 repository.markRssArticleQueued(art.articleId)
-                                autoQueued++
+                                if (!outcome.mergedExisting) autoQueued++
                             }
                         }
                     }
@@ -1211,7 +1227,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
 
-            if (queueRssArticleInternal(article, feed?.category.orEmpty(), feed?.savePath.orEmpty())) {
+            if (queueRssArticleInternal(article, feed?.category.orEmpty(), feed?.savePath.orEmpty()) != null) {
                 repository.markRssArticleQueued(article.articleId)
                 _snackbarMessage.tryEmit("Queued ${article.title}")
             } else {
@@ -1223,12 +1239,20 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun queueRssArticleInternal(
         article: RssArticleEntity,
         category: String,
-        customSavePath: String
-    ): Boolean {
+        customSavePath: String,
+        automatic: Boolean = false
+    ): AddTorrentOutcome? {
         val url = article.torrentOrMagnetUrl.trim()
+        val magnetInput = url.startsWith("magnet:", ignoreCase = true)
+        val bytes = if (magnetInput) null else rssManager.downloadTorrentFile(url).getOrNull() ?: return null
+        val hash = if (magnetInput) engine.magnetInfoHash(url)
+        else bytes?.let { engine.parseTorrentBytes(it).getOrNull()?.infoHash }
+        if (automatic && hash != null && rssHistory.getBoolean(hash, false)) {
+            return AddTorrentOutcome(hash, mergedExisting = true)
+        }
         val resolved = resolveDestinationTarget(customSavePath, category)
         val seq = settings.value.sequentialByDefault
-        return if (url.startsWith("magnet:", ignoreCase = true)) {
+        val result = if (bytes == null) {
             engine.addMagnet(
                 magnetUri = url,
                 saveDir = resolved.saveDir,
@@ -1238,9 +1262,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 category = category,
                 safExportTreeUri = resolved.safTreeUri,
                 finalTargetDir = resolved.finalTargetDir
-            ).isSuccess
+            ).getOrNull()
         } else {
-            val bytes = rssManager.downloadTorrentFile(url).getOrNull() ?: return false
             engine.addTorrentBytes(
                 bytes = bytes,
                 saveDir = resolved.saveDir,
@@ -1250,8 +1273,13 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 category = category,
                 safExportTreeUri = resolved.safTreeUri,
                 finalTargetDir = resolved.finalTargetDir
-            ).isSuccess
+            ).getOrNull()
         }
+        if (result != null) {
+            rssHistory.edit().putBoolean(result.infoHash, true).apply()
+            if (hash != null && hash != result.infoHash) rssHistory.edit().putBoolean(hash, true).apply()
+        }
+        return result
     }
 
     fun markRssArticleRead(articleId: String, isRead: Boolean) {
@@ -1357,13 +1385,44 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---- Streaming ----
+    fun playTorrentMedia(infoHash: String, file: TorrentFileItem) {
+        val key = "$infoHash:${file.index}"
+        if (playback.state.value?.key == key) {
+            playback.setExpanded(true)
+            return
+        }
+        if (playbackTorrentHash != infoHash || episodeMappings.value.containsKey(file.index)) {
+            playbackTorrentHash = infoHash
+            val mappings = episodeMappings.value
+            playbackPlaylist = selectedDetails.value?.takeIf { it.summary.infoHash == infoHash }?.files.orEmpty()
+                .filter { mappings.containsKey(it.index) && StorageUtils.isStreamableMediaFile(it.name) }
+                .sortedWith(compareBy<TorrentFileItem> { mappings[it.index]?.first }.thenBy { mappings[it.index]?.second })
+        }
+        streamTorrentFile(infoHash, file) { streamUrl, mimeType ->
+            playback.open(key, file.name, streamUrl, mimeType)
+            val index = playbackPlaylist.indexOfFirst { it.index == file.index }
+            _nextEpisodeAvailable.value = index >= 0 && index < playbackPlaylist.lastIndex
+        }
+    }
+
+    fun playNextEpisode() {
+        val hash = playbackTorrentHash ?: return
+        val key = playback.state.value?.key ?: return
+        val index = playbackPlaylist.indexOfFirst { "$hash:${it.index}" == key }
+        if (index >= 0) playbackPlaylist.getOrNull(index + 1)?.let { playTorrentMedia(hash, it) }
+    }
+
+    override fun onCleared() {
+        playback.close()
+        super.onCleared()
+    }
+
     fun streamTorrentFile(
         infoHash: String,
         file: TorrentFileItem,
         onReady: (url: String, mimeType: String) -> Unit
     ) {
         viewModelScope.launch {
-            engine.setSequential(infoHash, true)
             if (file.priority == FilePriorityLevel.IGNORE) {
                 engine.setFilePriority(infoHash, file.index, FilePriorityLevel.HIGH)
             }
@@ -1848,6 +1907,37 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
             File(trimmed)
         }
         engine.moveTorrentStorage(infoHash, dir, relink)
+    }
+
+    fun sendToDesktop(infoHash: String) {
+        viewModelScope.launch {
+            _snackbarMessage.tryEmit("Sending torrent to desktop…")
+            runCatching {
+                val torrent = repository.getTorrent(infoHash) ?: error("Torrent is unavailable")
+                val snapshot = engine.snapshotQueue(listOf(infoHash))[infoHash]
+                val bytes = snapshot?.torrentBytes ?: withContext(Dispatchers.IO) { engine.getTorrentFileBytes(infoHash) }
+                val magnet = snapshot?.magnetUri?.takeIf { it.isNotBlank() }
+                    ?: torrent.magnetOrSourceUri.takeIf { it.startsWith("magnet:", ignoreCase = true) }
+                val encoded = bytes?.takeIf { it.size <= 8 * 1024 * 1024 }
+                    ?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                check(magnet != null || encoded != null) { "Fetch torrent metadata before sending it" }
+                app.desktopHandoff.send(
+                    DesktopJobRequest(
+                        infoHash = infoHash,
+                        name = torrent.name,
+                        magnet = magnet,
+                        torrentBase64 = encoded,
+                        filePriorities = snapshot?.filePriorities?.takeIf { it.isNotEmpty() },
+                        category = torrent.category.takeIf { it.isNotBlank() }
+                    )
+                )
+            }.onSuccess { job ->
+                _snackbarMessage.tryEmit("Sent ${job.name} to desktop")
+            }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                _snackbarMessage.tryEmit("Desktop handoff failed: ${error.message}")
+            }
+        }
     }
 
     fun retryTransfer(infoHash: String) = engine.retryTransfer(infoHash)

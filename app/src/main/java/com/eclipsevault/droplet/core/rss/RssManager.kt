@@ -21,6 +21,8 @@ data class ParsedRssFeedResult(
     val articles: List<RssArticleEntity>
 )
 
+data class RssRuleDecision(val matches: Boolean, val reason: String)
+
 class RssManager {
 
     private val client: OkHttpClient by lazy {
@@ -216,17 +218,26 @@ class RssManager {
         return result
     }
 
-    fun matchesFilters(title: String, includeRegex: String, excludeRegex: String): Boolean {
-        if (includeRegex.isNotBlank()) {
-            val inc = runCatching { Regex(includeRegex, RegexOption.IGNORE_CASE) }.getOrNull()
-                ?: return false
-            if (!inc.containsMatchIn(title)) return false
+    fun matchesFilters(title: String, includeRegex: String, excludeRegex: String): Boolean =
+        explainFilters(title, includeRegex, excludeRegex).matches
+
+    fun explainFilters(title: String, includeRegex: String, excludeRegex: String): RssRuleDecision {
+        val include = when {
+            includeRegex.isBlank() -> null
+            else -> runCatching { Regex(includeRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+                ?: return RssRuleDecision(false, "Invalid include pattern")
         }
-        if (excludeRegex.isNotBlank()) {
-            val exc = runCatching { Regex(excludeRegex, RegexOption.IGNORE_CASE) }.getOrNull()
-            if (exc != null && exc.containsMatchIn(title)) return false
+        val exclude = when {
+            excludeRegex.isBlank() -> null
+            else -> runCatching { Regex(excludeRegex, RegexOption.IGNORE_CASE) }.getOrNull()
+                ?: return RssRuleDecision(false, "Invalid exclude pattern")
         }
-        return true
+        return when {
+            include != null && !include.containsMatchIn(title) -> RssRuleDecision(false, "Title did not match the include pattern")
+            exclude?.containsMatchIn(title) == true -> RssRuleDecision(false, "Title matched the exclude pattern")
+            include != null -> RssRuleDecision(true, "Title matched the include pattern")
+            else -> RssRuleDecision(true, "No include pattern required and no exclusion matched")
+        }
     }
 
     private fun parseDateMillis(raw: String): Long {

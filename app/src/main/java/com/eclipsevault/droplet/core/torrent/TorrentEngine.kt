@@ -13,6 +13,7 @@ import com.eclipsevault.droplet.data.settings.DropletSettings
 import com.eclipsevault.droplet.data.settings.EncryptionMode
 import com.eclipsevault.droplet.data.settings.ProxyTypeOption
 import com.eclipsevault.droplet.data.settings.SettingsRepository
+import com.eclipsevault.droplet.data.settings.effectiveTransferSettings
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,6 +127,12 @@ class TorrentEngine(
 
     private val _storageMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val storageMessages: SharedFlow<String> = _storageMessages.asSharedFlow()
+    private val _storageOperations = MutableStateFlow<Map<String, StorageOperationUi>>(emptyMap())
+    val storageOperations = _storageOperations.asStateFlow()
+
+    private fun setStorageOperation(hash: String, operation: StorageOperationUi?) {
+        _storageOperations.update { if (operation == null) it - hash else it + (hash to operation) }
+    }
     private data class PendingStorageMove(val exportAfterMove: Boolean, val relink: Boolean)
     private val pendingMoves = mutableMapOf<String, PendingStorageMove>()
     private val exportingTorrents = mutableSetOf<String>()
@@ -344,6 +352,7 @@ class TorrentEngine(
                         scope.launch {
                             val pending = pendingMoves.remove(hash)
                             if (pending != null) {
+                                setStorageOperation(hash, null)
                                 reportStorageError(hash, "Could not move storage: $message")
                                 if (pending.exportAfterMove) exportCompletedFiles(hash)
                             }
@@ -409,8 +418,10 @@ class TorrentEngine(
                 keepAlive(info)
             }
             check(selected.isNotEmpty()) { "No selected files are available to export" }
+            setStorageOperation(hash, StorageOperationUi("Exporting 0 of ${selected.size} files", 0f))
             withContext(Dispatchers.IO) {
-                for ((relativePath, size) in selected) {
+                for ((index, file) in selected.withIndex()) {
+                    val (relativePath, size) = file
                     val source = File(root, relativePath).canonicalFile
                     check(source.toPath().startsWith(root.toPath()) && source.isFile && source.length() == size) {
                         "Missing or incomplete file: ${File(relativePath).name}"
@@ -418,6 +429,8 @@ class TorrentEngine(
                     check(StorageUtils.copyFileToSafTree(context, source, relativePath, meta.safExportTreeUri)) {
                         "Could not copy ${source.name}. Check folder access and existing files."
                     }
+                    val copied = index + 1
+                    setStorageOperation(hash, StorageOperationUi("Exporting $copied of ${selected.size} files", copied.toFloat() / selected.size))
                 }
             }
             repository.updateSafExported(hash, true)
@@ -429,6 +442,7 @@ class TorrentEngine(
             reportStorageError(hash, "Export failed: ${error.message ?: "Unknown error"}")
             refreshDetailsSnapshot(hash)
         } finally {
+            if (hash !in pendingMoves) setStorageOperation(hash, null)
             exportingTorrents.remove(hash)
         }
     }
@@ -446,7 +460,8 @@ class TorrentEngine(
         scope.launch { startInternal(settings) }
     }
 
-    private suspend fun startInternal(settings: DropletSettings) {
+    private suspend fun startInternal(storedSettings: DropletSettings) {
+        val settings = storedSettings.effectiveTransferSettings()
         val vpnInterface = if (settings.vpnKillSwitch) NetworkDiagnostics.defaultVpnInterface(context) else null
         if (settings.vpnKillSwitch && vpnInterface == null) {
             vpnBlocked = true
@@ -1378,6 +1393,9 @@ class TorrentEngine(
                 }
             }
             pendingMoves[infoHash] = PendingStorageMove(exportAfterMove, flags == MoveFlags.RESET_SAVE_PATH)
+            setStorageOperation(infoHash, StorageOperationUi(
+                if (flags == MoveFlags.RESET_SAVE_PATH) "Relinking files" else "Moving files"
+            ))
             handle.moveStorage(destination.absolutePath, flags)
             _storageMessages.tryEmit(
                 if (flags == MoveFlags.RESET_SAVE_PATH) "Relinking and verifying files"
@@ -1385,12 +1403,14 @@ class TorrentEngine(
             )
         }.onFailure { error ->
             pendingMoves.remove(infoHash)
+            setStorageOperation(infoHash, null)
             reportStorageError(infoHash, "Could not move storage: ${error.message}")
         }.isSuccess
     }
 
     private suspend fun onStorageMoved(infoHash: String, path: String) {
         val move = pendingMoves.remove(infoHash) ?: return
+        setStorageOperation(infoHash, null)
         repository.completeStorageMove(infoHash, path)
         findHandle(infoHash)?.let { handle ->
             runCatching {
@@ -1483,6 +1503,7 @@ class TorrentEngine(
         val handle = findHandle(infoHash)
         storedHashAliases.entries.removeAll { it.value == infoHash }
         pendingMoves.remove(infoHash)
+        setStorageOperation(infoHash, null)
         if (sm != null && handle != null && handle.isValid) {
             runCatching {
                 if (deleteFiles) {
@@ -2862,6 +2883,9 @@ class TorrentEngine(
             else -> "Incoming"
         }
     }
+
+    fun magnetInfoHash(magnetUri: String): String? =
+        extractHashFromMagnet(magnetUri)?.let { storedHashAliases[it] ?: it }
 
     private fun extractHashFromMagnet(magnetUri: String): String? {
         val btih = Regex("[?&]xt=urn:btih:([a-zA-Z0-9]+)", RegexOption.IGNORE_CASE)

@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Fushi Kandu"
+    const val VERSION_CODENAME = "Olhali"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,11 +13,31 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
+            versionName = "1.5.0",
+            versionCode = 10,
+            releaseDate = "2026-11-28",
+            codename = "Olhali",
+            isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "Built-in player, transfer health, RSS rule previews, timed profiles, desktop handoff, and GitHub updates.",
+                        "Relink existing files, restore queue order and file priorities, and set a daily metered data limit."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.FIXED,
+                    items = listOf("Safer storage moves and exports, VPN enforcement, Android background timeouts, and BitTorrent v2 torrent identity.")
+                )
+            )
+        ),
+        ReleaseEntry(
             versionName = "1.4.0",
             versionCode = 9,
             releaseDate = "2026-11-26",
             codename = "Fushi Kandu",
-            isCurrent = true,
+            isCurrent = false,
             categories = listOf(
                 ReleaseCategory(
                     type = ReleaseCategoryType.NEW,

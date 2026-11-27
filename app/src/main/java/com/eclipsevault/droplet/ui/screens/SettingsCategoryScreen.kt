@@ -147,7 +147,8 @@ fun SettingsCategoryScreen(
         SettingsCategories.PROXY -> "Proxy Configuration"
         SettingsCategories.IP_FILTER -> "IP Filtering & Peer Bans"
         SettingsCategories.BANDWIDTH -> "Bandwidth, Queue & Seed Caps"
-        SettingsCategories.POWER -> "Power & Scheduling"
+        SettingsCategories.POWER -> "Power & Data"
+        SettingsCategories.PROFILES -> "Transfer profiles"
         SettingsCategories.SCHEDULE -> "Active Hours Schedule"
         SettingsCategories.NOTIFICATIONS -> "Notifications"
         SettingsCategories.BACKUP -> "Backup & Restore (JSON)"
@@ -245,6 +246,7 @@ fun SettingsCategoryScreen(
                         onOpenSchedule = { onNavigateCategory(SettingsCategories.SCHEDULE) }
                     )
                     SettingsCategories.SCHEDULE -> ScheduleSettingsContent(settings, onUpdateSetting)
+                    SettingsCategories.PROFILES -> TransferProfilesContent(settings)
                     SettingsCategories.NOTIFICATIONS -> NotificationSettingsContent(settings, onUpdateSetting)
                     SettingsCategories.BACKUP -> BackupSettingsContent(
                         onExportBackup = onExportBackup,
