@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.8.0] - 2026-11-28 — Raa
+
+- Added optional Living Theme with three vector scenes, independent artwork and wallpaper controls, and a preview before applying changes.
+- Polished Discover posters and fixed clipped year labels.
+- Kept the Torrent Details chooser to first installation and recognized previous confirmations.
+
 ## [1.7.0] - 2026-11-28 — Vaadhoo
 
 - Added Discover with a featured carousel, expandable TMDB collections, trailers, a local watchlist, and recommendations based on saved titles and completed torrents.

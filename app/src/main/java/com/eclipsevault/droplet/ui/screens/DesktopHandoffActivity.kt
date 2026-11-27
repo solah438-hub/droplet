@@ -71,7 +71,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                     delay(15_000)
                 }
             }
-            DropletTheme(settings.themeMode, settings.dynamicColor) {
+            DropletTheme(settings.themeMode, settings.dynamicColor, settings.livingAppearance) {
                 Scaffold(topBar = {
                     TopAppBar(title = { Text("Desktop handoff") }, navigationIcon = {
                         IconButton(onClick = { finish() }) {

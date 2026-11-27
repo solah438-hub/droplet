@@ -31,6 +31,7 @@ Add your TMDB credential under **Settings → Media & playback** to browse films
 
 ## Optional features
 
+- Open **Settings → Living Theme** to preview a custom palette, static or animated wallpaper, and independent card and panel artwork. The feature starts off.
 - Enable **Online subtitles** in **Settings → Media & playback**, then add an OpenSubtitles.com or SubDL key. The video player exposes online search only when enabled.
 - Enable **Direct downloads** in **Settings → Direct downloads** to queue HTTP and HTTPS links through Android’s download manager.
 - Set daily **Scheduled speed caps** in **Settings → Bandwidth & queue**. They respect any tighter global or profile cap.

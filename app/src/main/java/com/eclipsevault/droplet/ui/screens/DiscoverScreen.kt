@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -54,7 +55,7 @@ fun DiscoverScreen(
 ) {
     val featured = loadDiscover(configured, "today", credentialRevision) { load("today", 1, emptyList()) }
     val hero = featured.value?.titles.orEmpty().filter { it.backdrop.isNotBlank() }.take(5)
-    Scaffold(topBar = {
+    Scaffold(containerColor = livingScreenColor(), topBar = {
         TopAppBar(title = { Text("Discover", fontWeight = FontWeight.Bold) }, actions = {
             IconButton(onClick = onSearch, modifier = Modifier.testTag("discover_torrent_search")) {
                 Icon(Icons.Default.Search, "Search public torrents")
@@ -111,7 +112,12 @@ private fun DiscoverHero(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) ->
                 )))
                 Column(Modifier.align(Alignment.BottomStart).padding(20.dp).widthIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (title.isSeries) "Series" else "Film", color = Color(0xFF88DBF2), style = MaterialTheme.typography.labelLarge)
+                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xBF102438)) {
+                        val kind = if (title.isSeries) "Series" else "Film"
+                        Text(listOf(kind, title.year).filter { it.isNotBlank() }.joinToString(" · "),
+                            Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = Color(0xFFD0F3FF),
+                            style = MaterialTheme.typography.labelMedium)
+                    }
                     Text(title.title, color = Color.White, style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (title.synopsis.isNotBlank()) Text(title.synopsis, color = Color(0xFFDFE7F2),
@@ -132,30 +138,48 @@ private fun DiscoverHero(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) ->
 
 @Composable
 private fun ShelfHeader(title: String, onMore: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        onMore?.let { TextButton(onClick = it) { Text("View all") } }
+        onMore?.let { TextButton(onClick = it) { Text("View all ›") } }
     }
 }
 
 @Composable
 private fun PosterRow(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        items(titles, key = { it.key }) { title -> DiscoverPoster(title, Modifier.width(116.dp)) { onOpen(title) } }
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(titles, key = { it.key }) { title -> DiscoverPoster(title, Modifier.width(126.dp)) { onOpen(title) } }
     }
 }
 
 @Composable
-private fun DiscoverPoster(title: DiscoverTitle, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Movie, null)
-            if (title.poster.isNotBlank()) AsyncImage(title.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+internal fun DiscoverPoster(title: DiscoverTitle, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
+    ) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Movie, contentDescription = null)
+                if (title.poster.isNotBlank()) AsyncImage(title.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (title.year.isNotBlank()) Text(
+                    title.year,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
-        Text(title.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (title.year.isNotBlank()) Text(title.year, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

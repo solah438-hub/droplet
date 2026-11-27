@@ -1,5 +1,8 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.LivingRole
+import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
+import com.eclipsevault.droplet.ui.theme.livingSurfaceColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
@@ -2394,8 +2397,9 @@ private fun ActivitySpeedTile(title: String, speed: String, tint: Color, modifie
 
 @Composable
 private fun ActivitySection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    val base = MaterialTheme.colorScheme.surfaceContainerLow
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = livingSurfaceColor(base)) {
+        Column(Modifier.livingSurfaceArt(LivingRole.PANEL, base).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
         }

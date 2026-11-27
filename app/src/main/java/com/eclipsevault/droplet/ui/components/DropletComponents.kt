@@ -1,5 +1,8 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.theme.LivingRole
+import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
+import com.eclipsevault.droplet.ui.theme.livingSurfaceColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -570,12 +573,12 @@ fun TorrentCard(
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = livingSurfaceColor(containerColor)),
         border = border,
         elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 0.5.dp)
     ) {
         Column(
-            modifier = Modifier.padding(
+            modifier = Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.CARD, containerColor).padding(
                 horizontal = 16.dp,
                 vertical = if (compactMode) 11.dp else 15.dp
             )

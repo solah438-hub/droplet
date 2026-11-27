@@ -54,7 +54,7 @@ class UpdatesActivity : ComponentActivity() {
             LaunchedEffect(updates) {
                 if (updates.ui.value.release == null) lifecycleScope.launch { updates.check() }
             }
-            DropletTheme(settings.themeMode, settings.dynamicColor) {
+            DropletTheme(settings.themeMode, settings.dynamicColor, settings.livingAppearance) {
                 Scaffold(topBar = {
                     TopAppBar(title = { Text("Updates") }, navigationIcon = {
                         IconButton(onClick = { finish() }) {

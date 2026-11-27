@@ -124,6 +124,12 @@ import com.eclipsevault.droplet.ui.screens.TorrentDetailsScreen
 import com.eclipsevault.droplet.ui.screens.TorrentSearchScreen
 import com.eclipsevault.droplet.ui.screens.TorrentsScreen
 import com.eclipsevault.droplet.ui.theme.DropletTheme
+import com.eclipsevault.droplet.ui.theme.needsInitialDetailChoice
+import com.eclipsevault.droplet.ui.theme.LivingThemeHost
+import com.eclipsevault.droplet.ui.screens.LivingThemeSettingsScreen
+import com.eclipsevault.droplet.ui.theme.LivingAppearance
+import com.eclipsevault.droplet.data.settings.SettingsRepository
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import com.eclipsevault.droplet.ui.theme.isDropletDarkTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
@@ -164,7 +170,8 @@ class MainActivity : ComponentActivity() {
 
             DropletTheme(
                 themeMode = settings.themeMode,
-                dynamicColor = settings.dynamicColor
+                dynamicColor = settings.dynamicColor,
+                livingAppearance = settings.livingAppearance
             ) {
                 DropletAppShell(
                     viewModel = viewModel,
@@ -513,9 +520,13 @@ private fun DropletAppShell(
         val useNavRail = maxWidth >= 600.dp
         val useWideDetailLayout = maxWidth >= 840.dp
 
+        LivingThemeHost(settings.livingAppearance,
+            wallpaperVisible = isTopLevel && !showSplash,
+            surfacesVisible = !showSplash && activeMoreInfoMedia == null && (isTopLevel || currentDest?.hasRoute<TorrentDetailRoute>() == true),
+            modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = livingScreenColor(),
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
@@ -881,7 +892,15 @@ private fun DropletAppShell(
 
                         composable<SettingsCategoryRoute> { entry ->
                             val route = entry.toRoute<SettingsCategoryRoute>()
-                            SettingsCategoryScreen(
+                            if (route.category == SettingsCategories.LIVING_THEME) {
+                                LivingThemeSettingsScreen(settings.livingAppearance, settings.themeMode, settings.dynamicColor,
+                                    onApply = { value ->
+                                        viewModel.updateSetting { it[SettingsRepository.KEY_LIVING_APPEARANCE] = LivingAppearance.encode(value) }
+                                        navController.popBackStack()
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            } else SettingsCategoryScreen(
                                 category = route.category,
                                 settings = settings,
                                 installedApps = installedApps,
@@ -969,6 +988,7 @@ private fun DropletAppShell(
                 )
             }
         }
+    }
     }
 
     pendingMagnet?.let { initial ->
@@ -1062,7 +1082,13 @@ private fun DropletAppShell(
         }
     )
 
-    if (settingsLoaded && !settings.detailModeOnboarded && !showSplash) {
+    val firstInstallation = remember(context) {
+        @Suppress("DEPRECATION")
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+    }
+    if (settingsLoaded && !showSplash && firstInstallation?.let {
+            needsInitialDetailChoice(it.firstInstallTime, it.lastUpdateTime, settings.detailModeOnboarded)
+        } == true) {
         DetailModeOnboardingDialog(
             initialMode = settings.detailMode,
             onConfirm = { chosenMode ->

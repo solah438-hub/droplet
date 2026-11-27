@@ -1668,6 +1668,10 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
                 val bs = payload.settings
                 settingsRepo.update { prefs ->
+                    if (bs.livingAppearance.isNotBlank()) {
+                        val appearance = com.eclipsevault.droplet.ui.theme.LivingAppearance.decode(bs.livingAppearance)
+                        prefs[SettingsRepository.KEY_LIVING_APPEARANCE] = com.eclipsevault.droplet.ui.theme.LivingAppearance.encode(appearance)
+                    }
                     prefs[SettingsRepository.KEY_THEME_MODE] =
                         runCatching { AppThemeMode.valueOf(bs.themeMode) }.getOrDefault(AppThemeMode.SYSTEM).name
                     prefs[SettingsRepository.KEY_DYNAMIC_COLOR] = bs.dynamicColor

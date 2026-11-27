@@ -74,6 +74,7 @@ data class BackupBannedPeerEntry(
 
 @Serializable
 data class BackupSettingsSnapshot(
+    val livingAppearance: String = "",
     val themeMode: String = AppThemeMode.SYSTEM.name,
     val dynamicColor: Boolean = false,
     val compactListMode: Boolean = false,
@@ -235,6 +236,7 @@ object BackupManager {
     }
 
     private fun DropletSettings.toBackupSnapshot() = BackupSettingsSnapshot(
+        livingAppearance = com.eclipsevault.droplet.ui.theme.LivingAppearance.encode(livingAppearance),
         themeMode = themeMode.name,
         dynamicColor = dynamicColor,
         compactListMode = compactListMode,

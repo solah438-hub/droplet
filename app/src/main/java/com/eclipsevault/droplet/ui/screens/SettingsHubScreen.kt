@@ -1,5 +1,9 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
+import com.eclipsevault.droplet.ui.theme.LivingRole
+import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
+import com.eclipsevault.droplet.ui.theme.livingSurfaceColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -113,7 +117,7 @@ fun SettingsHubScreen(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         topBar = {
             LargeTopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
@@ -158,6 +162,7 @@ fun SettingsHubScreen(
                         HubSetting("Desktop handoff", "Pair a desktop or NAS and follow transfers", Icons.Default.Build) { onOpenDesktop() }
                     ),
                     "Personalization" to listOf(
+                        HubSetting("Living Theme", "Scene, palette, wallpaper, motion and card artwork", Icons.Default.Palette) { onOpenCategory(SettingsCategories.LIVING_THEME) },
                         HubSetting("Appearance", "Theme, dynamic color, compact torrent cards", Icons.Default.Palette) { onOpenCategory(SettingsCategories.APPEARANCE) },
                         HubSetting("Media & playback", "TMDB API key, posters, More Info, episodes, OpenSubtitles, SubDL, online subtitles", Icons.Default.Palette) { onOpenCategory(SettingsCategories.MEDIA) },
                         HubSetting("Navigation shortcut", "Choose an app for the middle button", Icons.Default.Palette) { onOpenCategory(SettingsCategories.SHORTCUT) },
@@ -204,14 +209,16 @@ fun OneUiSectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val base = MaterialTheme.colorScheme.surfaceContainerLowest
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        colors = CardDefaults.cardColors(containerColor = livingSurfaceColor(base)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        content = content
-    )
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.PANEL, base), content = content)
+    }
 }
 
 @Composable

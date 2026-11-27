@@ -40,6 +40,7 @@ data object ChangelogRoute
 
 object SettingsCategories {
     const val GENERAL = "general"
+    const val LIVING_THEME = "living_theme"
     const val APPEARANCE = "appearance"
     const val TRANSFER_DEFAULTS = "transfer_defaults"
     const val TRACKER_DEFAULTS = "tracker_defaults"

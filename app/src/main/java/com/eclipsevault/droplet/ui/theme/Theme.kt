@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -184,11 +186,13 @@ fun isDropletDarkTheme(themeMode: AppThemeMode): Boolean {
 fun DropletTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     dynamicColor: Boolean = false,
+    livingAppearance: LivingAppearance = LivingAppearance(),
     content: @Composable () -> Unit
 ) {
     val useDark = isDropletDarkTheme(themeMode)
 
     val colorScheme = when {
+        livingAppearance.enabled -> livingColorScheme(if (useDark) DarkColors else LightColors, livingAppearance, useDark, themeMode == AppThemeMode.BLACK)
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -225,4 +229,30 @@ fun DropletTheme(
             content = content
         )
     }
+}
+
+private fun livingColorScheme(base: ColorScheme, setup: LivingAppearance, dark: Boolean, black: Boolean): ColorScheme {
+    val palette = setup.palette
+    val neutral = if (dark) Color(0xFF0C1018) else Color(0xFFFCFCFE)
+    val text = if (dark) Color(0xFFF0F4FA) else Color(0xFF111C29)
+    val supporting = if (dark) Color(0xFFC3D0DF) else Color(0xFF3D4A5B)
+    val canvas = if (black) Color.Black else lerp(neutral, if (dark) palette.night else palette.day, .78f)
+    fun accent(seed: Color) = lerp(seed, if (dark) Color.White else Color(0xFF09101C), if (dark) .47f else .65f)
+    fun container(seed: Color) = lerp(canvas, seed, if (dark) .26f else .20f)
+    fun surface(tint: Float) = lerp(canvas, if (dark) Color(0xFFC2D2E9) else palette.primary, tint)
+    return base.copy(
+        primary = accent(palette.primary), onPrimary = if (dark) Color(0xFF0C1520) else Color.White,
+        primaryContainer = container(palette.primary), onPrimaryContainer = text,
+        secondary = accent(palette.secondary), onSecondary = if (dark) Color(0xFF0C1520) else Color.White,
+        secondaryContainer = container(palette.secondary), onSecondaryContainer = text,
+        tertiary = accent(palette.tertiary), onTertiary = if (dark) Color(0xFF0C1520) else Color.White,
+        tertiaryContainer = container(palette.tertiary), onTertiaryContainer = text,
+        background = canvas, onBackground = text, surface = surface(.015f), onSurface = text,
+        surfaceBright = surface(.11f), surfaceDim = surface(.03f), surfaceContainerLowest = surface(0f),
+        surfaceContainerLow = surface(.04f), surfaceContainer = surface(.07f), surfaceContainerHigh = surface(.10f),
+        surfaceContainerHighest = surface(.13f), surfaceVariant = surface(.10f), onSurfaceVariant = supporting,
+        outline = lerp(canvas, supporting, if (setup.highContrast) .84f else .65f),
+        outlineVariant = lerp(canvas, supporting, if (setup.highContrast) .65f else .35f),
+        surfaceTint = accent(palette.primary)
+    )
 }

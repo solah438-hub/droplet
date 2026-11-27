@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.eclipsevault.droplet.ui.theme.AppThemeMode
+import com.eclipsevault.droplet.ui.theme.LivingAppearance
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -46,6 +47,7 @@ data class DropletSettings(
     val compactListMode: Boolean = false,
     val detailMode: TorrentDetailMode = TorrentDetailMode.MEDIA,
     val discoverWatchlist: String = "",
+    val livingAppearance: LivingAppearance = LivingAppearance(),
     val detailModeOnboarded: Boolean = false,
     val speedScheduleEnabled: Boolean = false,
     val speedScheduleStart: Int = 1320,
@@ -174,7 +176,8 @@ class SettingsRepository(private val context: Context) {
                 detailMode = prefs[KEY_DETAIL_MODE]?.let { runCatching { TorrentDetailMode.valueOf(it) }.getOrNull() }
                     ?: TorrentDetailMode.MEDIA,
                 discoverWatchlist = prefs[KEY_DISCOVER_WATCHLIST] ?: "",
-                detailModeOnboarded = prefs[KEY_DETAIL_MODE_ONBOARDED] ?: false,
+                livingAppearance = LivingAppearance.decode(prefs[KEY_LIVING_APPEARANCE].orEmpty()),
+                detailModeOnboarded = prefs[KEY_DETAIL_MODE_ONBOARDED] == true || prefs[LEGACY_DETAIL_MODE_ONBOARDED] == true,
                 speedScheduleEnabled = prefs[KEY_SPEED_SCHEDULE] ?: false,
                 speedScheduleStart = prefs[KEY_SPEED_START] ?: 1320,
                 speedScheduleEnd = prefs[KEY_SPEED_END] ?: 420,
@@ -271,7 +274,11 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun resetPreferences() {
-        context.dropletDataStore.edit { it.clear() }
+        context.dropletDataStore.edit { prefs ->
+            val confirmed = prefs[KEY_DETAIL_MODE_ONBOARDED] == true || prefs[LEGACY_DETAIL_MODE_ONBOARDED] == true
+            prefs.clear()
+            if (confirmed) prefs[KEY_DETAIL_MODE_ONBOARDED] = true
+        }
     }
 
     companion object {
@@ -280,6 +287,8 @@ class SettingsRepository(private val context: Context) {
         val KEY_COMPACT_LIST = booleanPreferencesKey("compact_list")
         val KEY_DETAIL_MODE = stringPreferencesKey("detail_mode")
         val KEY_DISCOVER_WATCHLIST = stringPreferencesKey("discover_watchlist")
+        val KEY_LIVING_APPEARANCE = stringPreferencesKey("living_appearance")
+        private val LEGACY_DETAIL_MODE_ONBOARDED = booleanPreferencesKey("detail_mode_onboarded")
         val KEY_DETAIL_MODE_ONBOARDED = booleanPreferencesKey("detail_mode_setup_confirmed")
         val KEY_SPEED_SCHEDULE = booleanPreferencesKey("speed_schedule")
         val KEY_SPEED_START = intPreferencesKey("speed_start")

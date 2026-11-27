@@ -1,0 +1,308 @@
+package com.eclipsevault.droplet.ui.theme
+
+import android.app.ActivityManager
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.sin
+
+private data class LivingField(
+    val setup: LivingAppearance,
+    val elapsed: State<Float>,
+    val viewport: State<IntSize>,
+    val rootPosition: State<Offset>,
+    val activeArt: MutableIntState
+)
+private val LocalLivingField = staticCompositionLocalOf<LivingField?> { null }
+private val LocalLivingBackdropVisible = staticCompositionLocalOf { false }
+
+@Composable
+fun livingScreenColor(): Color = if (LocalLivingBackdropVisible.current) Color.Transparent else MaterialTheme.colorScheme.background
+
+@Composable
+fun LivingThemeHost(
+    setup: LivingAppearance,
+    wallpaperVisible: Boolean,
+    modifier: Modifier = Modifier,
+    surfacesVisible: Boolean = true,
+    preview: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val showWallpaper = setup.enabled && wallpaperVisible && setup.wallpaper != LivingWallpaper.SOLID && setup.shading < 1f
+    val showSurfaces = setup.enabled && surfacesVisible && setup.artworkStrength > 0f &&
+        (setup.cards != LivingArtwork.OFF || setup.panels != LivingArtwork.OFF)
+    val styledSurfaces = setup.enabled && surfacesVisible
+    if (!showWallpaper && !styledSurfaces && !preview) {
+        Box(modifier) { content() }
+        return
+    }
+
+    var inWindow by remember { mutableStateOf(!preview) }
+    val wallpaperMotion = showWallpaper && setup.wallpaperCanMove()
+    val activeArt = remember { mutableIntStateOf(0) }
+    val surfaceMotion = showSurfaces && setup.surfaceCanMove() && activeArt.intValue > 0
+    val environment = motionEnvironment(inWindow && (wallpaperMotion || surfaceMotion), setup.adaptive)
+    val wallpaperTime = livingClock(inWindow && wallpaperMotion && environment.blocked == null, setup.quality.frames, environment.animatorScale)
+    val artTime = livingClock(inWindow && surfaceMotion && environment.blocked == null, 30, environment.animatorScale)
+    val viewport = remember { mutableStateOf(IntSize.Zero) }
+    val rootPosition = remember { mutableStateOf(Offset.Zero) }
+    val field = if (styledSurfaces) LivingField(setup, artTime, viewport, rootPosition, activeArt) else null
+    val backdropColor = MaterialTheme.colorScheme.background
+    val dark = DropletThemeTokens.semantic.isDark
+    Box(modifier.background(backdropColor).onSizeChanged { viewport.value = it }
+        .onGloballyPositioned {
+            rootPosition.value = it.positionInRoot()
+            if (preview) {
+                val bounds = it.boundsInWindow()
+                inWindow = bounds.width > 0f && bounds.height > 0f
+            }
+        }) {
+        if (showWallpaper) LivingWallpaperCanvas(setup, dark, backdropColor, wallpaperTime, Modifier.matchParentSize())
+        CompositionLocalProvider(LocalLivingField provides field, LocalLivingBackdropVisible provides showWallpaper) { content() }
+        if (preview && setup.enabled && (setup.wallpaper == LivingWallpaper.LIVE ||
+                setup.cards == LivingArtwork.LIVE || setup.panels == LivingArtwork.LIVE)) {
+            val message = when {
+                setup.noMotion -> "Motion disabled"
+                setup.wallpaper == LivingWallpaper.SOLID -> "Solid background"
+                !wallpaperMotion && !surfaceMotion -> "Static pose · motion effects are off"
+                else -> environment.blocked ?: "Motion preview"
+            }
+            androidx.compose.material3.Text(message,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd)
+                    .background(MaterialTheme.colorScheme.surface).padding(6.dp),
+                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private data class MotionEnvironment(val animatorScale: Float = 1f, val blocked: String? = null)
+
+@Composable
+private fun motionEnvironment(requested: Boolean, adaptive: Boolean): MotionEnvironment {
+    if (!requested) return MotionEnvironment()
+    val context = LocalContext.current
+    val active by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val started = active.isAtLeast(Lifecycle.State.STARTED)
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val power = remember(context) { context.getSystemService(PowerManager::class.java) }
+    val activity = remember(context) { context.getSystemService(ActivityManager::class.java) }
+    var environment by remember { mutableStateOf(MotionEnvironment(blocked = "Checking Android motion settings")) }
+    LaunchedEffect(started, focused, adaptive, context) {
+        if (!started || !focused) return@LaunchedEffect
+        while (true) {
+            val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                .takeIf { it.isFinite() } ?: 1f
+            val blocked = when {
+                scale <= 0f -> "Android animations are off"
+                adaptive && power?.isPowerSaveMode == true -> "Paused by Battery Saver"
+                adaptive && activity?.isLowRamDevice == true -> "Paused on this low-memory device"
+                Build.VERSION.SDK_INT >= 29 && (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE -> "Paused while device cools"
+                else -> null
+            }
+            environment = MotionEnvironment(scale, blocked)
+            delay(1_500)
+        }
+    }
+    return when {
+        !started -> MotionEnvironment(blocked = "App is in the background")
+        !focused -> MotionEnvironment(blocked = "Window is unfocused")
+        else -> environment
+    }
+}
+
+@Composable
+private fun livingClock(playing: Boolean, fps: Int, durationScale: Float): State<Float> {
+    val elapsed = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing, fps, durationScale) {
+        if (!playing) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        var pending = 0L
+        val interval = 1_000_000_000L / fps
+        while (true) {
+            withFrameNanos { now ->
+                pending += (now - last).coerceIn(0L, 50_000_000L)
+                last = now
+                if (pending + 1L >= interval) {
+                    elapsed.floatValue += pending / 1_000_000_000f / durationScale.coerceAtLeast(.1f)
+                    pending = 0
+                }
+            }
+        }
+    }
+    return elapsed
+}
+
+@Composable
+internal fun livingSurfaceColor(base: Color): Color {
+    val setup = LocalLivingField.current?.setup ?: return base
+    if (setup.highContrast) return base
+    return base.copy(alpha = when (setup.surface) {
+        LivingSurface.SOLID -> 1f
+        LivingSurface.SOFT -> .97f
+        LivingSurface.GLASS -> .92f
+    })
+}
+
+@Composable
+internal fun Modifier.livingSurfaceArt(role: LivingRole, background: Color): Modifier {
+    val field = LocalLivingField.current ?: return this
+    val style = if (role == LivingRole.CARD) field.setup.cards else field.setup.panels
+    if (style == LivingArtwork.OFF) return this
+    var visible by remember { mutableStateOf(false) }
+    val animated = style == LivingArtwork.LIVE && visible
+    DisposableEffect(animated, field.activeArt) {
+        if (animated) field.activeArt.intValue++
+        onDispose { if (animated) field.activeArt.intValue-- }
+    }
+    val origin = remember { mutableStateOf(Offset.Zero) }
+    val theme = MaterialTheme.colorScheme
+    val pigment = field.setup.palette.primary
+    val base = background.compositeOver(theme.background)
+    val strength = if (field.setup.highContrast) .04f else .12f
+    val floor = minOf(4.5f, contrast(theme.onSurface, base), contrast(theme.onSurfaceVariant, base))
+    val alpha = remember(base, pigment, theme.onSurface, theme.onSurfaceVariant, strength, field.setup.artworkStrength) {
+        var cap = strength * field.setup.artworkStrength
+        repeat(7) {
+            val mixed = pigment.copy(alpha = cap).compositeOver(base)
+            if (contrast(theme.onSurface, mixed) < floor || contrast(theme.onSurfaceVariant, mixed) < floor) cap *= .5f
+        }
+        cap
+    }
+    return onGloballyPositioned {
+        origin.value = it.positionInRoot()
+        val bounds = it.boundsInWindow()
+        visible = bounds.width > 0f && bounds.height > 0f
+    }.drawWithCache {
+        val at = origin.value - field.rootPosition.value
+        val window = field.viewport.value
+        val width = window.width.toFloat().coerceAtLeast(size.width)
+        val height = window.height.toFloat().coerceAtLeast(size.height)
+        val stroke = 21.dp.toPx()
+        onDrawBehind {
+            if (at.y + size.height < 0 || at.y > height || alpha <= 0f) return@onDrawBehind
+            val t = if (style == LivingArtwork.LIVE) field.elapsed.value else 0f
+            val offset = sin(t * .32f) * .045f * height * field.setup.travel
+            repeat(4) { index ->
+                val y = height * (.10f + index * .28f) - at.y + offset
+                drawLine(pigment.copy(alpha = alpha * .30f), Offset(width * .20f - at.x, y),
+                    Offset(width * 1.1f - at.x, y + height * .12f), strokeWidth = stroke * (index + 1f))
+            }
+        }
+    }
+}
+
+internal fun contrast(foreground: Color, background: Color): Float {
+    val a = foreground.luminance()
+    val b = background.luminance()
+    return (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+}
+
+private data class SceneGeometry(val horizon: Path, val water: List<Path>, val stars: List<Offset>)
+private fun sceneGeometry(scene: LivingScene): SceneGeometry {
+    val horizon = when (scene) {
+        LivingScene.LAGOON -> "M0 747 Q103 555 282 684 Q426 786 720 543 L720 1440 L0 1440Z"
+        LivingScene.MOONRISE -> "M0 782 L137 566 L235 710 L409 409 L526 710 L623 560 L720 687 L720 1440 L0 1440Z"
+        LivingScene.EMBER -> "M0 613 Q170 584 348 757 Q512 819 720 654 L720 1440 L0 1440Z"
+    }
+    val water = listOf(
+        "M-70 855 Q80 801 251 894 Q464 990 790 838 L790 1038 Q490 1170 229 1012 Q80 962 -70 1040Z",
+        "M-68 1113 Q187 942 354 1116 Q572 1270 791 1094 L791 1261 Q587 1425 367 1260 Q143 1090 -68 1259Z",
+        "M-80 1278 Q135 1148 330 1308 Q585 1478 800 1293 L800 1540 L-80 1540Z"
+    ).map { PathParser().parsePathString(it).toPath() }
+    val stars = List(18) { i -> Offset(((i * 157 + 43) % 713).toFloat(), 55f + (i * 109 % 545)) }
+    return SceneGeometry(PathParser().parsePathString(horizon).toPath(), water, stars)
+}
+
+@Composable
+private fun LivingWallpaperCanvas(setup: LivingAppearance, dark: Boolean, base: Color, time: State<Float>, modifier: Modifier) {
+    val scene = setup.scene
+    val art = remember(scene) { sceneGeometry(scene) }
+    val sky = remember(scene, dark, setup.brightness) {
+        val neutral = if (dark) scene.night else scene.day
+        val lift = if (dark) Color(0xFF12395B) else Color.White
+        Brush.verticalGradient(listOf(lerp(neutral, lift, setup.brightness * .45f),
+            lerp(neutral, scene.secondary, .38f), neutral), startY = 0f, endY = 1440f)
+    }
+    val shade = if (setup.highContrast) .86f + setup.shading * .14f
+        else (if (dark) .58f else .69f) + setup.shading * (if (dark) .42f else .31f)
+    val motion = setup.sceneMotion
+    Canvas(modifier) {
+        val t = if (setup.wallpaper == LivingWallpaper.LIVE) time.value else 0f
+        val cover = max(size.width / 720f, size.height / 1440f)
+        val drift = setup.travel * motion.intensity
+        scale(cover, cover, pivot = Offset.Zero) {
+            translate((size.width / cover - 720f) * .53f, (size.height / cover - 1440f) * .48f) {
+                drawRect(sky, size = Size(720f, 1440f))
+                val phase = t * motion.speed
+                val light = when (scene) { LivingScene.LAGOON -> Offset(495f, 360f); LivingScene.MOONRISE -> Offset(455f, 312f); LivingScene.EMBER -> Offset(513f, 490f) }
+                val glow = if (motion.highlights) .70f + sin(phase * .29f) * .25f * motion.intensity else .7f
+                drawCircle(scene.tertiary.copy(alpha = glow * .11f), 172f, light)
+                drawCircle(scene.tertiary.copy(alpha = glow * .32f), if (scene == LivingScene.MOONRISE) 68f else 91f, light)
+                if (scene == LivingScene.MOONRISE) {
+                    art.stars.forEachIndexed { i, point ->
+                        val shift = if (motion.atmosphere) sin(phase * .24f + i) * 7f * drift else 0f
+                        drawCircle(Color.White.copy(alpha = .46f), 1.2f + i % 4, point + Offset(shift, 0f))
+                    }
+                } else {
+                    repeat(3) { i ->
+                        val shift = if (motion.atmosphere) sin(phase * .13f + i) * 28f * drift else 0f
+                        drawOval(scene.tertiary.copy(alpha = .13f), Offset(-70f + i * 210f + shift, 235f + 108f * i),
+                            Size(330f, 25f + 6f * i))
+                    }
+                }
+                drawPath(art.horizon, scene.secondary.copy(alpha = .57f))
+                art.water.forEachIndexed { i, path ->
+                    val dx = if (motion.currents) sin(phase * (.24f + i * .085f) + i) * 36f * drift else 0f
+                    val dy = if (motion.currents) sin(phase * .20f + i) * 13f * drift else 0f
+                    translate(dx, dy) { drawPath(path, scene.primary.copy(alpha = .46f - i * .09f)) }
+                }
+                if (motion.highlights && motion.frequency > 0 && t > 0f) {
+                    val cycle = 100f - 70f * motion.frequency
+                    val window = t % cycle
+                    if (window in 0f..7f && t > cycle * .65f) {
+                        val fraction = window / 7f
+                        val x = (180f + fraction * 440f)
+                        clipPath(art.water.first()) {
+                            drawOval(scene.tertiary.copy(alpha = sin(fraction * PI).toFloat() * .28f * motion.intensity),
+                                Offset(x - 75f, 913f), Size(150f, 22f))
+                        }
+                    }
+                }
+            }
+        }
+        drawRect(base.copy(alpha = shade.coerceIn(0f, 1f)))
+    }
+}
