@@ -1,0 +1,255 @@
+package com.eclipsevault.droplet.core
+
+import com.eclipsevault.droplet.BuildConfig
+
+object AppIdentity {
+    const val APP_NAME = "Droplet"
+    const val CREATOR_NAME = "Ahmed Solah"
+    const val VERSION_CODENAME = "Fushi Kandu"
+    const val CREATION_DATE = "2026-11-22"
+    val VERSION_NAME: String = BuildConfig.VERSION_NAME
+    val VERSION_CODE: Int = BuildConfig.VERSION_CODE
+    val PACKAGE_NAME: String = BuildConfig.APPLICATION_ID
+
+    val releaseHistory: List<ReleaseEntry> = listOf(
+        ReleaseEntry(
+            versionName = "1.4.0",
+            versionCode = 9,
+            releaseDate = "2026-11-26",
+            codename = "Fushi Kandu",
+            isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "Visual Storage & SAF Folder Picker with free-space inspection, separate Incomplete vs. Completed directories, Auto-Move on completion, Move Storage relocation for active torrents, File/Folder renaming, and automated SAF export for external picked folders.",
+                        "Low-disk-space protection with configurable MiB threshold and automatic engine pause before storage fills.",
+                        "Queue ordering controls (Top, Up, Down, Bottom), Force Start bypass, Super-Seeding mode, Share Ratio & Seed Time caps with optional auto-remove on limit, and Skip Hash Check (seed mode) toggle.",
+                        "Built-in HTTP Byte-Range Streaming server (127.0.0.1) with live piece-priority lookahead for streaming incomplete video/audio directly from Files and Episodes tabs.",
+                        "User-defined Categories / Tags with color badges, filter chips, optional per-category save paths, and batch category assignment.",
+                        "Batch Multi-Torrent Add & Share (ACTION_SEND_MULTIPLE and multi-line magnets), clipboard magnet auto-detect banner, built-in CameraX + image QR Scanner and QR Magnet Share cards, Watch Folder scanner, RSS Feeds with regex auto-download, and real In-App Torrent Search (Internet Archive & custom Torznab).",
+                        "Create Torrent from Folders (SAF tree mirroring), open/custom default tracker template injection, Swarm Piece Availability Heatmap, interactive Peers (Add Peer IP:Port & persistent Ban Peer IP), Network/VPN Interface Binding, VPN Kill Switch, granular Proxy controls with live Proxy Test, Port/Network Diagnostics, WakeLock/WifiLock & Idle Auto-Stop power controls, deep-linking notifications, and JSON Backup & Restore."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf(
+                        "Files tab now supports Folder Tree vs. Flat List hierarchy, file search, and bulk priority chips (All, None, Videos Only).",
+                        "Duplicate torrent additions automatically merge newly supplied trackers and trigger a reannounce rather than failing.",
+                        "Expanded Settings hub and nested subpages with One UI-inspired Categories, Watch Folder, RSS Feeds, Diagnostics, and Backup management."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.3.1",
+            versionCode = 8,
+            releaseDate = "2026-11-24",
+            codename = "Maalimi Thari",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "Added 'More Info' button in the TMDB Media panel on Torrent Details opening a full-screen TMDB card with complete movie/TV data (full billed cast with portraits, writers, producers, seasons breakdown, trailers, budget/revenue, production companies/networks, countries, languages, keywords, certifications, and IMDb/TMDB links), featuring an explicit Close button and swipe-back dismissal of only the card.",
+                        "Redesigned splash overlay with a 100% opaque animated ocean-horizon vector backdrop, aspect-ratio-adaptive volumetric Droplet crest, orbital P2P constellation, and responsive cinema/empty-queue vector artwork across phone and tablet screen ratios."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf(
+                        "Repositioned the Add Torrent FAB directly above the floating pill navigation bar with clean spacing and automatic collapse when touching anywhere else on screen or switching tabs.",
+                        "Upgraded all screen, tab, category, settings accordion, list/empty, and dual-pane view changes with fast directional Material 3 Emphasized motion."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.3.0",
+            versionCode = 7,
+            releaseDate = "2026-11-24",
+            codename = "Liyelaa Jehun",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "Material Design 3 Expressive visual overhaul across all screens, cards, navigation pills, dialogs, and buttons with tonal surface elevation and refined Light, Dark, and Pure Black AMOLED palettes.",
+                        "Added file-selection support when adding Magnet links and InfoHashes ('Pick Files' or 'Select files before downloading'), staging metadata safely with zero payload traffic until files are confirmed.",
+                        "Enhanced torrent file selection sheet with selected size summary, file search bar, quick preset chips (All, None, Videos, Largest), and subfolder path display."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf(
+                        "Replaced static progress bars with DropletAnimatedProgressBar featuring spring fill motion and subtle shimmer sweeps during active downloading/checking only.",
+                        "Upgraded WCAG text contrast across status badges, speed telemetry, TMDB hero overlays, and Settings timeline panels in both Light and Dark/AMOLED modes.",
+                        "Added reactive transparent system status and gesture navigation bars for Android 15/16, Samsung One UI, and OxygenOS, plus M3 BigTextStyle telemetry notifications."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.2.3",
+            versionCode = 6,
+            releaseDate = "2026-11-24",
+            codename = "Bodu Beru",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.FIXED,
+                    items = listOf(
+                        "Fixed paused downloads automatically resuming by clearing TorrentFlags.AUTO_MANAGED whenever torrents are paused, restored, rule-paused, or added paused.",
+                        "Fixed adding magnets and .torrent files with 'Start immediately' unchecked starting prematurely by configuring AddTorrentParams with PAUSED set and AUTO_MANAGED cleared prior to async_add_torrent.",
+                        "Updated TorrentService Pause All, Resume All, and Shutdown notification buttons to dispatch via PendingIntent.getBroadcast and TorrentNotificationReceiver instead of background-restricted getService intents.",
+                        "Fixed Shutdown leaving or re-posting the foreground service notification by cancelling service scopes and clearing foreground state before stopping the engine."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.2.2",
+            versionCode = 5,
+            releaseDate = "2026-11-23",
+            codename = "Hirigaa Thila",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.FIXED,
+                    items = listOf(
+                        "Fixed Android ICU regex PatternSyntaxException in TorrentMediaParser.LEADING_BRACKET_PREFIX_REGEX (unescaped literal closing brace/bracket) that crashed both TMDB Media and Standard versions of Torrent Details when opening any torrent.",
+                        "Split separator normalization lookbehind patterns into single-length expressions and skipped TorrentMediaParser execution entirely when Standard detail mode is active.",
+                        "Guarded TorrentDetails native metadata and file storage queries on TorrentHandle.inSession(), TorrentStatus.hasMetadata(), and FileStorage.isValid inside finally reachability fences."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.2.1",
+            versionCode = 4,
+            releaseDate = "2026-11-23",
+            codename = "Kandu Oivaali",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.FIXED,
+                    items = listOf(
+                        "Eliminated native SWIG use-after-free crashes when opening Torrent Details by retaining root bencode Entry objects until Kotlin extraction completes and clearing/updating bencoded metadata caches safely.",
+                        "Replaced TorrentHandle.peerInfo(), fileProgress(), and filePriorities() calls in TorrentEngine with explicit SWIG vector extraction kept reachable through native copies and deterministically freed in finally blocks.",
+                        "Fixed rapid detail-screen dispose races where closing a prior TorrentDetailsScreen could cancel the newly opened torrent's watched state or apply stale TMDB/season results.",
+                        "Guarded progress bars, share ratios, availability metrics, and custom Compose Canvas art against NaN/Infinity telemetry and zero-dimension draw passes.",
+                        "Deduplicated season chip keys and switched Episodes/assignment LazyColumn items to composite index keys so duplicate TMDB episode numbers never trigger Compose key collisions."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.2.0",
+            versionCode = 3,
+            releaseDate = "2026-11-23",
+            codename = "Muraka Vilu",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "First-startup Default Torrent Detail Page Mode modal allowing selection of TMDB Media or Standard mode on initial launch, with mode switching consolidated inside Settings.",
+                        "Custom animated vector artwork for splash screen, empty queue illustration, settings emblem, and media/episode placeholders.",
+                        "Worldwide BitTorrent media release parser handling Scene, P2P, Anime fansub ([SubsPlease]), multi-language season/episode tags, season packs, dated shows, and year disambiguation.",
+                        "TMDB Series Episodes tab inside TMDB Media detail mode displaying episode stills, synopses, season filters, manual file-to-episode linking, queue toggles, and file open controls.",
+                        "Custom TMDB API key field in Settings → Appearance & Shortcut with clipboard paste, visibility toggle, save, and clear."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf(
+                        "Eliminated frame drops during screen transitions and scrolling by stabilizing TorrentDetailActions memoization, removing nested BoxWithConstraints subcompositions, and tuning transition curves."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.1.0",
+            versionCode = 2,
+            releaseDate = "2026-11-22",
+            codename = "Faru Raalhu",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "TMDB API integration with smart torrent title parsing to display movie/TV posters, backdrops, synopsis, ratings, genres, and cast inside the redesigned Torrent Details view.",
+                        "Floating pill navigation bar over transparent backing with consistent scroll footers across all screens.",
+                        "Customizable App Shortcut navigation slot replacing RSS Feeds so you can bind and launch any installed app directly from the nav bar.",
+                        "TorrentRepository abstraction persisting torrent metadata, file paths, limits, and live download progress/states across restarts.",
+                        "Direct HTTP/HTTPS .torrent URL adding and Android Sharesheet (ACTION_SEND) support for incoming links and files.",
+                        "Quick Bandwidth Throttle controls and enhanced UDP PeX, DHT bootstrapper, and WebTorrent introducer tracker peer discovery."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf(
+                        "Fluid spring animations on torrent cards, progress bars, speed badges, FAB speed dial, and pill navigation.",
+                        "Status bar foreground service icon now stays static when idle/seeding and animates only during active downloads."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.FIXED,
+                    items = listOf(
+                        "Removed RSS Feeds and Create Torrent from the primary navigation bar (Create Torrent remains accessible from the Torrents menu).",
+                        "Serialized all libtorrent4j SessionManager and SWIG calls on a dedicated single-thread dispatcher, enabled POSIX disk I/O, and eliminated SWIG vector pointer use-after-free crashes.",
+                        "Disabled native heap pointer tagging on Android 11+ ARM64 devices and fixed duplicate LazyColumn keys in Torrent Details tabs."
+                    )
+                )
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.0.0",
+            versionCode = 1,
+            releaseDate = "2026-11-22",
+            codename = "Dhoni Riyaa",
+            isCurrent = false,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.NEW,
+                    items = listOf(
+                        "Initial release of Droplet, a native BitTorrent client powered by libtorrent4j and inspired by LibreTorrent.",
+                        "Foreground dataSync TorrentService with live speed/progress notification and Pause All, Resume All, and Shutdown controls.",
+                        "Magnet link, infohash, and .torrent file inspection sheet with per-file priority selection and sequential downloading.",
+                        "Built-in .torrent creator supporting source file/folder selection, trackers, web seeds, piece sizes, and private flags.",
+                        "Network, proxy, IP filter (.dat), bandwidth limits, and battery/Wi-Fi scheduling engine.",
+                        "Samsung One UI-inspired Settings hub with Light, Dark, Pure Black AMOLED, and Dynamic Color themes."
+                    )
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf(
+                        "Zero-permission Storage Access Framework integration for picking .torrent files, IP filters, and export destinations.",
+                        "Adaptive Material Design 3 layout with responsive side navigation on wide screens."
+                    )
+                )
+            )
+        )
+    )
+}
+
+enum class ReleaseCategoryType(val title: String) {
+    NEW("Features"),
+    IMPROVED("Optimizations"),
+    FIXED("Fixes"),
+    SECURITY("Security")
+}
+
+data class ReleaseCategory(
+    val type: ReleaseCategoryType,
+    val items: List<String>
+)
+
+data class ReleaseEntry(
+    val versionName: String,
+    val versionCode: Int,
+    val releaseDate: String,
+    val codename: String,
+    val isCurrent: Boolean,
+    val categories: List<ReleaseCategory>
+)

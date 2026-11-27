@@ -1,0 +1,8 @@
+{
+  "name": "Droplet",
+  "description": "Free, open-source BitTorrent client for Android powered by libtorrent4j and inspired by LibreTorrent.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

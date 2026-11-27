@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="internal_downloads" path="." />
+    <external-files-path name="external_downloads" path="." />
+    <cache-path name="torrent_cache" path="." />
+</paths>

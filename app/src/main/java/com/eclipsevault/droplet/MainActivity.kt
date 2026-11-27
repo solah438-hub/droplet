@@ -1,0 +1,992 @@
+package com.eclipsevault.droplet
+
+import android.graphics.Color as AndroidColor
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.eclipsevault.droplet.core.Formatters
+import com.eclipsevault.droplet.core.tmdb.TmdbMediaUi
+import com.eclipsevault.droplet.core.torrent.TorrentState
+import com.eclipsevault.droplet.service.TorrentService
+import com.eclipsevault.droplet.ui.DropletViewModel
+import com.eclipsevault.droplet.ui.components.AddMagnetDialog
+import com.eclipsevault.droplet.ui.components.CustomAppPickerDialog
+import com.eclipsevault.droplet.ui.components.DetailModeOnboardingDialog
+import com.eclipsevault.droplet.ui.components.DropletSplashOverlay
+import com.eclipsevault.droplet.ui.components.FetchingMagnetMetadataDialog
+import com.eclipsevault.droplet.ui.components.FloatingPillNavBar
+import com.eclipsevault.droplet.ui.components.QrScannerDialog
+import com.eclipsevault.droplet.ui.components.TmdbMoreInfoFullscreenCard
+import com.eclipsevault.droplet.ui.components.TorrentPreviewDialog
+import com.eclipsevault.droplet.ui.navigation.ChangelogRoute
+import com.eclipsevault.droplet.ui.navigation.CreateTorrentRoute
+import com.eclipsevault.droplet.ui.navigation.RssFeedsRoute
+import com.eclipsevault.droplet.ui.navigation.SettingsCategories
+import com.eclipsevault.droplet.ui.navigation.SettingsCategoryRoute
+import com.eclipsevault.droplet.ui.navigation.SettingsRoute
+import com.eclipsevault.droplet.ui.navigation.TorrentDetailRoute
+import com.eclipsevault.droplet.ui.navigation.TorrentSearchRoute
+import com.eclipsevault.droplet.ui.navigation.TorrentsRoute
+import com.eclipsevault.droplet.ui.screens.ChangelogScreen
+import com.eclipsevault.droplet.ui.screens.CreateTorrentScreen
+import com.eclipsevault.droplet.ui.screens.RssFeedsScreen
+import com.eclipsevault.droplet.ui.screens.SettingsCategoryScreen
+import com.eclipsevault.droplet.ui.screens.SettingsHubScreen
+import com.eclipsevault.droplet.ui.screens.TorrentDetailActions
+import com.eclipsevault.droplet.ui.screens.TorrentDetailsScreen
+import com.eclipsevault.droplet.ui.screens.TorrentSearchScreen
+import com.eclipsevault.droplet.ui.screens.TorrentsScreen
+import com.eclipsevault.droplet.ui.theme.DropletTheme
+import com.eclipsevault.droplet.ui.theme.isDropletDarkTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: DropletViewModel by viewModels()
+    private val pendingNotificationHash = MutableStateFlow<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIncomingIntent(intent)
+
+        setContent {
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val useDark = isDropletDarkTheme(settings.themeMode)
+
+            DisposableEffect(useDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (useDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
+                onDispose {}
+            }
+
+            DropletTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor
+            ) {
+                DropletAppShell(
+                    viewModel = viewModel,
+                    pendingNotificationHash = pendingNotificationHash,
+                    onConsumeNotificationHash = { pendingNotificationHash.value = null },
+                    onExitConfirmed = { finish() }
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.checkClipboardForMagnet()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val targetHash = intent.getStringExtra(TorrentService.EXTRA_TARGET_INFO_HASH)
+        if (!targetHash.isNullOrBlank()) {
+            pendingNotificationHash.value = targetHash
+        }
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (streamUri != null) {
+                    viewModel.handleIncomingTorrentUri(streamUri)
+                    return
+                }
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+                if (!sharedText.isNullOrBlank()) {
+                    routeSharedUrlOrMagnet(sharedText)
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val streams = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                viewModel.handleBatchIncomingInputs(streams, sharedText)
+            }
+            else -> {
+                val data: Uri = intent.data ?: return
+                when (data.scheme?.lowercase()) {
+                    "magnet" -> viewModel.openAddMagnet(data.toString())
+                    "http", "https" -> viewModel.fetchAndPreviewRemoteTorrent(data.toString())
+                    "content", "file" -> viewModel.handleIncomingTorrentUri(data)
+                }
+            }
+        }
+    }
+
+    private fun routeSharedUrlOrMagnet(raw: String) {
+        val lower = raw.lowercase()
+        when {
+            lower.startsWith("http://") || lower.startsWith("https://") -> {
+                viewModel.fetchAndPreviewRemoteTorrent(raw)
+            }
+            Formatters.normalizeMagnetOrHash(raw) != null -> {
+                viewModel.openAddMagnet(raw)
+            }
+            else -> {
+                viewModel.openAddMagnet(raw)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropletAppShell(
+    viewModel: DropletViewModel,
+    pendingNotificationHash: MutableStateFlow<String?>,
+    onConsumeNotificationHash: () -> Unit,
+    onExitConfirmed: () -> Unit
+) {
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val torrents by viewModel.filteredTorrents.collectAsStateWithLifecycle()
+    val sessionStats by viewModel.sessionStats.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
+    val selectedCategoryFilter by viewModel.selectedCategoryFilter.collectAsStateWithLifecycle()
+    val selectedSort by viewModel.selectedSort.collectAsStateWithLifecycle()
+    val selectedHashes by viewModel.selectedHashes.collectAsStateWithLifecycle()
+    val selectedDetails by viewModel.selectedDetails.collectAsStateWithLifecycle()
+    val tmdbState by viewModel.tmdbState.collectAsStateWithLifecycle()
+    val tmdbFullState by viewModel.tmdbFullState.collectAsStateWithLifecycle()
+    val seasonEpisodes by viewModel.seasonEpisodes.collectAsStateWithLifecycle()
+    val loadingSeason by viewModel.loadingSeason.collectAsStateWithLifecycle()
+    val episodeMappings by viewModel.episodeMappings.collectAsStateWithLifecycle()
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val rssFeeds by viewModel.rssFeeds.collectAsStateWithLifecycle()
+    val rssArticles by viewModel.rssArticles.collectAsStateWithLifecycle()
+    val unreadRssCount by viewModel.unreadRssCount.collectAsStateWithLifecycle()
+    val bannedPeers by viewModel.bannedPeers.collectAsStateWithLifecycle()
+    val clipboardPromptMagnet by viewModel.clipboardPromptMagnet.collectAsStateWithLifecycle()
+    val refreshingRssFeedId by viewModel.refreshingRssFeedId.collectAsStateWithLifecycle()
+    val isRefreshingAllRss by viewModel.isRefreshingAllRss.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val isSearchingTorrents by viewModel.isSearchingTorrents.collectAsStateWithLifecycle()
+    val torrentSearchError by viewModel.torrentSearchError.collectAsStateWithLifecycle()
+    val torrentSearchSource by viewModel.torrentSearchSource.collectAsStateWithLifecycle()
+    val diagnosticsReport by viewModel.diagnosticsReport.collectAsStateWithLifecycle()
+    val isRunningDiagnostics by viewModel.isRunningDiagnostics.collectAsStateWithLifecycle()
+    val proxyTestResult by viewModel.proxyTestResult.collectAsStateWithLifecycle()
+    val pendingMagnet by viewModel.pendingMagnetInput.collectAsStateWithLifecycle()
+    val pendingMagnetFetch by viewModel.pendingMagnetFetch.collectAsStateWithLifecycle()
+    val pendingPreview by viewModel.pendingTorrentPreview.collectAsStateWithLifecycle()
+    val isCreatingTorrent by viewModel.isCreatingTorrent.collectAsStateWithLifecycle()
+    val createdTorrentFile by viewModel.createdTorrentFile.collectAsStateWithLifecycle()
+    val createdTorrentMagnet by viewModel.createdTorrentMagnet.collectAsStateWithLifecycle()
+    val notifTargetHash by pendingNotificationHash.collectAsStateWithLifecycle()
+
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+    var pendingExportHash by remember { mutableStateOf<String?>(null) }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
+    var lastBackPressMillis by remember { mutableLongStateOf(0L) }
+    var fabDismissSignal by remember { mutableIntStateOf(0) }
+    var activeMoreInfoMedia by remember { mutableStateOf<TmdbMediaUi?>(null) }
+
+    LaunchedEffect(notifTargetHash) {
+        val hash = notifTargetHash ?: return@LaunchedEffect
+        onConsumeNotificationHash()
+        viewModel.watchTorrent(hash)
+        navController.navigate(TorrentDetailRoute(hash)) {
+            launchSingleTop = true
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Granted or denied handled gracefully by system channel */ }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val openTorrentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.handleIncomingTorrentUri(uri)
+    }
+
+    val exportTorrentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-bittorrent")
+    ) { destUri ->
+        val hash = pendingExportHash
+        if (destUri != null && hash != null) {
+            viewModel.exportTorrentBytesToUri(hash, destUri)
+        }
+        pendingExportHash = null
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDest = navBackStackEntry?.destination
+    val isTopLevel = currentDest?.hasRoute<TorrentsRoute>() == true ||
+        currentDest?.hasRoute<SettingsRoute>() == true
+
+    LaunchedEffect(currentDest?.route) {
+        if (currentDest?.hasRoute<TorrentDetailRoute>() != true && currentDest?.hasRoute<TorrentsRoute>() != true) {
+            activeMoreInfoMedia = null
+        }
+    }
+
+    // Double-swipe-back exit prompt on root Torrents screen
+    BackHandler(
+        enabled = currentDest?.hasRoute<TorrentsRoute>() == true &&
+            settings.confirmExitSwipe &&
+            activeMoreInfoMedia == null
+    ) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMillis < 2200L) {
+            onExitConfirmed()
+        } else {
+            lastBackPressMillis = now
+            Toast.makeText(context, context.getString(R.string.exit_confirm_toast), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val launchCustomNavApp: () -> Unit = {
+        val pkg = settings.customAppPackage
+        if (pkg.isBlank()) {
+            viewModel.loadInstalledApps()
+            showAppPicker = true
+        } else {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (launchIntent != null) {
+                runCatching { context.startActivity(launchIntent) }
+                    .onFailure {
+                        Toast.makeText(context, "Unable to launch ${settings.customAppLabel}", Toast.LENGTH_SHORT).show()
+                        viewModel.loadInstalledApps()
+                        showAppPicker = true
+                    }
+            } else {
+                Toast.makeText(context, "App not found — select another shortcut", Toast.LENGTH_SHORT).show()
+                viewModel.loadInstalledApps()
+                showAppPicker = true
+            }
+        }
+    }
+
+    val detailActions = remember(viewModel, context) {
+        TorrentDetailActions(
+            onTogglePause = { hash, wasPaused ->
+                if (wasPaused) viewModel.resumeTorrent(hash) else viewModel.pauseTorrent(hash)
+            },
+            onDelete = { hash, deleteFiles -> viewModel.removeTorrent(hash, deleteFiles) },
+            onRecheck = { viewModel.recheckTorrent(it) },
+            onReannounce = { viewModel.forceReannounce(it) },
+            onBoostPeerDiscovery = { viewModel.boostPeerDiscovery(it) },
+            onSetSequential = { hash, enabled -> viewModel.setSequential(hash, enabled) },
+            onSetFirstLastPiece = { hash, enabled -> viewModel.setFirstLastPiece(hash, enabled) },
+            onSetFilePriority = { hash, idx, prio -> viewModel.setFilePriority(hash, idx, prio) },
+            onOpenFile = { hash, fileItem ->
+                val target = viewModel.resolveTorrentFileTarget(hash, fileItem)
+                if (target.exists()) {
+                    runCatching {
+                        val contentUri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            target
+                        )
+                        val ext = target.extension.lowercase()
+                        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+                        val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(contentUri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(openIntent)
+                    }.onFailure {
+                        Toast.makeText(context, "No app found to open ${fileItem.name}", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    Toast.makeText(context, "File not found on disk", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onStreamFile = { hash, fileItem ->
+                viewModel.streamTorrentFile(hash, fileItem) { streamUrl, mime ->
+                    runCatching {
+                        val streamIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(streamUrl), mime)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(Intent.createChooser(streamIntent, "Stream ${fileItem.name}"))
+                    }.onFailure {
+                        Toast.makeText(context, "No streaming player found for ${fileItem.name}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onRenameFile = { hash, fileIdx, newPath ->
+                viewModel.renameTorrentFile(hash, fileIdx, newPath)
+            },
+            onAddTracker = { hash, url -> viewModel.addTracker(hash, url) },
+            onRemoveTracker = { hash, url -> viewModel.removeTracker(hash, url) },
+            onSetRateLimits = { hash, down, up -> viewModel.setTorrentRateLimits(hash, down, up) },
+            onExportTorrent = { hash ->
+                pendingExportHash = hash
+                exportTorrentLauncher.launch("$hash.torrent")
+            },
+            onLoadTmdb = { hash, name, force, query ->
+                viewModel.loadTmdbForTorrent(hash, name, force, query)
+            },
+            onLoadTmdbSeason = { tvId, seasonNum ->
+                viewModel.loadTmdbSeason(tvId, seasonNum)
+            },
+            onAssignEpisodeMapping = { hash, fileIndex, seasonNum, epNum ->
+                viewModel.assignFileToEpisode(hash, fileIndex, seasonNum, epNum)
+            },
+            onClearEpisodeMapping = { hash, fileIndex ->
+                viewModel.clearEpisodeMapping(hash, fileIndex)
+            },
+            onOpenMoreInfo = { media ->
+                activeMoreInfoMedia = media
+                viewModel.loadFullTmdbInfo(media.id, media.mediaType)
+            },
+            onSetForceStart = { hash, enabled -> viewModel.setForceStart(hash, enabled) },
+            onSetSuperSeeding = { hash, enabled -> viewModel.setSuperSeeding(hash, enabled) },
+            onAssignCategory = { hash, cat -> viewModel.assignCategory(hash, cat) },
+            onQueueTop = { viewModel.queueTop(it) },
+            onQueueUp = { viewModel.queueUp(it) },
+            onQueueDown = { viewModel.queueDown(it) },
+            onQueueBottom = { viewModel.queueBottom(it) },
+            onMoveStorage = { hash, dest -> viewModel.moveTorrentStorage(hash, dest) },
+            onRetryStorageExport = viewModel::retryStorageExport,
+            onSetSeedLimits = { hash, ratio, mins -> viewModel.setTorrentSeedLimits(hash, ratio, mins) },
+            onConnectPeer = { hash, ip, port -> viewModel.connectPeer(hash, ip, port) },
+            onBanPeerIp = { ip -> viewModel.banPeerIp(ip) },
+            onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 600.dp
+        val useWideDetailLayout = maxWidth >= 840.dp
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(
+                            bottom = if (!useNavRail && isTopLevel) 84.dp else 0.dp
+                        )
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            actionColor = MaterialTheme.colorScheme.inversePrimary,
+                            shape = MaterialTheme.shapes.medium
+                        )
+                    }
+                },
+                contentWindowInsets = WindowInsets(0, 0, 0, 0)
+            ) { outerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(outerPadding)
+                ) {
+                    if (useNavRail && isTopLevel) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            val railItemColors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            NavigationRailItem(
+                                selected = currentDest?.hasRoute<TorrentsRoute>() == true,
+                                onClick = {
+                                    fabDismissSignal++
+                                    navController.navigate(TorrentsRoute) {
+                                        popUpTo(TorrentsRoute) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                colors = railItemColors,
+                                icon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                label = { Text(stringResource(R.string.nav_torrents)) }
+                            )
+                            NavigationRailItem(
+                                selected = false,
+                                onClick = {
+                                    fabDismissSignal++
+                                    launchCustomNavApp()
+                                },
+                                colors = railItemColors,
+                                icon = {
+                                    Icon(
+                                        imageVector = if (settings.customAppPackage.isNotBlank()) Icons.Default.OpenInNew else Icons.Default.Apps,
+                                        contentDescription = "Custom app shortcut"
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        if (settings.customAppLabel.isNotBlank()) settings.customAppLabel else "Set App",
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                            NavigationRailItem(
+                                selected = currentDest?.hasRoute<SettingsRoute>() == true,
+                                onClick = {
+                                    fabDismissSignal++
+                                    navController.navigate(SettingsRoute) {
+                                        popUpTo(TorrentsRoute) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                colors = railItemColors,
+                                icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                label = { Text(stringResource(R.string.nav_settings)) }
+                            )
+                        }
+                    }
+
+                    val navEase = remember { CubicBezierEasing(0.2f, 0f, 0f, 1f) }
+                    NavHost(
+                        navController = navController,
+                        startDestination = TorrentsRoute,
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        enterTransition = {
+                            val toSettings = targetState.destination.hasRoute<SettingsRoute>()
+                            val fromSettings = initialState.destination.hasRoute<SettingsRoute>()
+                            val toTorrents = targetState.destination.hasRoute<TorrentsRoute>()
+                            val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
+                            when {
+                                fromTorrents && toSettings -> {
+                                    slideInHorizontally(tween(190, easing = navEase)) { it / 6 } +
+                                        fadeIn(tween(170, easing = navEase)) +
+                                        scaleIn(initialScale = 0.985f, animationSpec = tween(190, easing = navEase))
+                                }
+                                fromSettings && toTorrents -> {
+                                    slideInHorizontally(tween(190, easing = navEase)) { -it / 6 } +
+                                        fadeIn(tween(170, easing = navEase)) +
+                                        scaleIn(initialScale = 0.985f, animationSpec = tween(190, easing = navEase))
+                                }
+                                else -> {
+                                    slideInHorizontally(tween(210, easing = navEase)) { it / 4 } +
+                                        fadeIn(tween(180, easing = navEase)) +
+                                        scaleIn(initialScale = 0.98f, animationSpec = tween(210, easing = navEase))
+                                }
+                            }
+                        },
+                        exitTransition = {
+                            val toSettings = targetState.destination.hasRoute<SettingsRoute>()
+                            val fromSettings = initialState.destination.hasRoute<SettingsRoute>()
+                            val toTorrents = targetState.destination.hasRoute<TorrentsRoute>()
+                            val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
+                            when {
+                                fromTorrents && toSettings -> {
+                                    slideOutHorizontally(tween(170, easing = navEase)) { -it / 6 } +
+                                        fadeOut(tween(130, easing = navEase))
+                                }
+                                fromSettings && toTorrents -> {
+                                    slideOutHorizontally(tween(170, easing = navEase)) { it / 6 } +
+                                        fadeOut(tween(130, easing = navEase))
+                                }
+                                else -> {
+                                    slideOutHorizontally(tween(200, easing = navEase)) { -it / 10 } +
+                                        fadeOut(tween(140, easing = navEase))
+                                }
+                            }
+                        },
+                        popEnterTransition = {
+                            val toSettings = targetState.destination.hasRoute<SettingsRoute>()
+                            val fromSettings = initialState.destination.hasRoute<SettingsRoute>()
+                            val toTorrents = targetState.destination.hasRoute<TorrentsRoute>()
+                            val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
+                            when {
+                                fromSettings && toTorrents -> {
+                                    slideInHorizontally(tween(190, easing = navEase)) { -it / 6 } +
+                                        fadeIn(tween(170, easing = navEase))
+                                }
+                                fromTorrents && toSettings -> {
+                                    slideInHorizontally(tween(190, easing = navEase)) { it / 6 } +
+                                        fadeIn(tween(170, easing = navEase))
+                                }
+                                else -> {
+                                    slideInHorizontally(tween(190, easing = navEase)) { -it / 10 } +
+                                        fadeIn(tween(170, easing = navEase))
+                                }
+                            }
+                        },
+                        popExitTransition = {
+                            val toSettings = targetState.destination.hasRoute<SettingsRoute>()
+                            val fromSettings = initialState.destination.hasRoute<SettingsRoute>()
+                            val toTorrents = targetState.destination.hasRoute<TorrentsRoute>()
+                            val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
+                            when {
+                                fromSettings && toTorrents -> {
+                                    slideOutHorizontally(tween(170, easing = navEase)) { it / 6 } +
+                                        fadeOut(tween(130, easing = navEase))
+                                }
+                                fromTorrents && toSettings -> {
+                                    slideOutHorizontally(tween(170, easing = navEase)) { -it / 6 } +
+                                        fadeOut(tween(130, easing = navEase))
+                                }
+                                else -> {
+                                    slideOutHorizontally(tween(190, easing = navEase)) { it / 4 } +
+                                        fadeOut(tween(130, easing = navEase)) +
+                                        scaleOut(targetScale = 0.98f, animationSpec = tween(190, easing = navEase))
+                                }
+                            }
+                        }
+                    ) {
+                        composable<TorrentsRoute> {
+                            val isWideLayout = useWideDetailLayout
+                            TorrentsScreen(
+                                torrents = torrents,
+                                sessionStats = sessionStats,
+                                searchQuery = searchQuery,
+                                selectedFilter = selectedFilter,
+                                selectedSort = selectedSort,
+                                selectedHashes = selectedHashes,
+                                compactMode = settings.compactListMode,
+                                isWide = isWideLayout,
+                                activeDetailHash = selectedDetails?.summary?.infoHash,
+                                activeDetails = selectedDetails,
+                                activeTmdbState = tmdbState,
+                                activeSeasonEpisodes = seasonEpisodes,
+                                activeLoadingSeason = loadingSeason,
+                                activeEpisodeMappings = episodeMappings,
+                                detailMode = settings.detailMode,
+                                showFloatingNavSpacer = !useNavRail,
+                                fabDismissSignal = fabDismissSignal,
+                                categories = categories,
+                                selectedCategoryFilter = selectedCategoryFilter,
+                                unreadRssCount = unreadRssCount,
+                                clipboardPromptMagnet = clipboardPromptMagnet,
+                                onSearchQueryChange = viewModel::setSearchQuery,
+                                onFilterChange = viewModel::setFilter,
+                                onCategoryFilterChange = viewModel::setCategoryFilter,
+                                onSortChange = viewModel::setSort,
+                                onOpenTorrentDetail = { hash ->
+                                    fabDismissSignal++
+                                    viewModel.watchTorrent(hash)
+                                    if (!isWideLayout) {
+                                        navController.navigate(TorrentDetailRoute(hash))
+                                    }
+                                },
+                                onToggleSelection = viewModel::toggleSelection,
+                                onClearSelection = viewModel::clearSelection,
+                                onSelectAll = viewModel::selectAllVisible,
+                                onTogglePause = { item ->
+                                    if (item.state == TorrentState.PAUSED) {
+                                        viewModel.resumeTorrent(item.infoHash)
+                                    } else {
+                                        viewModel.pauseTorrent(item.infoHash)
+                                    }
+                                },
+                                onPauseAll = viewModel::pauseAll,
+                                onResumeAll = viewModel::resumeAll,
+                                onBatchPause = viewModel::batchPauseSelected,
+                                onBatchResume = viewModel::batchResumeSelected,
+                                onBatchAssignCategory = viewModel::batchAssignCategory,
+                                onBatchDelete = viewModel::batchDeleteSelected,
+                                onOpenAddMagnet = { viewModel.openAddMagnet() },
+                                onOpenTorrentFilePicker = {
+                                    openTorrentLauncher.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                                },
+                                onOpenCreateTorrent = { navController.navigate(CreateTorrentRoute) },
+                                onOpenRssFeeds = { navController.navigate(RssFeedsRoute) },
+                                onOpenSearchTorrents = { navController.navigate(TorrentSearchRoute) },
+                                onScanWatchFolder = viewModel::triggerWatchFolderScan,
+                                onAcceptClipboardPrompt = viewModel::acceptClipboardPrompt,
+                                onDismissClipboardPrompt = viewModel::dismissClipboardPrompt,
+                                onSetGlobalRateLimits = viewModel::setGlobalRateLimits,
+                                onDetailActions = detailActions
+                            )
+                        }
+
+                        composable<TorrentDetailRoute> { entry ->
+                            val route = entry.toRoute<TorrentDetailRoute>()
+                            LaunchedEffect(route.infoHash) {
+                                viewModel.watchTorrent(route.infoHash)
+                            }
+                            DisposableEffect(route.infoHash) {
+                                onDispose {
+                                    viewModel.stopWatchingTorrent(route.infoHash)
+                                }
+                            }
+                            val matchingDetails = selectedDetails?.takeIf {
+                                it.summary.infoHash == route.infoHash
+                            }
+                            TorrentDetailsScreen(
+                                details = matchingDetails,
+                                tmdbState = tmdbState,
+                                seasonEpisodes = seasonEpisodes,
+                                loadingSeason = loadingSeason,
+                                episodeMappings = episodeMappings,
+                                categories = categories,
+                                detailMode = settings.detailMode,
+                                includeBottomFooter = !useNavRail,
+                                onBack = {
+                                    navController.popBackStack()
+                                },
+                                actions = detailActions
+                            )
+                        }
+
+                        composable<CreateTorrentRoute> {
+                            CreateTorrentScreen(
+                                isCreating = isCreatingTorrent,
+                                createdTorrentFile = createdTorrentFile,
+                                createdTorrentMagnet = createdTorrentMagnet,
+                                onCreateTorrent = viewModel::createTorrentFromUri,
+                                onCreateTorrentFromTree = viewModel::createTorrentFromTreeUri,
+                                onExportCreatedFile = viewModel::exportFileToUri,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable<RssFeedsRoute> {
+                            RssFeedsScreen(
+                                feeds = rssFeeds,
+                                articles = rssArticles,
+                                categories = categories,
+                                refreshingFeedId = refreshingRssFeedId,
+                                isRefreshingAll = isRefreshingAllRss,
+                                onSaveFeed = viewModel::saveRssFeed,
+                                onDeleteFeed = viewModel::deleteRssFeed,
+                                onRefreshFeed = viewModel::refreshRssFeed,
+                                onRefreshAll = viewModel::refreshAllRssFeeds,
+                                onQueueArticle = viewModel::queueRssArticle,
+                                onToggleArticleRead = viewModel::markRssArticleRead,
+                                onMarkFeedRead = viewModel::markAllFeedArticlesRead,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable<TorrentSearchRoute> {
+                            TorrentSearchScreen(
+                                results = searchResults,
+                                isSearching = isSearchingTorrents,
+                                errorMessage = torrentSearchError,
+                                selectedSource = torrentSearchSource,
+                                torznabConfigured = settings.customTorznabUrl.isNotBlank(),
+                                onSourceChange = viewModel::setTorrentSearchSource,
+                                onSearch = { q -> viewModel.searchTorrents(q) },
+                                onAddResult = viewModel::addSearchResult,
+                                onOpenNetworkSettings = {
+                                    navController.navigate(SettingsCategoryRoute(SettingsCategories.GENERAL))
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable<SettingsRoute> {
+                            SettingsHubScreen(
+                                settings = settings,
+                                onOpenCategory = { cat -> navController.navigate(SettingsCategoryRoute(cat)) },
+                                onOpenChangelog = { navController.navigate(ChangelogRoute) }
+                            )
+                        }
+
+                        composable<SettingsCategoryRoute> { entry ->
+                            val route = entry.toRoute<SettingsCategoryRoute>()
+                            SettingsCategoryScreen(
+                                category = route.category,
+                                settings = settings,
+                                installedApps = installedApps,
+                                categories = categories,
+                                bannedPeers = bannedPeers,
+                                diagnosticsReport = diagnosticsReport,
+                                isRunningDiagnostics = isRunningDiagnostics,
+                                proxyTestResult = proxyTestResult,
+                                onBack = { navController.popBackStack() },
+                                onNavigateCategory = { nextCat -> navController.navigate(SettingsCategoryRoute(nextCat)) },
+                                onOpenChangelog = { navController.navigate(ChangelogRoute) },
+                                onSelectCustomApp = viewModel::setCustomNavApp,
+                                onRefreshInstalledApps = viewModel::loadInstalledApps,
+                                onSaveTmdbApiKey = viewModel::setTmdbApiKey,
+                                onUpdateSetting = viewModel::updateSetting,
+                                onImportIpFilter = viewModel::importIpFilterFromUri,
+                                onSaveCategory = viewModel::saveCategory,
+                                onDeleteCategory = viewModel::deleteCategory,
+                                onScanWatchFolderNow = viewModel::triggerWatchFolderScan,
+                                onRunDiagnostics = viewModel::runNetworkDiagnostics,
+                                onTestProxy = viewModel::testProxyConnection,
+                                onUnbanPeer = viewModel::unbanPeerIp,
+                                onClearBannedPeers = viewModel::clearBannedPeers,
+                                onExportBackup = viewModel::exportBackupToUri,
+                                onImportBackup = viewModel::importBackupFromUri,
+                                onResetPreferences = viewModel::resetSettingsOnly,
+                                onShutdownEngine = viewModel::shutdownEngine,
+                                onRestartEngine = viewModel::restartEngineService
+                            )
+                        }
+
+                        composable<ChangelogRoute> {
+                            ChangelogScreen(onBack = { navController.popBackStack() })
+                        }
+                    }
+                }
+            }
+
+            // Floating transparent-backed pill navigation bar on compact top-level screens
+            AnimatedVisibility(
+                visible = !useNavRail && isTopLevel,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                FloatingPillNavBar(
+                    isTorrentsSelected = currentDest?.hasRoute<TorrentsRoute>() == true,
+                    isSettingsSelected = currentDest?.hasRoute<SettingsRoute>() == true,
+                    activeDownloadCount = sessionStats.downloadingCount,
+                    customAppLabel = settings.customAppLabel,
+                    customAppPackage = settings.customAppPackage,
+                    installedApps = installedApps,
+                    onSelectTorrents = {
+                        fabDismissSignal++
+                        navController.navigate(TorrentsRoute) {
+                            popUpTo(TorrentsRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onCustomAppClick = {
+                        fabDismissSignal++
+                        launchCustomNavApp()
+                    },
+                    onCustomAppLongClick = {
+                        fabDismissSignal++
+                        viewModel.loadInstalledApps()
+                        showAppPicker = true
+                    },
+                    onSelectSettings = {
+                        fabDismissSignal++
+                        navController.navigate(SettingsRoute) {
+                            popUpTo(TorrentsRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    pendingMagnet?.let { initial ->
+        AddMagnetDialog(
+            initialInput = initial,
+            defaultSavePath = settings.defaultSavePath,
+            defaultSequential = settings.sequentialByDefault,
+            categories = categories,
+            onScanQrClick = { showQrScanner = true },
+            onDismiss = viewModel::dismissAddMagnet,
+            onConfirm = { input, savePath, customName, seq, startNow, selectFilesFirst, category, skipHashCheck ->
+                viewModel.addTorrentFromInput(
+                    rawInput = input,
+                    customSavePath = savePath,
+                    customName = customName,
+                    sequential = seq,
+                    startImmediately = startNow,
+                    selectFilesBeforeDownload = selectFilesFirst,
+                    category = category,
+                    skipHashCheck = skipHashCheck
+                )
+            }
+        )
+    }
+
+    if (showQrScanner) {
+        QrScannerDialog(
+            onQrDecoded = { decoded ->
+                showQrScanner = false
+                viewModel.openAddMagnet(decoded)
+            },
+            onDismiss = { showQrScanner = false }
+        )
+    }
+
+    pendingMagnetFetch?.let { fetchState ->
+        FetchingMagnetMetadataDialog(
+            state = fetchState,
+            onCancel = viewModel::cancelMagnetMetadataFetch,
+            onAddAllWithoutWaiting = viewModel::skipMagnetFileSelectionAndAdd
+        )
+    }
+
+    pendingPreview?.let { preview ->
+        TorrentPreviewDialog(
+            preview = preview,
+            defaultSavePath = viewModel.previewInitialSavePath(preview),
+            defaultSequential = viewModel.previewInitialSequential(preview),
+            initialStartNow = viewModel.previewInitialStartNow(preview),
+            categories = categories,
+            initialCategory = viewModel.previewInitialCategory(preview),
+            onDismiss = viewModel::dismissTorrentPreview,
+            onConfirm = { savePath, selectedIndices, seq, startNow, category, skipHashCheck ->
+                viewModel.confirmAddTorrentPreview(
+                    preview = preview,
+                    customSavePath = savePath,
+                    selectedIndices = selectedIndices,
+                    sequential = seq,
+                    startImmediately = startNow,
+                    category = category,
+                    skipHashCheck = skipHashCheck
+                )
+            }
+        )
+    }
+
+    if (showAppPicker) {
+        CustomAppPickerDialog(
+            apps = installedApps,
+            currentPackage = settings.customAppPackage,
+            onDismiss = { showAppPicker = false },
+            onSelectApp = { app ->
+                viewModel.setCustomNavApp(app.packageName, app.label)
+                showAppPicker = false
+            },
+            onClearApp = {
+                viewModel.setCustomNavApp("", "")
+                showAppPicker = false
+            }
+        )
+    }
+
+    TmdbMoreInfoFullscreenCard(
+        baseMedia = activeMoreInfoMedia,
+        fullState = tmdbFullState,
+        onRetry = { id, type -> viewModel.loadFullTmdbInfo(id, type, forceRefresh = true) },
+        onClose = {
+            activeMoreInfoMedia = null
+            viewModel.clearFullTmdbState()
+        }
+    )
+
+    if (settingsLoaded && !settings.detailModeOnboarded && !showSplash) {
+        DetailModeOnboardingDialog(
+            initialMode = settings.detailMode,
+            onConfirm = { chosenMode ->
+                viewModel.completeDetailModeOnboarding(chosenMode)
+            }
+        )
+    }
+
+    DropletSplashOverlay(
+        visible = showSplash,
+        onDismissFinished = { showSplash = false }
+    )
+}

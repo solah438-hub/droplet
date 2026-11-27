@@ -1,0 +1,107 @@
+# Changelog
+
+All notable changes to **Droplet** are documented in this file.
+The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
+
+## [1.4.0] - 2026-11-26 — Fushi Kandu
+
+### Added
+- **Storage & File Management**: Visual SAF & filesystem folder picker with free-space readout, automatic SAF export on completion when targeting external `content://` trees, Move Storage relocation for active torrents, separate Incomplete vs. Completed directories with Auto-Move, Low-Disk-Space auto-pause guard, File/Folder renaming, and Files tab Folder Tree vs. Flat List view with search and bulk chips (`All`, `None`, `Videos`).
+- **Queue, Seeding & Swarm Controls**: Queue position ordering (`Top`/`Up`/`Down`/`Bottom`), Force Start toggle, Super-Seeding mode, Share Ratio & Seed Time limits with optional auto-remove on limit, Skip Hash Check (`SEED_MODE`), duplicate-torrent tracker merging, Swarm Piece Availability Heatmap, manual `Add Peer (IP:Port)`, and persistent `Ban Peer IP` rules.
+- **Adding, Creating & Organizing**: User-defined Categories/Tags (with filter chips, custom colors, optional category save paths, and batch tagging), Batch Multi-Torrent Add & Share (`ACTION_SEND_MULTIPLE` + multi-line magnets), deduplicated Clipboard magnet auto-detect banner, built-in CameraX & image QR Scanner + Magnet QR Code Share modal, Create Torrent from Folders, custom Default Trackers & Open Tracker presets, Watch Folder scanner, RSS Feeds with regex auto-download rules, and In-App Torrent Search (Internet Archive BitTorrent API & user-configured Torznab/Jackett/Prowlarr).
+- **Networking, Privacy, Streaming & Lifecycle**: Network/VPN interface binding, reactive VPN Kill Switch, granular Proxy toggles (`proxyHostnames`, `proxyPeerConnections`, `proxyTrackerConnections`) + live Proxy Test, Port Reachability & Network Diagnostics, exposed `validateHttpsTrackers`, local HTTP `200`/`206` Range Streaming Server with piece-deadline lookahead, deep-linked completion/error & active download notifications, WakeLock/WifiLock & Idle Auto-Stop controls, and JSON Backup & Restore.
+- **Room Database v4**: Added `MIGRATION_3_4` expanding `torrents` metadata and creating `categories`, `rss_feeds`, `rss_articles`, `watch_imported`, and `banned_peers` tables.
+
+## [1.3.1] - 2026-11-24 — Maalimi Thari
+
+### Added
+- Added a **More Info** button inside the TMDB Media panel on `TorrentDetailsScreen` that opens `TmdbMoreInfoFullscreenCard` with comprehensive TMDB movie and TV metadata (full cast with character roles and portraits, writers/producers, collection info, certification, status, runtime/episode runtimes, budget/revenue, spoken languages, origin/production countries, production companies, networks, season breakdowns, keywords, trailers/videos, IMDb & official site links), with explicit Close buttons and a `BackHandler` so swiping back closes only the card.
+- Redesigned `DropletSplashOverlay` with a 100% opaque animated ocean-horizon gradient backdrop and `BoxWithConstraints`-adaptive droplet crest matching all phone and tablet screen aspect ratios, plus improved `AnimatedEmptyTorrentsVector`, `AnimatedDropletEmblemVector`, and orientation-aware `AnimatedMediaPlaceholderVector`.
+
+### Improved
+- Positioned the Add Torrent FAB directly above `FloatingPillNavBar` with compact separation (`64.dp` above Scaffold insets) and automatic dismissal when touching outside the FAB, tapping the dim scrim, tapping navigation items, or pressing back.
+- Upgraded `NavHost`, `TorrentDetailsContent` directional tabs, `TorrentsScreen` list/empty and wide-pane views, and expandable sections in `SettingsCategoryScreen`, `SettingsHubScreen`, and `CreateTorrentScreen` with fast Material 3 Emphasized animations.
+
+## [1.3.0] - 2026-11-24 — Liyelaa Jehun
+
+### Added
+- Full Material Design 3 visual overhaul across Torrents, Torrent Details, Create Torrent, Settings Hub, nested Settings categories, and dialogs with tonal surface hierarchy (`surfaceContainerLowest` through `surfaceContainerHighest`) for Light, Dark, and Pure Black AMOLED modes.
+- Magnet & InfoHash file-selection staging (`AddMagnetDialog` `"Pick Files"` button and `"Select files before downloading"` toggle, `FetchingMagnetMetadataDialog`, and `TorrentEngine.stageMagnetForFileSelection` with `TorrentFlags.DEFAULT_DONT_DOWNLOAD` so zero payload bytes transfer before confirmation).
+- Enhanced `TorrentPreviewDialog` with selected-byte totals, live file search filter, quick filter chips (`All`, `None`, `Videos`, `Largest`), subfolder path hints, and `"Download (N)"` / `"Add Paused (N)"` confirmation.
+
+### Improved
+- Replaced standard linear indicators with `DropletAnimatedProgressBar` featuring spring value transitions and subtle shimmer energy during active transfers only.
+- Improved WCAG text and icon contrast across Light, Dark, and Pure Black AMOLED modes via `DropletThemeTokens.semantic`.
+- Added reactive transparent system status/navigation bars (`enableEdgeToEdge` + `isNavigationBarContrastEnforced = false`) for latest Android, Samsung One UI, and OxygenOS, plus M3 styled `BigTextStyle` foreground and alert notifications.
+
+## [1.2.3] - 2026-11-24 — Bodu Beru
+
+### Fixed
+- Fixed paused downloads automatically resuming after pause or app restart by clearing `TorrentFlags.AUTO_MANAGED` and persisting `.resume` state across `pauseTorrent`, `pauseAll`, `setRulePauseReason`, `restorePersistedTorrentsInternal`, and libtorrent alert handlers.
+- Fixed adding magnets or `.torrent` files with "Start immediately" unchecked still starting immediately by pre-applying `TorrentFlags.PAUSED` without `TorrentFlags.AUTO_MANAGED` directly on `AddTorrentParams` before `async_add_torrent`.
+- Fixed `TorrentService` notification buttons (`Pause All`, `Resume All`, `Shutdown`) failing by switching action `PendingIntent`s to explicit `PendingIntent.getBroadcast` intents handled by `TorrentNotificationReceiver` (`android:exported="false"`).
+- Fixed `Shutdown` race where the asynchronous stats collector re-posted the service notification after `stopForeground`, and added paused torrent count status text to the service notification.
+
+## [1.2.2] - 2026-11-23 — Hirigaa Thila
+
+### Fixed
+- Fixed Android ICU regex `PatternSyntaxException` in `TorrentMediaParser` (unescaped closing brace/bracket in `LEADING_BRACKET_PREFIX_REGEX` and multi-branch lookbehind alternation) that crashed initialization when opening the Torrent Detail Page in both TMDB Media and Standard modes.
+- Skipped `TorrentMediaParser` evaluation in Standard detail mode inside `TorrentDetailsContent` and precompiled all parser normalization regex constants.
+- Hardened `TorrentEngine.refreshDetailsSnapshot`, `readFilesSafe`, and `extractBencodedMetaSafe` by verifying `h.inSession()`, `st.hasMetadata()`, and `fs.isValid` and keeping native handles, status, `TorrentInfo`, and bencoded maps alive across `try/finally` reachability fences.
+
+## [1.2.1] - 2026-11-23 — Kandu Oivaali
+
+### Fixed
+- Eliminated native SWIG use-after-free (`SEGV_ACCERR`) hazards on `TorrentDetailsScreen` by holding root `Entry.bdecode` objects with reachability fences during bencoded metadata extraction and caching parsed metadata cleanly.
+- Replaced `TorrentHandle.peerInfo()`, `fileProgress()`, and `filePriorities()` in `TorrentEngine` with scoped SWIG vectors (`peer_info_vector`, `int64_vector`, `get_file_priorities_ex()`) guarded by handle validity checks, reachability fences, and deterministic `.delete()` cleanup.
+- Added `stopWatchingTorrent` in `DropletViewModel` and `TorrentEngine` plus active-hash checks for TMDB lookups so fast back/open transitions never clear or overwrite a newly opened torrent's detail state.
+- Added `Formatters.safeUnitFloat` / `Formatters.safeNonNegFloat` guards across `TorrentDetailsScreen`, `DropletComponents`, and `TorrentRepository`, and added zero-dimension draw guards across Compose `Canvas` artwork and charts.
+- Deduplicated TMDB season filter keys and converted `EpisodesTab` and episode/file assignment dialogs to `itemsIndexed` composite keys to prevent duplicate-key crashes.
+
+## [1.2.0] - 2026-11-23 — Muraka Vilu
+
+### Added
+- Added a first-startup modal dialog to select the Default Torrent Detail Page Mode (`TMDB Media` vs `Standard`) and removed the in-page mode switcher from `TorrentDetailsScreen` so detail mode is configured centrally in Settings.
+- Added custom Compose animated vector artwork (`AnimatedVectorArt.kt`) for the app launch splash overlay, empty torrent queue illustration, Settings identity emblem, and TMDB media/episode still placeholders.
+- Added `TorrentMediaParser` supporting Scene, P2P, Anime fansub (`[SubsPlease]`), international (`Temporada`/`Saison`/`Stagione`/`Staffel`), multi-episode (`S01E01-E03`, `1x02`), season packs, dated episodes, nested paths, and title-year disambiguation (e.g., `1917`, `Blade Runner 2049`).
+- Added the TMDB Series **Episodes** tab (exclusively in `TMDB Media` mode) displaying TMDB episode stills, synopses, season filters, automatic and manual Room-persisted file-to-episode linking (`episode_mappings` v2→v3), queue add/remove controls, and finished episode opening.
+- Added a **TMDB API Key** input section in Settings → Appearance & Shortcut with paste, show/hide, save, and clear actions persisted in DataStore.
+
+### Improved
+- Reduced page-switching and scrolling UI lag by removing unstable `torrents` dependencies from `TorrentDetailActions` `remember`, eliminating nested `BoxWithConstraints` subcomposition inside `TorrentsScreen`, tuning `NavHost` transition durations, and streamlining per-card animations.
+
+## [1.1.0] - 2026-11-22 — Faru Raalhu
+
+### Added
+- Integrated TMDB API support (`TmdbClient` + Room `tmdb_cache`) and redesigned `TorrentDetailsScreen` with a cinematic backdrop, movie poster, rating badge, runtime, genres, cast, and synopsis parsed from torrent names (with manual re-search support).
+- Redesigned primary navigation into a floating pill navigation bar over a transparent backdrop, adding scroll footers across all screens so content clears the floating bar cleanly.
+- Added customizable Installed App Shortcut button on the navigation bar (replacing RSS Feeds) using Play-policy compliant `<queries>` launcher discovery.
+- Added `TorrentRepository` and expanded Room `torrents` schema to persist download progress, sizes, states, and error telemetry across app restarts.
+- Added `ACTION_SEND` Sharesheet handling and direct `http://`/`https://` `.torrent` URL download support in addition to magnets, infohashes, and local `.torrent` files.
+- Added live Quick Bandwidth Throttle controls and enhanced UDP PeX, DHT bootstrapper, and WebTorrent introducer tracker peer discovery.
+
+### Improved
+- Added smooth spring and crossfade animations across torrent cards, progress bars, speed counters, FAB speed dial, and tab/screen transitions.
+- Updated `TorrentService` status bar notification icon so it remains static when idle/paused/seeding and animates only during active downloads.
+
+### Fixed
+- Confined all `libtorrent4j` `SessionManager`, SWIG handle, and tracker queries to a single-thread dispatcher and explicitly deleted native vectors only after copying data to Kotlin models, preventing `SEGV_ACCERR` crashes on `DefaultDispatch`.
+- Enabled POSIX disk I/O (`SessionParams.setPosixDiskIO()`) instead of `mmap` disk I/O and set `android:allowNativeHeapPointerTagging="false"` in `AndroidManifest.xml` for Android ARM64/ndk_translation stability.
+- Fixed potential duplicate `LazyColumn` keys in `TorrentDetailsScreen` Files, Trackers, and Peers tabs.
+
+### Removed
+- Removed RSS Feeds and all associated database tables, screens, and settings.
+- Removed Create Torrent from the primary navigation bar (moved cleanly into the Torrents top menu).
+- Removed deprecated legacy tribute section from Settings and navigation routes.
+
+## [1.0.0] - 2026-11-22 — Dhoni Riyaa
+
+### Added
+- Initial application creation for **Droplet** (`com.eclipsevault.droplet`), a native Android BitTorrent client powered by `libtorrent4j` and inspired by LibreTorrent.
+- Initial Android project configuration with Jetpack Compose, Material Design 3, Room local database, DataStore Preferences, and Navigation Compose.
+- Foreground `TorrentService` (`dataSync`) with live notification controls (Pause All, Resume All, Shutdown) and `SessionManager` engine integration.
+- Torrent addition flows supporting magnet links, infohashes, `.torrent` file inspection via Storage Access Framework (`OpenDocument`), file selection priorities, and sequential downloading.
+- `.torrent` file creation wizard supporting source file/folder selection, trackers, web seeds, piece sizes, private flag, and BitTorrent v1/v2/hybrid formats.
+- Detailed torrent inspector with Info, Live State & Speed Chart, Files & Priorities, Trackers, Connected Peers, and Piece Map tabs.
+- Network & battery scheduler supporting Wi-Fi/unmetered-only mode, charging-only mode, low-battery auto-pause, proxy configuration, and IP filter (`.dat`) import.
+- Samsung One UI-inspired Settings hub with Creator Identity card (Ahmed Solah), Release History timeline, and nested configuration pages.
