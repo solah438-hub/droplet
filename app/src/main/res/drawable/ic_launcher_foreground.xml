@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/droplet_launcher_fg"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,23 C50,35 31,49 31,64 C31,77 41,86 54,86 C67,86 77,77 77,64 C77,49 58,35 54,23 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="35" android:startY="26" android:endX="74" android:endY="83"
+                android:startColor="#73F7FF" android:endColor="#1672DF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M32,66 C46,56 58,75 76,61 C78,76 67,85 54,85 C42,85 34,78 32,66 Z"
+        android:fillColor="#29CBE9" />
+    <path android:pathData="M41,58 C44,52 48,48 51,44"
+        android:strokeColor="#C4FCFF" android:strokeWidth="2.5" android:strokeLineCap="round" />
+</vector>

@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,9 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -136,6 +135,7 @@ import com.eclipsevault.droplet.ui.theme.MonoTelemetryStyle
 @Composable
 fun TorrentsScreen(
     torrents: List<TorrentItemUi>,
+    isQueueEmpty: Boolean,
     sessionStats: SessionStatsUi,
     searchQuery: String,
     selectedFilter: TorrentFilter,
@@ -459,27 +459,29 @@ fun TorrentsScreen(
             }
         },
         floatingActionButton = {
-            // Sit directly above the floating pill nav bar with clean small padding so they never touch
-            val bottomOffset = if (showFloatingNavSpacer) 64.dp else 0.dp
-            Column(
-                modifier = Modifier
-                    .padding(bottom = bottomOffset)
-                    .onGloballyPositioned { fabBoundsInRoot = it.boundsInRoot() },
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FloatingActionButton(
-                    onClick = { fabExpanded = !fabExpanded },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-                    modifier = Modifier.testTag("fab_add_torrent")
+            if (torrents.isNotEmpty()) {
+                // Sit directly above the floating pill nav bar with clean small padding so they never touch
+                val bottomOffset = if (showFloatingNavSpacer) 64.dp else 0.dp
+                Column(
+                    modifier = Modifier
+                        .padding(bottom = bottomOffset)
+                        .onGloballyPositioned { fabBoundsInRoot = it.boundsInRoot() },
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add torrent",
-                        modifier = Modifier.rotate(fabRotation)
-                    )
+                    FloatingActionButton(
+                        onClick = { fabExpanded = !fabExpanded },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                        modifier = Modifier.testTag("fab_add_torrent")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add torrent",
+                            modifier = Modifier.rotate(fabRotation)
+                        )
+                    }
                 }
             }
         }
@@ -669,7 +671,8 @@ fun TorrentsScreen(
                     ) { isEmpty ->
                         if (isEmpty) {
                             EmptyTorrentsState(
-                                onAddMagnet = onOpenAddMagnet,
+                                showArtwork = isQueueEmpty && torrents.isEmpty(),
+                                onAddTorrent = { fabExpanded = true },
                                 onOpenTorrent = onOpenTorrentFilePicker,
                                 includeFooterSpacer = showFloatingNavSpacer,
                                 modifier = Modifier.fillMaxSize()
@@ -826,62 +829,66 @@ fun TorrentsScreen(
 }
 
 @Composable
-private fun EmptyTorrentsState(
-    onAddMagnet: () -> Unit,
+internal fun EmptyTorrentsState(
+    showArtwork: Boolean,
+    onAddTorrent: () -> Unit,
     onOpenTorrent: () -> Unit,
     includeFooterSpacer: Boolean,
     modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = modifier
-            .verticalScroll(rememberScrollState()),
+        modifier = if (includeFooterSpacer) {
+            modifier.navigationBarsPadding().padding(bottom = 76.dp)
+        } else {
+            modifier
+        },
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 420.dp)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            AnimatedEmptyTorrentsVector(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = stringResource(R.string.empty_torrents_title),
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.empty_torrents_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The unweighted action row is measured first, so the artwork shrinks in short windows.
+            Column(
+                modifier = Modifier.weight(1f, fill = false),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (showArtwork) {
+                    AnimatedEmptyTorrentsVector(
+                        modifier = Modifier
+                            .width(168.dp)
+                            .weight(1f, fill = false)
+                            .heightIn(max = 96.dp)
+                            .testTag("empty_queue_art")
+                    )
+                }
+                Text(
+                    text = stringResource(if (showArtwork) R.string.empty_torrents_title else R.string.no_matching_torrents),
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = onAddMagnet,
-                    modifier = Modifier.testTag("empty_add_magnet_btn")
+                    onClick = onAddTorrent,
+                    modifier = Modifier.weight(1f).testTag("empty_add_magnet_btn"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_add_magnet))
+                    Text(stringResource(R.string.empty_add_torrent), textAlign = TextAlign.Center)
                 }
                 OutlinedButton(
                     onClick = onOpenTorrent,
-                    modifier = Modifier.testTag("empty_open_torrent_btn")
+                    modifier = Modifier.weight(1f).testTag("empty_open_torrent_btn"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_open_torrent))
+                    Text(stringResource(R.string.empty_open_file), textAlign = TextAlign.Center)
                 }
-            }
-            if (includeFooterSpacer) {
-                FloatingNavFooterSpacer()
             }
         }
     }

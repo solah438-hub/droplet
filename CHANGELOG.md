@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.5.1] - 2026-11-28 — Olhali Patch 1
+
+- Keep the empty-queue actions visible with compact animated vector artwork.
+- Refresh the launcher icon and its themed variant.
+
 ## [1.5.0] - 2026-11-28 — Olhali
 
 ### Added

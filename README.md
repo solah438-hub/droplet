@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="app/src/main/res/drawable-nodpi/droplet_empty_art.png" alt="A glass droplet over dark blue water" width="740">
+  <img src="docs/droplet-banner.png" alt="A glass droplet over dark blue water" width="740">
   <h1>Droplet</h1>
   <p>A BitTorrent client for Android with an on-device queue, built-in playback, and flexible storage.</p>
   <p>

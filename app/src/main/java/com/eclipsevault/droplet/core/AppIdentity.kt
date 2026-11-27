@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Olhali"
+    const val VERSION_CODENAME = "Olhali Patch 1"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,11 +13,28 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
+            versionName = "1.5.1",
+            versionCode = 11,
+            releaseDate = "2026-11-28",
+            codename = "Olhali Patch 1",
+            isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(
+                    type = ReleaseCategoryType.FIXED,
+                    items = listOf("Kept empty-queue actions visible with compact animated vector artwork.")
+                ),
+                ReleaseCategory(
+                    type = ReleaseCategoryType.IMPROVED,
+                    items = listOf("Refreshed the launcher icon with a new droplet mark and Android themed-icon support.")
+                )
+            )
+        ),
+        ReleaseEntry(
             versionName = "1.5.0",
             versionCode = 10,
             releaseDate = "2026-11-28",
             codename = "Olhali",
-            isCurrent = true,
+            isCurrent = false,
             categories = listOf(
                 ReleaseCategory(
                     type = ReleaseCategoryType.NEW,

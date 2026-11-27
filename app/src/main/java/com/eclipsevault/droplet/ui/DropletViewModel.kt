@@ -264,6 +264,10 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private var lastLoadedTmdbHash: String? = null
     private var lastLoadedTmdbFileCount: Int = 0
 
+    val isQueueEmpty: StateFlow<Boolean> = combine(engine.torrents, repository.observeTorrents()) { live, saved ->
+        live.isEmpty() && saved.isEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val filteredTorrents: StateFlow<List<TorrentItemUi>> = combine(
         engine.torrents,
         _searchQuery,

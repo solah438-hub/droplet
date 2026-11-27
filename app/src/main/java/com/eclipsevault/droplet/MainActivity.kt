@@ -252,6 +252,7 @@ private fun DropletAppShell(
     val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val torrents by viewModel.filteredTorrents.collectAsStateWithLifecycle()
+    val isQueueEmpty by viewModel.isQueueEmpty.collectAsStateWithLifecycle()
     val sessionStats by viewModel.sessionStats.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
@@ -665,6 +666,7 @@ private fun DropletAppShell(
                             val isWideLayout = useWideDetailLayout
                             TorrentsScreen(
                                 torrents = torrents,
+                                isQueueEmpty = isQueueEmpty,
                                 sessionStats = sessionStats,
                                 searchQuery = searchQuery,
                                 selectedFilter = selectedFilter,
