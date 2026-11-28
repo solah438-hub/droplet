@@ -56,7 +56,9 @@ fun LivingThemeSettingsScreen(
                             val surface = MaterialTheme.colorScheme.surfaceContainer
                             Surface(shape = RoundedCornerShape(16.dp), color = livingSurfaceColor(surface),
                                 contentColor = MaterialTheme.colorScheme.onSurface) {
-                                Column(Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.CARD, surface).padding(12.dp),
+                                Column(Modifier.fillMaxWidth().livingSurfaceArt(
+                                    LivingRole.CARD, surface, TorrentArtwork.DOWNLOADING, downloadRate = 8_808_038
+                                ).padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Text("Active transfer", style = MaterialTheme.typography.titleSmall)
                                     LinearProgressIndicator(progress = { .62f }, modifier = Modifier.fillMaxWidth())

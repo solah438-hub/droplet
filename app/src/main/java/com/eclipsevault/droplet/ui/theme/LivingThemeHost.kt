@@ -164,21 +164,31 @@ internal fun livingSurfaceColor(base: Color): Color {
 }
 
 @Composable
-internal fun Modifier.livingSurfaceArt(role: LivingRole, background: Color): Modifier {
+internal fun Modifier.livingSurfaceArt(
+    role: LivingRole,
+    background: Color,
+    torrent: TorrentArtwork? = null,
+    downloadRate: Long = 0,
+    uploadRate: Long = 0
+): Modifier {
     val field = LocalLivingField.current ?: return this
     val style = if (role == LivingRole.CARD) field.setup.cards else field.setup.panels
     if (style == LivingArtwork.OFF) return this
     var visible by remember { mutableStateOf(false) }
-    val animated = style == LivingArtwork.LIVE && visible
+    val setup = field.setup
+    val moving = style == LivingArtwork.LIVE && setup.surfaceCanMove() && torrent?.moves != false
+    val animated = moving && visible
     DisposableEffect(animated, field.activeArt) {
         if (animated) field.activeArt.intValue++
         onDispose { if (animated) field.activeArt.intValue-- }
     }
     val theme = MaterialTheme.colorScheme
-    val pigment = field.setup.palette.primary
-    val dark = DropletThemeTokens.semantic.isDark
-    val setup = field.setup
-    val strength = if (setup.highContrast) .055f else .22f
+    val semantic = DropletThemeTokens.semantic
+    val pigment = torrent?.pigment(setup.palette, semantic, theme.outline) ?: setup.palette.primary
+    val dark = semantic.isDark
+    val strength = (if (setup.highContrast) .055f else .22f) * (torrent?.strength ?: 1f)
+    val rate = remember(torrent, downloadRate, uploadRate) { torrent?.rate(downloadRate, uploadRate) ?: 0f }
+    val phase = remember(torrent, moving) { if (torrent?.moves == true && moving) TorrentArtworkPhase() else null }
     val alpha = remember(background, pigment, theme, setup.highContrast, setup.surface, strength, setup.artworkStrength) {
         val backgrounds = livingBackdrops(theme.background, dark, setup.highContrast).map { behind ->
             background.copy(alpha = minOf(background.alpha, livingSurfaceOpacity(setup.surface, setup.highContrast)))
@@ -191,15 +201,27 @@ internal fun Modifier.livingSurfaceArt(role: LivingRole, background: Color): Mod
         val bounds = it.boundsInWindow()
         visible = bounds.width > 0f && bounds.height > 0f
     }.drawWithCache {
+        val stops = listOf(pigment.copy(alpha = alpha), pigment.copy(alpha = 0f))
+        val currentStops = listOf(stops[1], stops[0], stops[1])
+        val travel = setup.travel * setup.sceneMotion.intensity
         onDrawBehind {
             if (size.width <= 0f || size.height <= 0f || alpha <= 0f) return@onDrawBehind
-            val t = if (style == LivingArtwork.LIVE) field.elapsed.value else 0f
-            val (x, y) = livingArtworkPosition(setup, t)
-            drawRect(Brush.radialGradient(
-                colors = listOf(pigment.copy(alpha = alpha), pigment.copy(alpha = 0f)),
-                center = Offset(size.width * x, size.height * y),
-                radius = size.width * .58f
-            ))
+            val art = if (torrent == null) {
+                val t = if (animated) field.elapsed.value else 0f
+                TorrentArtworkFrame(livingArtworkPosition(setup, t), .58f)
+            } else {
+                val time = if (animated && phase != null) phase.advance(field.elapsed.value, rate * setup.sceneMotion.speed) else 0f
+                torrent.frame(time, travel)
+            }
+            val center = Offset(size.width * art.center.x, size.height * art.center.y)
+            val radius = size.width * art.radius
+            val brush = if (art.linear) {
+                val spread = Offset(radius, -size.height * .43f)
+                Brush.linearGradient(currentStops, start = center - spread, end = center + spread)
+            } else {
+                Brush.radialGradient(stops, center = center, radius = radius)
+            }
+            drawRect(brush)
         }
     }
 }

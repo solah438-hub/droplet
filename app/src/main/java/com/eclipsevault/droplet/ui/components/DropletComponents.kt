@@ -2,6 +2,7 @@ package com.eclipsevault.droplet.ui.components
 
 import com.eclipsevault.droplet.ui.theme.LivingRole
 import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
+import com.eclipsevault.droplet.ui.theme.torrentArtwork
 import com.eclipsevault.droplet.ui.theme.livingSurfaceColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -536,7 +537,8 @@ fun TorrentCard(
     onLongClick: () -> Unit,
     onTogglePause: () -> Unit,
     modifier: Modifier = Modifier,
-    pauseReason: String? = null
+    pauseReason: String? = null,
+    sessionRunning: Boolean = true
 ) {
     val semantic = DropletThemeTokens.semantic
     val stateColor = torrentStateColor(item.state)
@@ -585,7 +587,10 @@ fun TorrentCard(
         elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 0.5.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.CARD, containerColor).padding(
+            modifier = Modifier.fillMaxWidth().livingSurfaceArt(
+                LivingRole.CARD, containerColor, torrentArtwork(item.state, sessionRunning),
+                downloadRate = item.downloadSpeedBytes, uploadRate = item.uploadSpeedBytes
+            ).padding(
                 horizontal = 16.dp,
                 vertical = if (compactMode) 11.dp else 15.dp
             )

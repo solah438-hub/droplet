@@ -634,6 +634,7 @@ fun TorrentsScreen(
                                         compactMode = compactMode,
                                         isSelected = selectedHashes.contains(item.infoHash),
                                         pauseReason = sessionStats.pausedByRuleReason,
+                                        sessionRunning = sessionStats.isRunning,
                                         isActiveDetail = isWide && item.infoHash == activeDetailHash,
                                         onClick = {
                                             if (fabExpanded) {

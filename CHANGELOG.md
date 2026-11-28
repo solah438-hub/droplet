@@ -3,6 +3,10 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.9.5] - 2026-11-28 — Baa Patch 5
+
+- Living Theme torrent cards now show distinct artwork for stopped, paused, downloading, completed, and seeding transfers. Download and seeding motion changes smoothly with live speeds.
+
 ## [1.9.4] - 2026-11-28 — Baa Patch 4
 
 - Rebuilt all three resizable home-screen widgets with Droplet and Living Theme colors, activity motion, a transfer graph, a pinned progress ring, and a queue that grows with the widget.
