@@ -1,8 +1,6 @@
 package com.eclipsevault.droplet.widget
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.os.Build
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -43,8 +41,7 @@ internal fun renderTransferWidget(
     snapshot: WidgetSnapshot,
     appearance: WidgetAppearance,
     palette: WidgetPalette,
-    frame: Int,
-    motionAllowed: Boolean
+    frame: Int
 ): RemoteViews {
     val rows = widgetRows(snapshot.items, size, preferences.pinnedHash, layout.rows)
     return RemoteViews(context.packageName, size.layout).apply {
@@ -53,12 +50,7 @@ internal fun renderTransferWidget(
         setOnClickPendingIntent(R.id.widget_config, TransferWidgets.configure(context, widgetId))
         tint(R.id.widget_mark, palette.accent)
         tint(R.id.widget_config, palette.accent)
-        val live = layout.wide && snapshot.activeCount > 0 && snapshot.stats.pausedByRuleReason == null && motionAllowed
-        setViewVisibility(R.id.widget_mark, if (layout.wide && !live) View.VISIBLE else View.GONE)
-        setViewVisibility(R.id.widget_live, if (live) View.VISIBLE else View.GONE)
-        if (live && Build.VERSION.SDK_INT >= 31) {
-            setColorStateList(R.id.widget_live, "setIndeterminateTintList", ColorStateList.valueOf(palette.down))
-        }
+        setViewVisibility(R.id.widget_mark, if (layout.wide) View.VISIBLE else View.GONE)
         label(R.id.widget_name, if (layout.wide) size.caption else "Droplet", palette.text)
         val activity = when {
             !snapshot.running -> "Stopped"

@@ -8,6 +8,7 @@ import com.eclipsevault.droplet.core.search.TorrentSearchClient
 import com.eclipsevault.droplet.core.stream.TorrentStreamServer
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
 import com.eclipsevault.droplet.core.torrent.TorrentEngine
+import com.eclipsevault.droplet.core.torrent.TransferAnalytics
 import com.eclipsevault.droplet.core.update.AppUpdates
 import com.eclipsevault.droplet.data.db.DropletDatabase
 import com.eclipsevault.droplet.data.repository.TorrentRepository
@@ -31,9 +32,10 @@ class DropletApplication : Application() {
     val torrentRepository: TorrentRepository by lazy { TorrentRepository(database) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
     val torrentEngine: TorrentEngine by lazy { TorrentEngine(this, torrentRepository, settingsRepository) }
+    internal val transferAnalytics by lazy { TransferAnalytics(this) }
     val desktopHandoff: DesktopHandoff by lazy { DesktopHandoff(this) }
     val appUpdates: AppUpdates by lazy { AppUpdates(this) }
-    val tmdbClient: TmdbClient by lazy { TmdbClient() }
+    val tmdbClient: TmdbClient by lazy { TmdbClient().withDiscoverCache(cacheDir.resolve("discover_metadata")) }
     val rssManager: RssManager by lazy { RssManager() }
     val torrentSearchClient: TorrentSearchClient by lazy { TorrentSearchClient() }
     val torrentStreamServer: TorrentStreamServer by lazy {

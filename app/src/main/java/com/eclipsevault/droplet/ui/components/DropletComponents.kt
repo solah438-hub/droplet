@@ -12,6 +12,9 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ripple
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -551,8 +554,10 @@ fun TorrentCard(
     val isIndeterminate = (item.state == TorrentState.METADATA || item.state == TorrentState.ALLOCATING) &&
         safeProgress <= 0.001f
 
+    val cardInteraction = remember { MutableInteractionSource() }
+    val pressed by cardInteraction.collectIsPressedAsState()
     val cardScale by animateFloatAsState(
-        targetValue = if (isSelected) 0.982f else 1f,
+        targetValue = if (isSelected || pressed) 0.982f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "card_select_scale"
     )
@@ -577,7 +582,7 @@ fun TorrentCard(
             .scale(cardScale)
             .testTag("torrent_card_${item.infoHash}")
             .clip(MaterialTheme.shapes.medium)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(interactionSource = cardInteraction, indication = ripple(), onClick = onClick, onLongClick = onLongClick),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = livingSurfaceColor(containerColor),

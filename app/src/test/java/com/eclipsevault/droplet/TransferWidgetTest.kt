@@ -80,7 +80,7 @@ class TransferWidgetTest {
             items, 0L, listOf(WidgetRate(4200, 100), WidgetRate(4500, 200)))
         fun view(size: WidgetSize, width: Float, height: Float) = renderTransferWidget(
             context, 59, size, widgetLayout(size, width, height, 1f), WidgetPreferences(hideTitles = true),
-            snapshot, theme, palette, 3, motionAllowed = true
+            snapshot, theme, palette, 3
         ).apply(context, FrameLayout(context))
         val compact = view(WidgetSize.COMPACT, 245f, 245f)
         assertEquals(View.VISIBLE, compact.findViewById<ImageView>(R.id.widget_graph).visibility)

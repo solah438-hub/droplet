@@ -3,6 +3,8 @@ package com.eclipsevault.droplet.ui.screens
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import com.eclipsevault.droplet.ui.theme.LivingRole
 import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
+import com.eclipsevault.droplet.ui.components.motionClick
+import com.eclipsevault.droplet.ui.components.fieldMotion
 import com.eclipsevault.droplet.ui.theme.livingSurfaceColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -64,7 +66,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -108,9 +109,11 @@ fun SettingsHubScreen(
     onOpenChangelog: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenDesktop: () -> Unit,
+    onOpenStorageDashboard: () -> Unit = {},
+    onOpenTransferAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     Scaffold(
@@ -120,9 +123,9 @@ fun SettingsHubScreen(
         containerColor = livingScreenColor(),
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.largeTopAppBarColors(
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -141,13 +144,20 @@ fun SettingsHubScreen(
                 modifier = Modifier
                     .widthIn(max = 720.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item { androidx.compose.material3.OutlinedTextField(query, { query = it }, placeholder = { Text("Search settings") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item {
+                    androidx.compose.material3.OutlinedTextField(
+                        query, { query = it }, placeholder = { Text("Search settings") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().fieldMotion()
+                    )
+                }
                 val groups = listOf(
                     "Transfers" to listOf(
                         HubSetting("Storage", "Folders, free space, completed files", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.GENERAL) },
+                        HubSetting("Storage dashboard", "Download footprint, unavailable folders, and cleanup", Icons.Default.FolderOpen, onOpenStorageDashboard),
+                        HubSetting("Transfer analytics", "Daily and monthly network usage and CSV export", Icons.Default.Speed, onOpenTransferAnalytics),
                         HubSetting("Torrent defaults", "Sequential downloads, seeding, and keep torrent files", Icons.Default.Speed) { onOpenCategory(SettingsCategories.TRANSFER_DEFAULTS) },
                         HubSetting("Bandwidth & queue", "Speed caps, scheduled limits, priorities, seeding", Icons.Default.Speed) { onOpenCategory(SettingsCategories.BANDWIDTH) },
                         HubSetting("Power & active hours", "Wi-Fi, data, charging, wake locks", Icons.Default.Speed) { onOpenCategory(SettingsCategories.POWER) },
@@ -187,7 +197,7 @@ fun SettingsHubScreen(
                     val visible = entries.filter { entry -> terms.all { (group + " " + entry.title + " " + entry.description).contains(it, ignoreCase = true) } }
                     matches += visible.size
                     if (visible.isNotEmpty()) item(key = group) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(group, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp))
                             OneUiSectionCard { visible.forEachIndexed { index, entry ->
                                 if (index > 0) OneUiDivider()
@@ -221,7 +231,7 @@ fun OneUiSectionCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.PANEL, base), content = content)
+        Column(Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.PANEL, base, windowArtwork = true), content = content)
     }
 }
 
@@ -248,7 +258,7 @@ fun OneUiNavRow(
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .clickable(onClick = onClick)
+            .motionClick(onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

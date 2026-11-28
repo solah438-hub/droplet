@@ -3,6 +3,13 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.10.0] - 2026-11-28 — Lhaviyani
+
+- Added optional stalled-transfer recovery with bounded retries, a storage dashboard with reviewed cache cleanup, and local transfer analytics with CSV export.
+- Rebuilt Discover with genre shelves, movie and TV filters, an improved featured carousel, and a persistent TMDB cache.
+- Removed the expanded Settings header, linked card artwork across the viewport, and smoothed artwork, cards, and browsing transitions.
+- Replaced the spinning widget activity indicator with the Droplet mark. Compressed native library entries in the APK without changing their contents.
+
 ## [1.9.5] - 2026-11-28 — Baa Patch 5
 
 - Living Theme torrent cards now show distinct artwork for stopped, paused, downloading, completed, and seeding transfers. Download and seeding motion changes smoothly with live speeds.

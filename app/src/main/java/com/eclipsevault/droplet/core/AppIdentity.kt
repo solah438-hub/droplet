@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Baa Patch 5"
+    const val VERSION_CODENAME = "Lhaviyani"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,19 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.9.5", versionCode = 20, releaseDate = "2026-11-28", codename = "Baa Patch 5", isCurrent = true,
+            versionName = "1.10.0", versionCode = 21, releaseDate = "2026-11-28", codename = "Lhaviyani", isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(ReleaseCategoryType.NEW, listOf(
+                    "Storage dashboard with cleanup preview, daily and monthly transfer analytics with CSV export, and optional stalled-transfer recovery."
+                )),
+                ReleaseCategory(ReleaseCategoryType.IMPROVED, listOf(
+                    "Rebuilt Discover with browsing filters and persistent TMDB caching.",
+                    "Smoothed torrent artwork transitions, linked Settings artwork across cards, and removed the widget spinner."
+                ))
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.9.5", versionCode = 20, releaseDate = "2026-11-28", codename = "Baa Patch 5", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.IMPROVED, listOf(
                 "Living Theme torrent artwork reflects transfer state and responds smoothly to download and upload speeds."
             )))

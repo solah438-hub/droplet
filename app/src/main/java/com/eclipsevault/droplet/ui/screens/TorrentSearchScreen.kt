@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eclipsevault.droplet.core.Formatters
+import com.eclipsevault.droplet.ui.components.fieldMotion
 import com.eclipsevault.droplet.core.search.SearchResultUi
 import com.eclipsevault.droplet.core.search.TorrentSearchSource
 import com.eclipsevault.droplet.ui.theme.DropletThemeTokens
@@ -154,7 +155,7 @@ fun TorrentSearchScreen(
                             },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { submit() }),
-                            modifier = Modifier.weight(1f).testTag("torrent_search_input")
+                            modifier = Modifier.weight(1f).fieldMotion().testTag("torrent_search_input")
                         )
                         val submitModifier = Modifier.testTag("torrent_search_submit_btn")
                         if (compact) {

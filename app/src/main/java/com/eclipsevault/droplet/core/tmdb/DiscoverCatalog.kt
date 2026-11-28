@@ -135,7 +135,7 @@ class DiscoverCatalog(private val tmdb: TmdbClient) {
         }
 
     suspend fun details(kind: String, id: Int): TmdbMediaFullDetails =
-        tmdb.fetchFullMediaDetails(id, kind).getOrThrow()
+        tmdb.fetchFullMediaDetails(id, kind, cacheDiscover = true).getOrThrow()
 
     private suspend fun genres(page: Int, movies: String, tv: String) =
         pair(page, mapOf("with_genres" to movies), mapOf("with_genres" to tv))
@@ -155,7 +155,7 @@ class DiscoverCatalog(private val tmdb: TmdbClient) {
     }
 
     private suspend fun fetch(path: String, kind: String?, page: Int, filters: Map<String, String> = emptyMap()): DiscoverPage {
-        val key = Triple(path, page, filters).toString()
+        val key = Triple(path, page, filters.toSortedMap()).toString() + tmdb.effectiveApiKey().hashCode()
         val now = System.currentTimeMillis()
         cache[key]?.takeIf { now - it.at < 15 * 60_000 }?.let { return it.page }
         val response = JSONObject(tmdb.fetchCatalog(path, filters + mapOf("page" to page.toString())))

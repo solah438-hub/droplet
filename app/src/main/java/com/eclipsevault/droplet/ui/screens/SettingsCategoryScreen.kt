@@ -1242,6 +1242,14 @@ private fun BandwidthSettingsContent(
         }
     }
     SpeedScheduleSettings(settings, onUpdateSetting)
+    OneUiSectionCard {
+        OneUiSwitchRow(
+            title = "Recover stalled transfers",
+            subtitle = "Ask trackers for fresh peers after 90 seconds without progress. Respects pause and network rules.",
+            checked = settings.autoRecoverStalled,
+            onCheckedChange = { enabled -> onUpdateSetting { it[SettingsRepository.KEY_AUTO_RECOVER_STALLED] = enabled } }
+        )
+    }
 }
 
 @Composable

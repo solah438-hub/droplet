@@ -1,8 +1,10 @@
 package com.eclipsevault.droplet.ui.screens
 
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -27,18 +29,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.eclipsevault.droplet.core.tmdb.DiscoverPage
 import com.eclipsevault.droplet.core.tmdb.DiscoverShelf
 import com.eclipsevault.droplet.core.tmdb.DiscoverTitle
 import com.eclipsevault.droplet.core.tmdb.TmdbMediaFullDetails
 import com.eclipsevault.droplet.ui.components.FloatingNavFooterSpacer
+import com.eclipsevault.droplet.ui.components.motionClick
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
+
+private enum class DiscoverFilter(val label: String, val kind: String) {
+    ALL("For you", ""), MOVIES("Movies", "movie"), SHOWS("TV shows", "tv")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,11 +57,12 @@ fun DiscoverScreen(
     watchlist: List<DiscoverTitle>,
     load: suspend (String, Int, List<DiscoverTitle>) -> DiscoverPage,
     onOpenTitle: (DiscoverTitle) -> Unit,
-    onOpenShelf: (DiscoverShelf) -> Unit,
+    onOpenShelf: (DiscoverShelf, String) -> Unit,
     onSearch: () -> Unit
 ) {
+    var filter by rememberSaveable { mutableStateOf(DiscoverFilter.ALL) }
     val featured = loadDiscover(true, "today", credentialRevision) { load("today", 1, emptyList()) }
-    val hero = featured.value?.titles.orEmpty().filter { it.backdrop.isNotBlank() }.take(5)
+    val hero = featured.value?.titles.orEmpty().filter { it.backdrop.isNotBlank() && (filter.kind.isEmpty() || it.kind == filter.kind) }.take(5)
     Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
         TopAppBar(title = { Text("Discover", fontWeight = FontWeight.Bold) }, actions = {
             IconButton(onClick = onSearch, modifier = Modifier.testTag("discover_torrent_search")) {
@@ -60,22 +70,39 @@ fun DiscoverScreen(
             }
         })
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(23.dp)) {
-            item(key = "hero") {
-                if (hero.isNotEmpty()) {
-                    DiscoverHero(hero, onOpenTitle)
-                } else {
-                    Box(Modifier.padding(20.dp)) { LoadMessage(featured, "No featured titles right now.") }
+        LazyColumn(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(19.dp)) {
+            item(key = "browse_tabs") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(DiscoverFilter.entries) { option ->
+                        FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.label) })
+                    }
+                    item {
+                        AssistChip(
+                            onClick = { onOpenShelf(DiscoverShelf("watchlist", "My watchlist"), "") },
+                            label = { Text("My List") }
+                        )
+                    }
                 }
             }
-            items(shelves, key = { it.id }) { shelf ->
+            item(key = "hero") {
+                AnimatedContent(hero, label = "featured_titles") { titles ->
+                    if (titles.isNotEmpty()) DiscoverHero(titles, onOpenTitle)
+                    else Box(Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(20.dp),
+                        contentAlignment = Alignment.Center) { LoadMessage(featured, "No featured titles right now.") }
+                }
+            }
+            val visibleShelves = shelves.filter { shelf ->
+                (shelf.id != "watchlist" || watchlist.isNotEmpty()) &&
+                    (filter != DiscoverFilter.MOVIES || shelf.id !in setOf("kr", "jp", "tr", "pk", "gb"))
+            }
+            items(visibleShelves, key = { it.id }) { shelf ->
                 val saved = if (shelf.id in listOf("watchlist", "for-you")) watchlist else emptyList()
                 val state = if (shelf.id == "today") featured else loadDiscover(true, shelf.id, credentialRevision to saved) {
                     load(shelf.id, 1, saved)
                 }
-                Column {
-                    ShelfHeader(shelf.title) { onOpenShelf(shelf) }
-                    val results = state.value?.titles.orEmpty()
+                Column(Modifier.animateItem()) {
+                    ShelfHeader(shelf.title) { onOpenShelf(shelf, filter.kind) }
+                    val results = state.value?.titles.orEmpty().filter { filter.kind.isEmpty() || it.kind == filter.kind }
                     if (results.isNotEmpty()) PosterRow(results.take(14), onOpenTitle)
                     else Box(Modifier.padding(horizontal = 20.dp)) {
                         LoadMessage(state, when (shelf.id) {
@@ -95,20 +122,21 @@ fun DiscoverScreen(
 private fun DiscoverHero(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) -> Unit) {
     val pager = rememberPagerState { titles.size }
     Column {
-        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 18.dp), pageSpacing = 10.dp) { index ->
+        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp,
+            key = { titles[it].key }) { index ->
             val title = titles[index]
-            Box(Modifier.fillMaxWidth().heightIn(min = 280.dp).clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF101E2D)).clickable { onOpen(title) }) {
-                AsyncImage(title.backdrop, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxWidth().heightIn(min = 320.dp).clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF101E2D)).motionClick { onOpen(title) }) {
+                DiscoverImage(title.backdrop, Modifier.matchParentSize())
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color(0x14000000), 0.35f to Color(0x12000000), 1f to Color(0xFF060B12)
+                    0f to Color(0x08000000), .30f to Color(0x26060B12), .58f to Color(0xDE060B12), 1f to Color(0xFF060B12)
                 )))
-                Column(Modifier.align(Alignment.BottomStart).padding(13.dp).widthIn(max = 420.dp)
-                    .clip(RoundedCornerShape(17.dp)).background(Color(0xD4060B12)).padding(12.dp),
+                Column(Modifier.align(Alignment.BottomStart).widthIn(max = 480.dp).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(shape = RoundedCornerShape(8.dp), color = Color(0xBF102438)) {
                         val kind = if (title.isSeries) "Series" else "Film"
-                        Text(listOf(kind, title.year).filter { it.isNotBlank() }.joinToString(" · "),
+                        val rating = title.rating.takeIf { it > 0 }?.let { String.format(Locale.US, "★ %.1f", it) }.orEmpty()
+                        Text(listOf(kind, title.year, rating).filter { it.isNotBlank() }.joinToString(" · "),
                             Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = Color(0xFFD0F3FF),
                             style = MaterialTheme.typography.labelMedium)
                     }
@@ -116,18 +144,26 @@ private fun DiscoverHero(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) ->
                         fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (title.synopsis.isNotBlank()) Text(title.synopsis, color = Color(0xFFDFE7F2),
                         style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    FilledTonalButton(onClick = { onOpen(title) }) { Text("View details") }
+                    Button(onClick = { onOpen(title) }) { Text("View details") }
                 }
             }
         }
         Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(titles.size) { index ->
                 val selected = pager.currentPage == index
-                Box(Modifier.size(if (selected) 15.dp else 6.dp, 6.dp).clip(CircleShape)
+                val width by animateDpAsState(if (selected) 20.dp else 6.dp, tween(150), label = "hero_page")
+                Box(Modifier.size(width, 6.dp).clip(CircleShape)
                     .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
             }
         }
     }
+}
+
+@Composable
+private fun DiscoverImage(url: String, modifier: Modifier) {
+    val context = LocalContext.current
+    val request = remember(context, url) { ImageRequest.Builder(context).data(url).crossfade(180).build() }
+    AsyncImage(request, null, modifier, contentScale = ContentScale.Crop)
 }
 
 @Composable
@@ -141,17 +177,16 @@ private fun ShelfHeader(title: String, onMore: (() -> Unit)? = null) {
 
 @Composable
 private fun PosterRow(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) -> Unit) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(titles, key = { it.key }) { title -> DiscoverPoster(title, Modifier.width(126.dp)) { onOpen(title) } }
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(titles, key = { it.key }) { title -> DiscoverPoster(title, Modifier.width(122.dp).animateItem()) { onOpen(title) } }
     }
 }
 
 @Composable
 internal fun DiscoverPoster(title: DiscoverTitle, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(11.dp)
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().clip(shape).motionClick(onClick),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f))
@@ -160,7 +195,7 @@ internal fun DiscoverPoster(title: DiscoverTitle, modifier: Modifier = Modifier,
             Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Movie, contentDescription = null)
-                if (title.poster.isNotBlank()) AsyncImage(title.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (title.poster.isNotBlank()) DiscoverImage(title.poster, Modifier.fillMaxSize())
             }
             Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 11.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -183,6 +218,7 @@ fun DiscoverShelfScreen(
     shelf: DiscoverShelf,
     watchlist: List<DiscoverTitle>,
     load: suspend (String, Int, List<DiscoverTitle>) -> DiscoverPage,
+    mediaKind: String = "",
     onOpenTitle: (DiscoverTitle) -> Unit,
     onBack: () -> Unit
 ) {
@@ -199,9 +235,10 @@ fun DiscoverShelfScreen(
         LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp)) {
-            items(entries, key = { it.key }) { title -> DiscoverPoster(title) { onOpenTitle(title) } }
+            val visible = entries.filter { mediaKind.isBlank() || it.kind == mediaKind }
+            items(visible, key = { it.key }) { title -> DiscoverPoster(title, Modifier.animateItem()) { onOpenTitle(title) } }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                if (loaded.loading || loaded.error != null || entries.isEmpty()) LoadMessage(loaded, "No titles in this collection yet.")
+                if (loaded.loading || loaded.error != null || visible.isEmpty() && !canLoadMore) LoadMessage(loaded, "No titles in this collection yet.")
                 else if (canLoadMore) OutlinedButton(onClick = { page++ }, modifier = Modifier.fillMaxWidth()) { Text("Load more") }
             }
         }

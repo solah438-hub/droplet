@@ -1,6 +1,7 @@
 package com.eclipsevault.droplet.service
 
 import com.eclipsevault.droplet.widget.TransferWidgets
+import com.eclipsevault.droplet.core.torrent.StalledRecovery
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -170,8 +171,26 @@ class TorrentService : Service() {
         serviceScope.launch {
             combine(app.torrentEngine.sessionStats, app.torrentEngine.torrents, ::Pair)
                 .collect { (stats, items) ->
-                    if (foregroundStarted && !isShuttingDown) TransferWidgets.telemetry(this@TorrentService, stats, items)
+                    if (foregroundStarted && !isShuttingDown) {
+                        app.transferAnalytics.sample(stats)
+                        TransferWidgets.telemetry(this@TorrentService, stats, items)
+                    }
                 }
+        }
+
+        serviceScope.launch {
+            val recovery = StalledRecovery()
+            while (true) {
+                val stats = app.torrentEngine.sessionStats.value
+                val active = connectivityManager.activeNetwork
+                val online = active?.let(connectivityManager::getNetworkCapabilities)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                val allowed = foregroundStarted && !isShuttingDown && settingsReady && latestSettings.autoRecoverStalled &&
+                    online && stats.isRunning && stats.pausedByRuleReason == null
+                recovery.next(app.torrentEngine.torrents.value, allowed, android.os.SystemClock.elapsedRealtime())
+                    ?.let(app.torrentEngine::recoverStalledTorrent)
+                delay(10_000)
+            }
         }
 
         serviceScope.launch {

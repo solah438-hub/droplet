@@ -158,7 +158,9 @@ data class SessionStatsUi(
     val primaryActiveHash: String? = null,
     val activeTransferSummary: String = "",
     val sessionTrafficBytes: Long = 0L,
-    val sessionGeneration: Long = 0L
+    val sessionGeneration: Long = 0L,
+    val sessionDownloadedBytes: Long = 0L,
+    val sessionUploadedBytes: Long = 0L
 )
 
 data class StorageOperationUi(val label: String, val progress: Float? = null)

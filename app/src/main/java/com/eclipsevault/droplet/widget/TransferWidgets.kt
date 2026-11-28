@@ -220,7 +220,7 @@ object TransferWidgets {
                 fun at(width: Float, height: Float): RemoteViews {
                     val layout = widgetLayout(size, width, height, fontScale)
                     return variants.getOrPut(layout) {
-                        renderTransferWidget(context, id, size, layout, config, state, theme, palette, frame, motionAllowed)
+                        renderTransferWidget(context, id, size, layout, config, state, theme, palette, frame)
                     }
                 }
                 manager.updateAppWidget(id, responsiveWidgetViews(options, size, ::at))

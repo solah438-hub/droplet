@@ -1731,6 +1731,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_MAX_DOWN_KIB] = bs.maxDownloadSpeedKiB
                     prefs[SettingsRepository.KEY_MAX_UP_KIB] = bs.maxUploadSpeedKiB
                     prefs[SettingsRepository.KEY_MAX_ACTIVE_DOWN] = bs.maxActiveDownloads
+                    prefs[SettingsRepository.KEY_AUTO_RECOVER_STALLED] = bs.autoRecoverStalled
                     prefs[SettingsRepository.KEY_MAX_ACTIVE_SEEDS] = bs.maxActiveSeeds
                     prefs[SettingsRepository.KEY_MAX_ACTIVE_TORRENTS] = bs.maxActiveTorrents
                     prefs[SettingsRepository.KEY_MAX_CONNECTIONS] = bs.maxConnections

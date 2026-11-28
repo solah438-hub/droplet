@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,9 +27,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,7 +44,9 @@ import kotlin.math.sin
 private data class LivingField(
     val setup: LivingAppearance,
     val elapsed: State<Float>,
-    val activeArt: MutableIntState
+    val activeArt: MutableIntState,
+    val viewport: State<IntSize>,
+    val viewportOrigin: State<Offset>
 )
 private val LocalLivingField = staticCompositionLocalOf<LivingField?> { null }
 private val LocalLivingBackdropVisible = staticCompositionLocalOf { false }
@@ -72,11 +79,14 @@ fun LivingThemeHost(
     val environment = motionEnvironment(inWindow && (wallpaperMotion || surfaceMotion), setup.adaptive)
     val wallpaperTime = livingClock(inWindow && wallpaperMotion && environment.blocked == null, setup.quality.frames, environment.animatorScale)
     val artTime = livingClock(inWindow && surfaceMotion && environment.blocked == null, 30, environment.animatorScale)
-    val field = if (styledSurfaces) LivingField(setup, artTime, activeArt) else null
+    val viewport = remember { mutableStateOf(IntSize.Zero) }
+    val viewportOrigin = remember { mutableStateOf(Offset.Zero) }
+    val field = if (styledSurfaces) LivingField(setup, artTime, activeArt, viewport, viewportOrigin) else null
     val backdropColor = MaterialTheme.colorScheme.background
     val dark = DropletThemeTokens.semantic.isDark
-    Box(modifier.background(backdropColor)
+    Box(modifier.background(backdropColor).onSizeChanged { viewport.value = it }
         .onGloballyPositioned {
+            viewportOrigin.value = it.positionInWindow()
             if (preview) {
                 val bounds = it.boundsInWindow()
                 inWindow = bounds.width > 0f && bounds.height > 0f
@@ -169,14 +179,30 @@ internal fun Modifier.livingSurfaceArt(
     background: Color,
     torrent: TorrentArtwork? = null,
     downloadRate: Long = 0,
-    uploadRate: Long = 0
+    uploadRate: Long = 0,
+    windowArtwork: Boolean = false
 ): Modifier {
     val field = LocalLivingField.current ?: return this
     val style = if (role == LivingRole.CARD) field.setup.cards else field.setup.panels
     if (style == LivingArtwork.OFF) return this
     var visible by remember { mutableStateOf(false) }
+    var windowOrigin by remember { mutableStateOf(Offset.Zero) }
     val setup = field.setup
-    val moving = style == LivingArtwork.LIVE && setup.surfaceCanMove() && torrent?.moves != false
+    var displayed by remember { mutableStateOf(torrent) }
+    val artworkFade = remember { Animatable(0f) }
+    LaunchedEffect(torrent, style, setup.noMotion) {
+        if (setup.noMotion || style != LivingArtwork.LIVE || torrent == null) {
+            displayed = torrent
+            artworkFade.snapTo(1f)
+        } else {
+            if (displayed != torrent) {
+                artworkFade.animateTo(0f, tween(115))
+                displayed = torrent
+            }
+            artworkFade.animateTo(1f, tween(160))
+        }
+    }
+    val moving = style == LivingArtwork.LIVE && setup.surfaceCanMove() && displayed?.moves != false
     val animated = moving && visible
     DisposableEffect(animated, field.activeArt) {
         if (animated) field.activeArt.intValue++
@@ -184,11 +210,11 @@ internal fun Modifier.livingSurfaceArt(
     }
     val theme = MaterialTheme.colorScheme
     val semantic = DropletThemeTokens.semantic
-    val pigment = torrent?.pigment(setup.palette, semantic, theme.outline) ?: setup.palette.primary
+    val pigment = displayed?.pigment(setup.palette, semantic, theme.outline) ?: setup.palette.primary
     val dark = semantic.isDark
-    val strength = (if (setup.highContrast) .055f else .22f) * (torrent?.strength ?: 1f)
-    val rate = remember(torrent, downloadRate, uploadRate) { torrent?.rate(downloadRate, uploadRate) ?: 0f }
-    val phase = remember(torrent, moving) { if (torrent?.moves == true && moving) TorrentArtworkPhase() else null }
+    val strength = (if (setup.highContrast) .055f else .22f) * (displayed?.strength ?: 1f)
+    val rate = remember(displayed, downloadRate, uploadRate) { displayed?.rate(downloadRate, uploadRate) ?: 0f }
+    val phase = remember(displayed, moving) { if (displayed?.moves == true && moving) TorrentArtworkPhase() else null }
     val alpha = remember(background, pigment, theme, setup.highContrast, setup.surface, strength, setup.artworkStrength) {
         val backgrounds = livingBackdrops(theme.background, dark, setup.highContrast).map { behind ->
             background.copy(alpha = minOf(background.alpha, livingSurfaceOpacity(setup.surface, setup.highContrast)))
@@ -200,28 +226,35 @@ internal fun Modifier.livingSurfaceArt(
     return onGloballyPositioned {
         val bounds = it.boundsInWindow()
         visible = bounds.width > 0f && bounds.height > 0f
+        if (windowArtwork) windowOrigin = it.positionInWindow()
     }.drawWithCache {
         val stops = listOf(pigment.copy(alpha = alpha), pigment.copy(alpha = 0f))
         val currentStops = listOf(stops[1], stops[0], stops[1])
         val travel = setup.travel * setup.sceneMotion.intensity
         onDrawBehind {
             if (size.width <= 0f || size.height <= 0f || alpha <= 0f) return@onDrawBehind
-            val art = if (torrent == null) {
+            val artwork = displayed
+            val windowSize = if (windowArtwork) field.viewport.value else IntSize.Zero
+            val art = if (artwork == null) {
                 val t = if (animated) field.elapsed.value else 0f
-                TorrentArtworkFrame(livingArtworkPosition(setup, t), .58f)
+                val position = livingArtworkPosition(setup, t)
+                if (windowArtwork) TorrentArtworkFrame(Offset(position.x, .44f + (position.y - .78f) * 2f), .95f)
+                else TorrentArtworkFrame(position, .58f)
             } else {
                 val time = if (animated && phase != null) phase.advance(field.elapsed.value, rate * setup.sceneMotion.speed) else 0f
-                torrent.frame(time, travel)
+                artwork.frame(time, travel)
             }
-            val center = Offset(size.width * art.center.x, size.height * art.center.y)
-            val radius = size.width * art.radius
+            val center = if (windowArtwork && windowSize.width > 0) {
+                Offset(windowSize.width * art.center.x, windowSize.height * art.center.y) + field.viewportOrigin.value - windowOrigin
+            } else Offset(size.width * art.center.x, size.height * art.center.y)
+            val radius = if (windowArtwork) max(size.width, windowSize.height * .60f) * art.radius else size.width * art.radius
             val brush = if (art.linear) {
                 val spread = Offset(radius, -size.height * .43f)
                 Brush.linearGradient(currentStops, start = center - spread, end = center + spread)
             } else {
                 Brush.radialGradient(stops, center = center, radius = radius)
             }
-            drawRect(brush)
+            drawRect(brush, alpha = if (artwork == null) 1f else artworkFade.value)
         }
     }
 }

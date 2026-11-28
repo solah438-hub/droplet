@@ -381,6 +381,15 @@ private data class TmdbEpisodeJson(
 class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(12, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 ) {
+    private var discoverCache: DiscoverDiskCache? = null
+
+    internal fun withDiscoverCache(directory: java.io.File): TmdbClient = apply {
+        discoverCache = DiscoverDiskCache(directory)
+    }
+
+    private fun discoverGet(url: String, credential: String, ttl: Long): String =
+        discoverCache?.readThrough(url, credential, ttl) { executeGet(url, credential) }
+            ?: executeGet(url, credential)
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
@@ -424,8 +433,9 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
         require(apiKey.isNotBlank()) { "Add a TMDB key in Media & playback to open Discover." }
         val url = "https://api.themoviedb.org/3/".toHttpUrl().newBuilder()
             .addPathSegments(path).addQueryParameter("language", "en-US").addQueryParameter("include_adult", "false")
-            .apply { parameters.forEach { (key, value) -> addQueryParameter(key, value) } }.build()
-        executeGet(url.toString(), apiKey)
+            .apply { parameters.toSortedMap().forEach { (key, value) -> addQueryParameter(key, value) } }.build()
+        val ttl = if (path.startsWith("trending/")) 3 * 60 * 60_000L else 24 * 60 * 60_000L
+        discoverGet(url.toString(), apiKey, ttl)
     }
 
     suspend fun searchAndFetchDetails(
@@ -529,26 +539,28 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
 
     suspend fun fetchFullMediaDetails(
         id: Int,
-        mediaType: String
+        mediaType: String,
+        cacheDiscover: Boolean = false
     ): Result<TmdbMediaFullDetails> = withContext(Dispatchers.IO) {
         runCatching {
             val apiKey = effectiveApiKey()
             require(apiKey.isNotEmpty()) { "TMDB API key not configured" }
             if (mediaType.equals("TV Series", ignoreCase = true) || mediaType.equals("tv", ignoreCase = true)) {
-                fetchFullTvDetails(id, apiKey)
+                fetchFullTvDetails(id, apiKey, cacheDiscover)
             } else {
-                fetchFullMovieDetails(id, apiKey)
+                fetchFullMovieDetails(id, apiKey, cacheDiscover)
             }
         }
     }
 
-    private fun fetchFullMovieDetails(movieId: Int, apiKey: String): TmdbMediaFullDetails {
+    private fun fetchFullMovieDetails(movieId: Int, apiKey: String, cacheDiscover: Boolean): TmdbMediaFullDetails {
         val url = "https://api.themoviedb.org/3/movie/$movieId".toHttpUrl().newBuilder()
 
             .addQueryParameter("append_to_response", "credits,keywords,videos,release_dates")
             .addQueryParameter("language", "en-US")
             .build()
-        val detail = json.decodeFromString<TmdbMovieDetailsResponse>(executeGet(url.toString(), apiKey))
+        val body = if (cacheDiscover) discoverGet(url.toString(), apiKey, 86_400_000L) else executeGet(url.toString(), apiKey)
+        val detail = json.decodeFromString<TmdbMovieDetailsResponse>(body)
         val usCert = detail.releaseDates?.results
             ?.firstOrNull { it.iso.equals("US", ignoreCase = true) }
             ?.releaseDates
@@ -661,13 +673,14 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
         )
     }
 
-    private fun fetchFullTvDetails(tvId: Int, apiKey: String): TmdbMediaFullDetails {
+    private fun fetchFullTvDetails(tvId: Int, apiKey: String, cacheDiscover: Boolean): TmdbMediaFullDetails {
         val url = "https://api.themoviedb.org/3/tv/$tvId".toHttpUrl().newBuilder()
 
             .addQueryParameter("append_to_response", "credits,keywords,videos,content_ratings,external_ids")
             .addQueryParameter("language", "en-US")
             .build()
-        val detail = json.decodeFromString<TmdbTvDetailsResponse>(executeGet(url.toString(), apiKey))
+        val body = if (cacheDiscover) discoverGet(url.toString(), apiKey, 86_400_000L) else executeGet(url.toString(), apiKey)
+        val detail = json.decodeFromString<TmdbTvDetailsResponse>(body)
         val usCert = detail.contentRatings?.results
             ?.firstOrNull { it.iso.equals("US", ignoreCase = true) }
             ?.rating

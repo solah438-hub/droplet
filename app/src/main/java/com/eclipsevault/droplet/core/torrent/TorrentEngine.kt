@@ -7,6 +7,11 @@ import android.util.Log
 import com.eclipsevault.droplet.core.AppIdentity
 import com.eclipsevault.droplet.core.network.NetworkDiagnostics
 import com.eclipsevault.droplet.core.storage.StorageUtils
+import com.eclipsevault.droplet.core.storage.StorageTransfer
+import com.eclipsevault.droplet.core.storage.StorageReport
+import com.eclipsevault.droplet.core.storage.StorageCleanupFile
+import com.eclipsevault.droplet.core.storage.StorageCleanupResult
+import com.eclipsevault.droplet.core.storage.cleanupFiles
 import com.eclipsevault.droplet.data.db.TorrentMetaEntity
 import com.eclipsevault.droplet.data.repository.TorrentRepository
 import com.eclipsevault.droplet.data.settings.DropletSettings
@@ -1577,6 +1582,16 @@ class TorrentEngine(
         }
     }
 
+    internal fun recoverStalledTorrent(infoHash: String) {
+        scope.launch {
+            if (vpnBlocked || pausedByRuleReason != null || desiredPausedMap[infoHash] == true) return@launch
+            val item = _torrents.value.firstOrNull { it.infoHash == infoHash } ?: return@launch
+            if (item.downloadSpeedBytes > 0L || item.errorMessage != null ||
+                item.state !in listOf(TorrentState.METADATA, TorrentState.DOWNLOADING)) return@launch
+            runCatching { findHandle(infoHash)?.forceReannounce() }
+        }
+    }
+
     fun boostPeerDiscovery(infoHash: String) {
         scope.launch {
             val h = findHandle(infoHash) ?: return@launch
@@ -1809,6 +1824,52 @@ class TorrentEngine(
     fun getTorrentFileBytes(infoHash: String): ByteArray? {
         val cached = File(resumeDir, "$infoHash.torrent")
         return if (cached.exists()) cached.readBytes() else null
+    }
+
+    internal suspend fun storageReport(): StorageReport = withContext(engineDispatcher) {
+        val records = repository.getAllTorrents()
+        val measured = records.map { record ->
+            val root = record.savePath.takeIf { it.isNotBlank() }?.let(::File)
+            val files = findHandle(record.infoHash)?.let { handle ->
+                val info = runCatching { handle.torrentFile() }.getOrNull()
+                try { readFilesSafe(handle, info) } finally { keepAlive(info) }
+            }.orEmpty().ifEmpty {
+                runCatching { getTorrentFileBytes(record.infoHash)?.let { parseTorrentBytes(it).getOrThrow().files } }
+                    .getOrNull().orEmpty()
+            }
+            val sizes = files.mapNotNull { item ->
+                val parent = root ?: return@mapNotNull null
+                runCatching {
+                    File(parent, item.path).takeIf { it.isFile && StorageUtils.isInsideDirectory(it, parent) }
+                        ?.canonicalFile
+                }.getOrNull()
+            }.distinct()
+            val unavailable = record.downloadedBytes > 0L && (root?.isDirectory != true || files.isNotEmpty() && sizes.isEmpty())
+            val estimate = files.isEmpty() && !unavailable
+            StorageTransfer(record.name, record.savePath, if (estimate) record.downloadedBytes.coerceAtLeast(0L) else sizes.sumOf(File::length),
+                record.progress >= 1f, unavailable, estimate, record.safExported)
+        }
+        val freeByFolder = measured.map { it.folder }.distinct().associateWith { path ->
+            if (path.isNotBlank() && File(path).isDirectory) StorageUtils.getStorageFreeSpaceBytes(path) else -1L
+        }
+        StorageReport(measured, storageCleanupCandidates(records.mapTo(mutableSetOf()) { it.infoHash }), freeByFolder)
+    }
+
+    internal suspend fun cleanStorage(selection: List<StorageCleanupFile>): StorageCleanupResult = withContext(engineDispatcher) {
+        val allowed = storageCleanupCandidates(repository.getAllTorrents().mapTo(mutableSetOf()) { it.infoHash }).toSet()
+        val removed = selection.distinct().filter { it in allowed && runCatching { File(it.path).delete() }.getOrDefault(false) }
+        StorageCleanupResult(removed.size, removed.sumOf { it.bytes }, selection.distinct().size - removed.size)
+    }
+
+    private fun storageCleanupCandidates(knownHashes: Set<String>): List<StorageCleanupFile> {
+        val limit = System.currentTimeMillis() - 24 * 60 * 60_000L
+        val inUse = knownHashes + storedHashAliases.keys + storedHashAliases.values
+        return cleanupFiles(resumeDir, "Unused torrent metadata") {
+            it.extension in setOf("torrent", "resume") && it.nameWithoutExtension.matches(Regex("(?:[0-9a-f]{40}|[0-9a-f]{64})")) &&
+                it.nameWithoutExtension !in inUse && it.lastModified() in 1 until limit
+        } + cleanupFiles(context.cacheDir.resolve("discover_metadata"), "Discover metadata") {
+            it.extension == "json" && it.nameWithoutExtension.matches(Regex("[0-9a-f]{64}"))
+        }
     }
 
     suspend fun resolveTorrentFile(infoHash: String, fileIndex: Int): File? = withContext(engineDispatcher) {
@@ -2217,6 +2278,8 @@ class TorrentEngine(
             sm != null && running && (sm.swig()?.is_listening == true)
         }.getOrDefault(false)
 
+        val downloaded = if (running && sm != null) runCatching { sm.totalDownload().coerceAtLeast(0L) }.getOrDefault(0L) else 0L
+        val uploaded = if (running && sm != null) runCatching { sm.totalUpload().coerceAtLeast(0L) }.getOrDefault(0L) else 0L
         _sessionStats.value = SessionStatsUi(
             isRunning = running,
             downloadRateBytes = totalDown,
@@ -2234,10 +2297,10 @@ class TorrentEngine(
             engineError = engineInitError,
             primaryActiveHash = primaryHash,
             activeTransferSummary = activeSummary,
-            sessionTrafficBytes = if (running && sm != null) {
-                runCatching { (sm.totalDownload() + sm.totalUpload()).coerceAtLeast(0L) }.getOrDefault(0L)
-            } else 0L,
-            sessionGeneration = sessionGeneration
+            sessionTrafficBytes = downloaded + uploaded,
+            sessionGeneration = sessionGeneration,
+            sessionDownloadedBytes = downloaded,
+            sessionUploadedBytes = uploaded
         )
 
         val watched = _selectedHashForDetails.value

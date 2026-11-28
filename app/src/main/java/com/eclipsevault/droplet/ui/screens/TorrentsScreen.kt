@@ -134,6 +134,7 @@ import com.eclipsevault.droplet.ui.components.ConfirmDeleteTorrentDialog
 import com.eclipsevault.droplet.ui.components.FloatingNavFooterSpacer
 import com.eclipsevault.droplet.ui.components.QuickBandwidthDialog
 import com.eclipsevault.droplet.ui.components.TorrentCard
+import com.eclipsevault.droplet.ui.components.fieldMotion
 import com.eclipsevault.droplet.ui.theme.DropletThemeTokens
 import com.eclipsevault.droplet.ui.theme.MonoTelemetryStyle
 
@@ -456,6 +457,7 @@ fun TorrentsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .fieldMotion()
                                 .testTag("search_torrents_field")
                         )
                     }

@@ -115,6 +115,7 @@ data class DropletSettings(
     val maxDownloadSpeedKiB: Int = 0, // 0 = unlimited
     val maxUploadSpeedKiB: Int = 0,
     val maxActiveDownloads: Int = 4,
+    val autoRecoverStalled: Boolean = false,
     val maxActiveSeeds: Int = 4,
     val maxActiveTorrents: Int = 8,
     val maxConnections: Int = 200,
@@ -242,6 +243,7 @@ class SettingsRepository(private val context: Context) {
                 maxDownloadSpeedKiB = prefs[KEY_MAX_DOWN_KIB] ?: 0,
                 maxUploadSpeedKiB = prefs[KEY_MAX_UP_KIB] ?: 0,
                 maxActiveDownloads = prefs[KEY_MAX_ACTIVE_DOWN] ?: 4,
+                autoRecoverStalled = prefs[KEY_AUTO_RECOVER_STALLED] ?: false,
                 maxActiveSeeds = prefs[KEY_MAX_ACTIVE_SEEDS] ?: 4,
                 maxActiveTorrents = prefs[KEY_MAX_ACTIVE_TORRENTS] ?: 8,
                 maxConnections = prefs[KEY_MAX_CONNECTIONS] ?: 200,
@@ -351,6 +353,7 @@ class SettingsRepository(private val context: Context) {
         val KEY_MAX_DOWN_KIB = intPreferencesKey("max_down_kib")
         val KEY_MAX_UP_KIB = intPreferencesKey("max_up_kib")
         val KEY_MAX_ACTIVE_DOWN = intPreferencesKey("max_active_down")
+        val KEY_AUTO_RECOVER_STALLED = booleanPreferencesKey("auto_recover_stalled")
         val KEY_MAX_ACTIVE_SEEDS = intPreferencesKey("max_active_seeds")
         val KEY_MAX_ACTIVE_TORRENTS = intPreferencesKey("max_active_torrents")
         val KEY_MAX_CONNECTIONS = intPreferencesKey("max_connections")

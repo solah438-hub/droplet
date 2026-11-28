@@ -103,6 +103,8 @@ import com.eclipsevault.droplet.ui.navigation.RssFeedsRoute
 import com.eclipsevault.droplet.ui.navigation.SettingsCategories
 import com.eclipsevault.droplet.ui.navigation.SettingsCategoryRoute
 import com.eclipsevault.droplet.ui.navigation.SettingsRoute
+import com.eclipsevault.droplet.ui.navigation.StorageDashboardRoute
+import com.eclipsevault.droplet.ui.navigation.TransferAnalyticsRoute
 import com.eclipsevault.droplet.ui.navigation.TorrentDetailRoute
 import com.eclipsevault.droplet.ui.navigation.DirectDownloadsRoute
 import com.eclipsevault.droplet.ui.screens.DirectDownloadsScreen
@@ -121,6 +123,8 @@ import com.eclipsevault.droplet.ui.screens.RssFeedsScreen
 import com.eclipsevault.droplet.ui.screens.SettingsCategoryScreen
 import com.eclipsevault.droplet.ui.screens.DesktopHandoffActivity
 import com.eclipsevault.droplet.ui.screens.SettingsHubScreen
+import com.eclipsevault.droplet.ui.screens.StorageDashboardScreen
+import com.eclipsevault.droplet.ui.screens.TransferAnalyticsScreen
 import com.eclipsevault.droplet.ui.screens.UpdatesActivity
 import com.eclipsevault.droplet.ui.screens.TorrentDetailActions
 import com.eclipsevault.droplet.ui.screens.TorrentDetailsScreen
@@ -896,7 +900,7 @@ private fun DropletAppShell(
                                 shelves = viewModel.discoverShelves, watchlist = discoverWatchlist,
                                 load = viewModel::discoverShelf,
                                 onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) },
-                                onOpenShelf = { navController.navigate(DiscoverShelfRoute(it.id)) },
+                                onOpenShelf = { shelf, kind -> navController.navigate(DiscoverShelfRoute(shelf.id, kind)) },
                                 onSearch = { navController.navigate(TorrentSearchRoute) }
                             )
                         }
@@ -905,7 +909,7 @@ private fun DropletAppShell(
                             if (!discoverConfigured) return@composable
                             val route = entry.toRoute<DiscoverShelfRoute>()
                             viewModel.discoverShelves.firstOrNull { it.id == route.id }?.let { shelf ->
-                                DiscoverShelfScreen(shelf, discoverWatchlist, viewModel::discoverShelf,
+                                DiscoverShelfScreen(shelf, discoverWatchlist, viewModel::discoverShelf, mediaKind = route.mediaKind,
                                     onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) },
                                     onBack = { navController.popBackStack() })
                             }
@@ -944,8 +948,18 @@ private fun DropletAppShell(
                                 onOpenCategory = { cat -> navController.navigate(SettingsCategoryRoute(cat)) },
                                 onOpenChangelog = { navController.navigate(ChangelogRoute) },
                                 onOpenUpdates = { context.startActivity(Intent(context, UpdatesActivity::class.java)) },
-                                onOpenDesktop = { context.startActivity(Intent(context, DesktopHandoffActivity::class.java)) }
+                                onOpenDesktop = { context.startActivity(Intent(context, DesktopHandoffActivity::class.java)) },
+                                onOpenStorageDashboard = { navController.navigate(StorageDashboardRoute) },
+                                onOpenTransferAnalytics = { navController.navigate(TransferAnalyticsRoute) }
                             )
+                        }
+
+                        composable<StorageDashboardRoute> {
+                            StorageDashboardScreen(context.applicationContext as DropletApplication) { navController.popBackStack() }
+                        }
+
+                        composable<TransferAnalyticsRoute> {
+                            TransferAnalyticsScreen(context.applicationContext as DropletApplication) { navController.popBackStack() }
                         }
 
                         composable<SettingsCategoryRoute> { entry ->

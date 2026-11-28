@@ -77,6 +77,7 @@ Droplet uses the TMDB API and is unaffiliated with TMDB.
 
 - Inspect metadata, transfer state, download and upload history, files, trackers, peers, and pieces. **Pieces** shows verification totals and a paged availability map, including the range covered by the available snapshot.
 - Open **Transfer Health** for diagnostics. Add, remove, or reannounce trackers, boost peer discovery, connect to a peer manually, and persist IP bans.
+- Enable optional stalled-transfer recovery in **Settings → Bandwidth & queue**. Droplet requests fresh peers after sustained inactivity and backs off between attempts.
 - Search for related releases and reuse matching, hash-verified v1 pieces between compatible public torrents. Re-adding duplicate torrent metadata can merge trackers.
 - Set custom default trackers or use public tracker presets. Control DHT, peer exchange, local discovery, WebTorrent tracker discovery, UPnP, and uTP in network settings.
 
@@ -99,6 +100,7 @@ Droplet uses the TMDB API and is unaffiliated with TMDB.
 - Preview RSS rules, then use regular expressions to auto-add matching entries. Import `.torrent` files from a watch folder and optionally remove the source after import.
 - Enable a separate HTTP and HTTPS download queue managed by Android.
 - Back up settings, the torrent queue, and file priorities to JSON. Remap download folders during restore.
+- Check folder-level disk usage and unavailable downloads in **Storage dashboard**. Review cached files before removing them. **Transfer analytics** shows recent and monthly transfer totals by network type and exports CSV.
 - Pair with a compatible desktop or NAS over HTTPS. Send torrent metadata and file priorities, then follow the remote job from Android. [Read the desktop server contract.](DESKTOP_HANDOFF.md)
 
 ### Appearance and home-screen widgets

@@ -18,7 +18,7 @@ data object RssFeedsRoute
 data object DiscoverRoute
 
 @Serializable
-data class DiscoverShelfRoute(val id: String)
+data class DiscoverShelfRoute(val id: String, val mediaKind: String = "")
 
 @Serializable
 data class DiscoverTitleRoute(val kind: String, val id: Int)
@@ -37,6 +37,12 @@ data class SettingsCategoryRoute(val category: String)
 
 @Serializable
 data object ChangelogRoute
+
+@Serializable
+data object StorageDashboardRoute
+
+@Serializable
+data object TransferAnalyticsRoute
 
 object SettingsCategories {
     const val GENERAL = "general"

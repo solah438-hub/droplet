@@ -17,8 +17,8 @@ android {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 20
-    versionName = "1.9.5"
+    versionCode = 21
+    versionName = "1.10.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -68,6 +68,8 @@ android {
     compose = true
     buildConfig = true
   }
+  // Compress native APK entries while retaining the same libraries for every ABI.
+  packaging.jniLibs.useLegacyPackaging = true
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
