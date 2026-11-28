@@ -1288,8 +1288,8 @@ private fun TmdbFoundContent(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.20f),
-                                    cardSurface.copy(alpha = 0.65f),
+                                    cardSurface.copy(alpha = 0.88f),
+                                    cardSurface.copy(alpha = 0.94f),
                                     cardSurface
                                 )
                             )

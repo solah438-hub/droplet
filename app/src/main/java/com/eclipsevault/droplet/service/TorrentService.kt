@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.service
 
+import com.eclipsevault.droplet.widget.TransferWidgets
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -163,6 +164,13 @@ class TorrentService : Service() {
                             )
                         }
                     }
+                }
+        }
+
+        serviceScope.launch {
+            combine(app.torrentEngine.sessionStats, app.torrentEngine.torrents, ::Pair)
+                .collect { (stats, items) ->
+                    if (foregroundStarted && !isShuttingDown) TransferWidgets.telemetry(this@TorrentService, stats, items)
                 }
         }
 
@@ -377,6 +385,7 @@ class TorrentService : Service() {
     }
 
     private fun performShutdown() {
+        TransferWidgets.stopped(this)
         isShuttingDown = true
         foregroundStarted = false
         releaseCpuLock()
@@ -393,6 +402,7 @@ class TorrentService : Service() {
     override fun onDestroy() {
         isShuttingDown = true
         foregroundStarted = false
+        TransferWidgets.stopped(this)
         if (activeInstance === this) {
             activeInstance = null
         }

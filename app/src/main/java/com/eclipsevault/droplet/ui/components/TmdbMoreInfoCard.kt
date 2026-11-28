@@ -187,8 +187,8 @@ fun TmdbMoreInfoFullscreenCard(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color.Black.copy(alpha = 0.42f),
-                                            bg.copy(alpha = 0.45f),
+                                            bg.copy(alpha = 0.88f),
+                                            bg.copy(alpha = 0.94f),
                                             bg
                                         )
                                     )
@@ -939,7 +939,7 @@ private fun VideoLinkChip(
                 Text(
                     text = "${video.type} • ${video.site}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
         }

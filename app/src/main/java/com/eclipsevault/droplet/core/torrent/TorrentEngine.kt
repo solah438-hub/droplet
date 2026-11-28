@@ -1238,10 +1238,12 @@ class TorrentEngine(
         request.outputTorrentFile
     }
 
-    fun pauseTorrent(infoHash: String) {
+    fun pauseTorrent(infoHash: String) { pauseTorrentJob(infoHash) }
+
+    private fun pauseTorrentJob(infoHash: String): kotlinx.coroutines.Job {
         desiredPausedMap[infoHash] = true
         forceStartMap[infoHash] = false
-        scope.launch {
+        return scope.launch {
             repository.updatePaused(infoHash, true)
             repository.updateForceStart(infoHash, false)
             findHandle(infoHash)?.let { h ->
@@ -1252,9 +1254,11 @@ class TorrentEngine(
         }
     }
 
-    fun resumeTorrent(infoHash: String) {
+    fun resumeTorrent(infoHash: String) { resumeTorrentJob(infoHash) }
+
+    private fun resumeTorrentJob(infoHash: String): kotlinx.coroutines.Job {
         desiredPausedMap[infoHash] = false
-        scope.launch {
+        return scope.launch {
             repository.updatePaused(infoHash, false)
             val isForced = forceStartMap[infoHash] ?: repository.getTorrent(infoHash)?.forceStart ?: false
             if (!isRulePaused(isForced)) {
@@ -1442,8 +1446,10 @@ class TorrentEngine(
         }
     }
 
-    fun pauseAll() {
-        scope.launch {
+    fun pauseAll() { pauseAllJob() }
+
+    private fun pauseAllJob(): kotlinx.coroutines.Job {
+        return scope.launch {
             runCatching {
                 val all = repository.getAllTorrents()
                 all.forEach {
@@ -1464,8 +1470,10 @@ class TorrentEngine(
         }
     }
 
-    fun resumeAll() {
-        scope.launch {
+    fun resumeAll() { resumeAllJob() }
+
+    private fun resumeAllJob(): kotlinx.coroutines.Job {
+        return scope.launch {
             runCatching {
                 val all = repository.getAllTorrents()
                 all.forEach {
@@ -1487,6 +1495,13 @@ class TorrentEngine(
                 pollSessionSnapshot(1)
             }
         }
+    }
+
+    internal fun applyWidgetTransferAction(infoHash: String?, resume: Boolean): kotlinx.coroutines.Job = when {
+        infoHash == null && resume -> resumeAllJob()
+        infoHash == null -> pauseAllJob()
+        resume -> resumeTorrentJob(infoHash)
+        else -> pauseTorrentJob(infoHash)
     }
 
     fun removeTorrent(infoHash: String, deleteFiles: Boolean) {

@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.9.0] - 2026-11-28 — Baa
+
+- Added three Android widgets with live transfer updates, pause and resume controls, and per-widget title privacy.
+- Improved Living Theme text contrast, including status labels, menu and dialog colors, and text over artwork.
+
 ## [1.8.0] - 2026-11-28 — Raa
 
 - Added optional Living Theme with three vector scenes, independent artwork and wallpaper controls, and a preview before applying changes.

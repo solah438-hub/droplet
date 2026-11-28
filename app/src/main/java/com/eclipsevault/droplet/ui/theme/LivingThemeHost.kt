@@ -168,12 +168,7 @@ private fun livingClock(playing: Boolean, fps: Int, durationScale: Float): State
 @Composable
 internal fun livingSurfaceColor(base: Color): Color {
     val setup = LocalLivingField.current?.setup ?: return base
-    if (setup.highContrast) return base
-    return base.copy(alpha = when (setup.surface) {
-        LivingSurface.SOLID -> 1f
-        LivingSurface.SOFT -> .97f
-        LivingSurface.GLASS -> .92f
-    })
+    return base.copy(alpha = minOf(base.alpha, livingSurfaceOpacity(setup.surface, setup.highContrast)))
 }
 
 @Composable
@@ -190,16 +185,16 @@ internal fun Modifier.livingSurfaceArt(role: LivingRole, background: Color): Mod
     val origin = remember { mutableStateOf(Offset.Zero) }
     val theme = MaterialTheme.colorScheme
     val pigment = field.setup.palette.primary
-    val base = background.compositeOver(theme.background)
-    val strength = if (field.setup.highContrast) .04f else .12f
-    val floor = minOf(4.5f, contrast(theme.onSurface, base), contrast(theme.onSurfaceVariant, base))
-    val alpha = remember(base, pigment, theme.onSurface, theme.onSurfaceVariant, strength, field.setup.artworkStrength) {
-        var cap = strength * field.setup.artworkStrength
-        repeat(7) {
-            val mixed = pigment.copy(alpha = cap).compositeOver(base)
-            if (contrast(theme.onSurface, mixed) < floor || contrast(theme.onSurfaceVariant, mixed) < floor) cap *= .5f
+    val dark = DropletThemeTokens.semantic.isDark
+    val setup = field.setup
+    val strength = if (setup.highContrast) .035f else .12f
+    val alpha = remember(background, pigment, theme, setup.highContrast, setup.surface, strength, setup.artworkStrength) {
+        val backgrounds = livingBackdrops(theme.background, dark, setup.highContrast).map { behind ->
+            background.copy(alpha = minOf(background.alpha, livingSurfaceOpacity(setup.surface, setup.highContrast)))
+                .compositeOver(behind)
         }
-        cap
+        maximumArtworkAlpha(pigment, backgrounds, listOf(theme.onSurface, theme.onSurfaceVariant, theme.primary,
+            theme.secondary, theme.tertiary, theme.error), strength * setup.artworkStrength)
     }
     return onGloballyPositioned {
         origin.value = it.positionInRoot()
@@ -256,8 +251,7 @@ private fun LivingWallpaperCanvas(setup: LivingAppearance, dark: Boolean, base: 
         Brush.verticalGradient(listOf(lerp(neutral, lift, setup.brightness * .45f),
             lerp(neutral, scene.secondary, .38f), neutral), startY = 0f, endY = 1440f)
     }
-    val shade = if (setup.highContrast) .86f + setup.shading * .14f
-        else (if (dark) .58f else .69f) + setup.shading * (if (dark) .42f else .31f)
+    val shade = livingWallpaperShade(dark, setup.highContrast, setup.shading)
     val motion = setup.sceneMotion
     Canvas(modifier) {
         val t = if (setup.wallpaper == LivingWallpaper.LIVE) time.value else 0f

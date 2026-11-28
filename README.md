@@ -29,6 +29,10 @@ The [desktop integration contract](DESKTOP_HANDOFF.md) describes the server requ
 
 Add your TMDB credential under **Settings → Media & playback** to browse films and series. Save titles with the bookmark button. The local watchlist and completed torrents that Droplet matches on TMDB seed the recommendations row. **Find torrents** opens public search, which works with or without a TMDB key.
 
+## Home-screen widgets
+
+> Open your launcher’s widget picker and find **Droplet**. Choose transfer speeds (2×2), a pinned torrent (4×2), or the queue (4×4). Open the widget’s gear to change its privacy or pin a torrent. Live values come from Droplet’s running transfer service, and the status shows the last refresh time.
+
 ## Optional features
 
 - Open **Settings → Living Theme** to preview a custom palette, static or animated wallpaper, and independent card and panel artwork. The feature starts off.

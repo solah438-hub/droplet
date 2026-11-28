@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Raa"
+    const val VERSION_CODENAME = "Baa"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.8.0", versionCode = 14, releaseDate = "2026-11-28", codename = "Raa", isCurrent = true,
+            versionName = "1.9.0", versionCode = 15, releaseDate = "2026-11-28", codename = "Baa", isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(ReleaseCategoryType.NEW, listOf("Three Android home-screen widgets for active transfers, pinned torrent progress and the queue with pause and resume controls.")),
+                ReleaseCategory(ReleaseCategoryType.FIXED, listOf("Strengthened Living Theme text contrast across palettes, wallpaper and translucent surfaces."))
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.8.0", versionCode = 14, releaseDate = "2026-11-28", codename = "Raa", isCurrent = false,
             categories = listOf(
                 ReleaseCategory(ReleaseCategoryType.NEW, listOf("Optional Living Theme with three vector scenes, a live preview, and separate wallpaper and surface motion controls.")),
                 ReleaseCategory(ReleaseCategoryType.FIXED, listOf("Polished Discover posters and fixed year clipping.", "Restrict Torrent Details setup to first installation."))

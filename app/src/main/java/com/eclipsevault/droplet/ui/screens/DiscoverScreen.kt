@@ -110,7 +110,8 @@ private fun DiscoverHero(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) ->
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                     0f to Color(0x14000000), 0.35f to Color(0x12000000), 1f to Color(0xFF060B12)
                 )))
-                Column(Modifier.align(Alignment.BottomStart).padding(20.dp).widthIn(max = 420.dp),
+                Column(Modifier.align(Alignment.BottomStart).padding(13.dp).widthIn(max = 420.dp)
+                    .clip(RoundedCornerShape(17.dp)).background(Color(0xD4060B12)).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(shape = RoundedCornerShape(8.dp), color = Color(0xBF102438)) {
                         val kind = if (title.isSeries) "Series" else "Film"

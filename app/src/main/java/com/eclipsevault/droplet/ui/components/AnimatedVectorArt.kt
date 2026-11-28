@@ -92,7 +92,7 @@ fun DropletSplashOverlay(visible: Boolean, onDismissFinished: () -> Unit, modifi
             )
             if (!landscape) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Transparent, 0.62f to Color.Transparent, 1f to LaunchBackground
+                    0f to Color.Transparent, 0.58f to Color.Transparent, 0.77f to LaunchBackground.copy(alpha = 0.88f), 1f to LaunchBackground
                 )))
             }
             Column(

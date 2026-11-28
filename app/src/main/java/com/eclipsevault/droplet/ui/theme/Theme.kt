@@ -14,6 +14,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -192,7 +193,9 @@ fun DropletTheme(
     val useDark = isDropletDarkTheme(themeMode)
 
     val colorScheme = when {
-        livingAppearance.enabled -> livingColorScheme(if (useDark) DarkColors else LightColors, livingAppearance, useDark, themeMode == AppThemeMode.BLACK)
+        livingAppearance.enabled -> remember(useDark, themeMode, livingAppearance.palette, livingAppearance.highContrast) {
+            livingColorScheme(if (useDark) DarkColors else LightColors, livingAppearance, useDark, themeMode == AppThemeMode.BLACK)
+        }
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -219,7 +222,10 @@ fun DropletTheme(
         else -> LightColors
     }
 
-    val semantic = if (useDark) DarkSemanticColors else LightSemanticColors
+    val baseSemantic = if (useDark) DarkSemanticColors else LightSemanticColors
+    val semantic = if (livingAppearance.enabled) remember(colorScheme, baseSemantic, livingAppearance.highContrast) {
+        livingSemanticColors(baseSemantic, colorScheme, livingAppearance.highContrast)
+    } else baseSemantic
 
     CompositionLocalProvider(LocalDropletSemanticColors provides semantic) {
         MaterialTheme(
@@ -231,7 +237,7 @@ fun DropletTheme(
     }
 }
 
-private fun livingColorScheme(base: ColorScheme, setup: LivingAppearance, dark: Boolean, black: Boolean): ColorScheme {
+internal fun livingColorScheme(base: ColorScheme, setup: LivingAppearance, dark: Boolean, black: Boolean): ColorScheme {
     val palette = setup.palette
     val neutral = if (dark) Color(0xFF0C1018) else Color(0xFFFCFCFE)
     val text = if (dark) Color(0xFFF0F4FA) else Color(0xFF111C29)
@@ -240,7 +246,7 @@ private fun livingColorScheme(base: ColorScheme, setup: LivingAppearance, dark: 
     fun accent(seed: Color) = lerp(seed, if (dark) Color.White else Color(0xFF09101C), if (dark) .47f else .65f)
     fun container(seed: Color) = lerp(canvas, seed, if (dark) .26f else .20f)
     fun surface(tint: Float) = lerp(canvas, if (dark) Color(0xFFC2D2E9) else palette.primary, tint)
-    return base.copy(
+    val authored = base.copy(
         primary = accent(palette.primary), onPrimary = if (dark) Color(0xFF0C1520) else Color.White,
         primaryContainer = container(palette.primary), onPrimaryContainer = text,
         secondary = accent(palette.secondary), onSecondary = if (dark) Color(0xFF0C1520) else Color.White,
@@ -254,5 +260,24 @@ private fun livingColorScheme(base: ColorScheme, setup: LivingAppearance, dark: 
         outline = lerp(canvas, supporting, if (setup.highContrast) .84f else .65f),
         outlineVariant = lerp(canvas, supporting, if (setup.highContrast) .65f else .35f),
         surfaceTint = accent(palette.primary)
+    )
+    val surfaces = neutralTextSurfaces(authored, dark, setup.highContrast)
+    val goal = if (setup.highContrast) 7f else 4.6f
+    val primary = readableForeground(authored.primary, surfaces, goal)
+    val secondary = readableForeground(authored.secondary, surfaces, goal)
+    val tertiary = readableForeground(authored.tertiary, surfaces, goal)
+    val error = readableForeground(authored.error, surfaces, goal)
+    fun on(color: Color, surface: Color) = readableForeground(color, listOf(surface), goal)
+    fun content(color: Color) = readableForeground(color, surfaces, goal)
+    return authored.copy(
+        primary = primary, secondary = secondary, tertiary = tertiary, error = error,
+        onPrimary = on(authored.onPrimary, primary), onSecondary = on(authored.onSecondary, secondary),
+        onTertiary = on(authored.onTertiary, tertiary), onError = on(authored.onError, error),
+        onPrimaryContainer = on(text, authored.primaryContainer), onSecondaryContainer = on(text, authored.secondaryContainer),
+        onTertiaryContainer = on(text, authored.tertiaryContainer), onErrorContainer = on(authored.onErrorContainer, authored.errorContainer),
+        onBackground = content(text), onSurface = content(text), onSurfaceVariant = content(supporting),
+        inverseOnSurface = on(authored.inverseOnSurface, authored.inverseSurface),
+        inversePrimary = on(authored.inversePrimary, authored.inverseSurface),
+        surfaceTint = primary
     )
 }

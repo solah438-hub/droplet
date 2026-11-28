@@ -101,6 +101,26 @@
         <activity android:name=".ui.screens.UpdatesActivity" android:exported="false" />
         <activity android:name=".ui.screens.DesktopHandoffActivity" android:exported="false" />
 
+        <receiver android:name=".widget.CompactTransferWidget" android:exported="false" android:label="@string/widget_compact_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_compact" />
+        </receiver>
+
+        <receiver android:name=".widget.PinnedTransferWidget" android:exported="false" android:label="@string/widget_pinned_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_pinned" />
+        </receiver>
+
+        <receiver android:name=".widget.QueueTransferWidget" android:exported="false" android:label="@string/widget_queue_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_queue" />
+        </receiver>
+
+        <receiver android:name=".widget.TransferWidgetActionReceiver" android:exported="false" />
+        <activity android:name=".widget.WidgetSettingsActivity" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+
         <service
             android:name=".service.TorrentService"
             android:exported="false"
