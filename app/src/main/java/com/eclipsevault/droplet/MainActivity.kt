@@ -79,6 +79,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.eclipsevault.droplet.ui.navigation.rememberSectionScroll
 import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.core.tmdb.TmdbMediaUi
 import com.eclipsevault.droplet.core.torrent.TorrentState
@@ -375,6 +376,11 @@ private fun DropletAppShell(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = navBackStackEntry?.destination
+    // A child page may dispose its root screen. Keep the list state until the root back-stack entry is removed.
+    val discoverOwner = remember(navBackStackEntry) { runCatching { navController.getBackStackEntry<DiscoverRoute>().id }.getOrNull() }
+    val settingsOwner = remember(navBackStackEntry) { runCatching { navController.getBackStackEntry<SettingsRoute>().id }.getOrNull() }
+    val discoverScroll by rememberUpdatedState(rememberSectionScroll(discoverOwner))
+    val settingsScroll by rememberUpdatedState(rememberSectionScroll(settingsOwner))
     val searchSelected = currentDest?.hasRoute<DiscoverRoute>() == true
     val isTopLevel = currentDest?.hasRoute<TorrentsRoute>() == true ||
         currentDest?.hasRoute<SettingsRoute>() == true || searchSelected
@@ -424,13 +430,12 @@ private fun DropletAppShell(
     }
 
     val openDiscover: () -> Unit = {
-        if (discoverConfigured) {
+        if (discoverConfigured && !searchSelected) {
             navController.navigate(DiscoverRoute) {
-                popUpTo(TorrentsRoute) { saveState = true }
+                popUpTo(TorrentsRoute)
                 launchSingleTop = true
-                restoreState = true
             }
-        } else if (settingsLoaded) {
+        } else if (!discoverConfigured && settingsLoaded) {
             showDiscoverInfo = true
         }
     }
@@ -579,7 +584,7 @@ private fun DropletAppShell(
         val useWideDetailLayout = maxWidth >= 840.dp
 
         LivingThemeHost(settings.livingAppearance,
-            wallpaperVisible = isTopLevel && !showSplash,
+            wallpaperVisible = (isTopLevel || isDiscoverDestination) && !showSplash,
             surfacesVisible = !showSplash && activeMoreInfoMedia == null && (isTopLevel || currentDest?.hasRoute<TorrentDetailRoute>() == true),
             modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -624,10 +629,9 @@ private fun DropletAppShell(
                                 selected = currentDest?.hasRoute<TorrentsRoute>() == true,
                                 onClick = {
                                     fabDismissSignal++
-                                    navController.navigate(TorrentsRoute) {
-                                        popUpTo(TorrentsRoute) { saveState = true }
+                                    if (currentDest?.hasRoute<TorrentsRoute>() != true) navController.navigate(TorrentsRoute) {
+                                        popUpTo(TorrentsRoute)
                                         launchSingleTop = true
-                                        restoreState = true
                                     }
                                 },
                                 colors = railItemColors,
@@ -647,10 +651,9 @@ private fun DropletAppShell(
                                 selected = currentDest?.hasRoute<SettingsRoute>() == true,
                                 onClick = {
                                     fabDismissSignal++
-                                    navController.navigate(SettingsRoute) {
-                                        popUpTo(TorrentsRoute) { saveState = true }
+                                    if (currentDest?.hasRoute<SettingsRoute>() != true) navController.navigate(SettingsRoute) {
+                                        popUpTo(TorrentsRoute)
                                         launchSingleTop = true
-                                        restoreState = true
                                     }
                                 },
                                 colors = railItemColors,
@@ -896,6 +899,7 @@ private fun DropletAppShell(
                         composable<DiscoverRoute> {
                             if (!discoverConfigured) return@composable
                             DiscoverScreen(
+                                scrollState = discoverScroll,
                                 credentialRevision = settings.tmdbApiKey.hashCode(),
                                 shelves = viewModel.discoverShelves, watchlist = discoverWatchlist,
                                 load = viewModel::discoverShelf,
@@ -945,6 +949,7 @@ private fun DropletAppShell(
 
                         composable<SettingsRoute> {
                             SettingsHubScreen(
+                                scrollState = settingsScroll,
                                 onOpenCategory = { cat -> navController.navigate(SettingsCategoryRoute(cat)) },
                                 onOpenChangelog = { navController.navigate(ChangelogRoute) },
                                 onOpenUpdates = { context.startActivity(Intent(context, UpdatesActivity::class.java)) },
@@ -1038,10 +1043,9 @@ private fun DropletAppShell(
                     exploreIcon = exploreIcon,
                     onSelectTorrents = {
                         fabDismissSignal++
-                        navController.navigate(TorrentsRoute) {
-                            popUpTo(TorrentsRoute) { saveState = true }
+                        if (currentDest?.hasRoute<TorrentsRoute>() != true) navController.navigate(TorrentsRoute) {
+                            popUpTo(TorrentsRoute)
                             launchSingleTop = true
-                            restoreState = true
                         }
                     },
                     onCustomAppClick = onExploreClick,
@@ -1052,10 +1056,9 @@ private fun DropletAppShell(
                     },
                     onSelectSettings = {
                         fabDismissSignal++
-                        navController.navigate(SettingsRoute) {
-                            popUpTo(TorrentsRoute) { saveState = true }
+                        if (currentDest?.hasRoute<SettingsRoute>() != true) navController.navigate(SettingsRoute) {
+                            popUpTo(TorrentsRoute)
                             launchSingleTop = true
-                            restoreState = true
                         }
                     }
                 )

@@ -2,11 +2,21 @@ package com.eclipsevault.droplet.ui.screens
 
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
@@ -33,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -58,7 +69,8 @@ fun DiscoverScreen(
     load: suspend (String, Int, List<DiscoverTitle>) -> DiscoverPage,
     onOpenTitle: (DiscoverTitle) -> Unit,
     onOpenShelf: (DiscoverShelf, String) -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    scrollState: LazyListState = rememberLazyListState()
 ) {
     var filter by rememberSaveable { mutableStateOf(DiscoverFilter.ALL) }
     val featured = loadDiscover(true, "today", credentialRevision) { load("today", 1, emptyList()) }
@@ -70,7 +82,7 @@ fun DiscoverScreen(
             }
         })
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(19.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), state = scrollState, verticalArrangement = Arrangement.spacedBy(19.dp)) {
             item(key = "browse_tabs") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(DiscoverFilter.entries) { option ->
@@ -104,7 +116,11 @@ fun DiscoverScreen(
                     ShelfHeader(shelf.title) { onOpenShelf(shelf, filter.kind) }
                     val results = state.value?.titles.orEmpty().filter { filter.kind.isEmpty() || it.kind == filter.kind }
                     if (results.isNotEmpty()) PosterRow(results.take(14), onOpenTitle)
-                    else Box(Modifier.padding(horizontal = 20.dp)) {
+                    else Box(
+                        Modifier.fillMaxWidth()
+                            .then(if (state.loading && shelf.id != "watchlist") Modifier.heightIn(min = 230.dp) else Modifier)
+                            .padding(horizontal = 20.dp)
+                    ) {
                         LoadMessage(state, when (shelf.id) {
                             "watchlist" -> "Save movies and series to build your watchlist."
                             "for-you" -> "Recommendations use saved titles and completed torrents matched on TMDB."
@@ -160,7 +176,7 @@ private fun DiscoverHero(titles: List<DiscoverTitle>, onOpen: (DiscoverTitle) ->
 }
 
 @Composable
-private fun DiscoverImage(url: String, modifier: Modifier) {
+internal fun DiscoverImage(url: String, modifier: Modifier) {
     val context = LocalContext.current
     val request = remember(context, url) { ImageRequest.Builder(context).data(url).crossfade(180).build() }
     AsyncImage(request, null, modifier, contentScale = ContentScale.Crop)
@@ -231,7 +247,8 @@ fun DiscoverShelfScreen(
         canLoadMore = result.hasMore
         result
     }
-    Scaffold(topBar = { DiscoverBackBar(shelf.title, onBack) }) { padding ->
+    Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground,
+        topBar = { DiscoverBackBar(shelf.title, onBack) }) { padding ->
         LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -262,9 +279,14 @@ fun DiscoverTitleScreen(
     val metadata = loadDiscover(true, key) { loadDetails(kind, id) }
     val related = loadDiscover(metadata.value != null, key) { loadRelated(kind, id) }
     val details = metadata.value
-    Scaffold(topBar = { DiscoverBackBar(details?.title ?: "Discover", onBack) }) { padding ->
+    Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground,
+        topBar = { DiscoverBackBar(details?.title ?: "Discover", onBack) }) { padding ->
         if (details == null) {
-            Box(Modifier.fillMaxSize().padding(padding).padding(20.dp), contentAlignment = Alignment.Center) { LoadMessage(metadata) }
+            Column(Modifier.fillMaxSize().padding(padding), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (metadata.error != null) {
+                    Box(Modifier.fillMaxWidth().padding(24.dp)) { LoadMessage(metadata) }
+                } else DiscoverTitleLoading()
+            }
         } else {
             val year = details.releaseDate.take(4)
             val local = DiscoverTitle(id, kind, details.title, details.originalTitle, year, details.posterUrl,
@@ -272,39 +294,46 @@ fun DiscoverTitleScreen(
             val saved = watchlist.any { it.key == key }
             LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                item { DiscoverTrailerBanner(details.backdropUrl.ifBlank { details.posterUrl }, details.videos) }
+                item(key = "trailer") { DiscoverTrailerBanner(details.backdropUrl.ifBlank { details.posterUrl }, details.posterUrl, details.videos) }
                 item {
-                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                val title = details.title
-                                onSearch(if (kind == "movie" && year.isNotBlank()) "$title $year" else title)
-                            }, modifier = Modifier.weight(1f).testTag("discover_find_torrents")) {
-                                Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Find torrents")
+                    var entered by rememberSaveable(key) { mutableStateOf(false) }
+                    LaunchedEffect(key) { entered = true }
+                    AnimatedVisibility(entered, enter = fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 14 },
+                        exit = fadeOut(tween(120))) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(details.title, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                            val labels = listOf(year, details.certification,
+                                if (kind == "tv" && details.numberOfSeasons > 0) details.numberOfSeasons.toString() + " seasons"
+                                else if (details.runtimeMinutes > 0) details.runtimeMinutes.toString() + " min" else "",
+                                if (details.voteCount > 0) "★ " + String.format(Locale.US, "%.1f", details.voteAverage) else "")
+                            if (labels.any { it.isNotBlank() }) Text(labels.filter { it.isNotBlank() }.joinToString("  ·  "),
+                                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Button(onClick = {
+                                    val title = details.title
+                                    onSearch(if (kind == "movie" && year.isNotBlank()) "$title $year" else title)
+                                }, modifier = Modifier.weight(1f).testTag("discover_find_torrents")) {
+                                    Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Find torrents")
+                                }
+                                OutlinedIconButton(onClick = { onToggleWatchlist(local) }) {
+                                    Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        if (saved) "Remove from watchlist" else "Add to watchlist")
+                                }
                             }
-                            OutlinedIconButton(onClick = { onToggleWatchlist(local) }) {
-                                Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                    if (saved) "Remove from watchlist" else "Add to watchlist")
-                            }
+                            if (details.genres.isNotEmpty()) Text(details.genres.joinToString(" · "), color = MaterialTheme.colorScheme.primary)
+                            if (details.tagline.isNotBlank()) Text(details.tagline, fontWeight = FontWeight.SemiBold)
+                            if (details.overview.isNotBlank()) Text(details.overview, style = MaterialTheme.typography.bodyLarge)
+                            if (details.cast.isNotEmpty()) CatalogCredit("Cast", details.cast.take(10).joinToString { it.name })
+                            if (details.directorsOrCreators.isNotEmpty()) CatalogCredit(if (kind == "tv") "Created by" else "Directed by",
+                                details.directorsOrCreators.joinToString())
+                            if (details.writers.isNotEmpty()) CatalogCredit("Writers", details.writers.take(6).joinToString())
+                            if (details.spokenLanguages.isNotEmpty()) CatalogCredit("Languages", details.spokenLanguages.joinToString())
+                            if (details.originCountries.isNotEmpty()) CatalogCredit("Origin", details.originCountries.joinToString())
                         }
-                        Text(details.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        val labels = listOf(year, details.certification,
-                            if (kind == "tv" && details.numberOfSeasons > 0) details.numberOfSeasons.toString() + " seasons"
-                            else if (details.runtimeMinutes > 0) details.runtimeMinutes.toString() + " min" else "",
-                            if (details.voteCount > 0) "★ " + String.format(Locale.US, "%.1f", details.voteAverage) else "")
-                        if (labels.any { it.isNotBlank() }) Text(labels.filter { it.isNotBlank() }.joinToString("  ·  "),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (details.genres.isNotEmpty()) Text(details.genres.joinToString(" · "), color = MaterialTheme.colorScheme.primary)
-                        if (details.tagline.isNotBlank()) Text(details.tagline, fontWeight = FontWeight.SemiBold)
-                        if (details.overview.isNotBlank()) Text(details.overview, style = MaterialTheme.typography.bodyLarge)
-                        if (details.cast.isNotEmpty()) CatalogCredit("Cast", details.cast.take(10).joinToString { it.name })
-                        if (details.directorsOrCreators.isNotEmpty()) CatalogCredit(if (kind == "tv") "Created by" else "Directed by",
-                            details.directorsOrCreators.joinToString())
-                        if (details.writers.isNotEmpty()) CatalogCredit("Writers", details.writers.take(6).joinToString())
-                        if (details.spokenLanguages.isNotEmpty()) CatalogCredit("Languages", details.spokenLanguages.joinToString())
-                        if (details.originCountries.isNotEmpty()) CatalogCredit("Origin", details.originCountries.joinToString())
                     }
                 }
                 if (details.seasons.isNotEmpty()) item {
@@ -332,6 +361,30 @@ fun DiscoverTitleScreen(
 }
 
 @Composable
+private fun DiscoverTitleLoading() {
+    val shimmer = rememberInfiniteTransition(label = "detail_skeleton")
+    val opacity by shimmer.animateFloat(.58f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "detail_placeholder")
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = opacity)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val bannerHeight = (maxWidth * (9f / 16f)).coerceIn(200.dp, 425.dp)
+        val posterWidth = (maxWidth * .29f).coerceIn(90.dp, 134.dp)
+        val halfPoster = posterWidth * .75f
+        Box(Modifier.fillMaxWidth().height(bannerHeight + halfPoster)) {
+            Box(Modifier.fillMaxWidth().height(bannerHeight).background(color))
+            Box(Modifier.align(Alignment.TopCenter).offset(y = bannerHeight - halfPoster)
+                .size(posterWidth, halfPoster * 2f).background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(14.dp)))
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth(.58f).height(28.dp).background(color, RoundedCornerShape(8.dp)))
+        Box(Modifier.fillMaxWidth(.37f).height(13.dp).background(color, RoundedCornerShape(6.dp)))
+        Box(Modifier.fillMaxWidth().height(45.dp).background(color, RoundedCornerShape(20.dp)))
+        Text("Loading title details", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 private fun CatalogCredit(label: String, text: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -342,7 +395,8 @@ private fun CatalogCredit(label: String, text: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiscoverBackBar(title: String, onBack: () -> Unit) {
-    TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = {
+    TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = livingScreenColor()), navigationIcon = {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
     })
 }

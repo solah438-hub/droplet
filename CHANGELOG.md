@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.10.1] - 2026-11-28 — Lhaviyani Patch 1
+
+- Settings and Discover retain their scroll positions when you return from a child page and start at the top when you re-enter the section.
+- Redesigned movie and series details with animated loading, a centered overlapping poster, a higher trailer button, and Living Theme backgrounds.
+- Reworked inline trailer playback to keep the banner visible until the player starts. The poster recedes during playback and returns when the trailer closes.
+
 ## [1.10.0] - 2026-11-28 — Lhaviyani
 
 - Added optional stalled-transfer recovery with bounded retries, a storage dashboard with reviewed cache cleanup, and local transfer analytics with CSV export.

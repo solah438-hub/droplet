@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,6 +113,7 @@ fun SettingsHubScreen(
     onOpenDesktop: () -> Unit,
     onOpenStorageDashboard: () -> Unit = {},
     onOpenTransferAnalytics: () -> Unit = {},
+    scrollState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -141,6 +144,7 @@ fun SettingsHubScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = scrollState,
                 modifier = Modifier
                     .widthIn(max = 720.dp)
                     .fillMaxSize(),
