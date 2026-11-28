@@ -24,6 +24,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.eclipsevault.droplet.BuildConfig
 import com.eclipsevault.droplet.DropletApplication
 import com.eclipsevault.droplet.MainActivity
 import com.eclipsevault.droplet.R
@@ -125,6 +126,11 @@ class TorrentService : Service() {
             stopSelf()
             return
         }
+        runCatching {
+            notificationManager.activeNotifications
+                .filter { it.tag == null && it.notification.group == "droplet_transfer_events" }
+                .forEach { notificationManager.cancel(it.id) }
+        }
 
         val app = application as DropletApplication
         runCatching { connectivityManager.registerDefaultNetworkCallback(networkCallback) }
@@ -200,9 +206,8 @@ class TorrentService : Service() {
                     is TorrentNotificationEvent.Finished -> {
                         if (latestSettings.notifyFinished) {
                             postAlertNotification(
-                                id = event.infoHash.hashCode(),
-                                title = "Download complete",
-                                body = event.name,
+                                title = getString(R.string.transfer_alert_completed),
+                                body = event.name ?: getString(R.string.transfer_alert_open_details),
                                 targetInfoHash = event.infoHash
                             )
                         }
@@ -210,10 +215,10 @@ class TorrentService : Service() {
                     is TorrentNotificationEvent.Error -> {
                         if (latestSettings.notifyErrors) {
                             postAlertNotification(
-                                id = event.infoHash.hashCode() + 1,
-                                title = "Torrent error: ${event.name}",
-                                body = event.message,
-                                targetInfoHash = event.infoHash
+                                title = getString(R.string.transfer_alert_error),
+                                body = listOfNotNull(event.name, event.message).joinToString("\n"),
+                                targetInfoHash = event.infoHash,
+                                isError = true
                             )
                         }
                     }
@@ -654,20 +659,25 @@ class TorrentService : Service() {
         return builder.build()
     }
 
-    private fun postAlertNotification(id: Int, title: String, body: String, targetInfoHash: String? = null) {
+    private fun postAlertNotification(
+        title: String,
+        body: String,
+        targetInfoHash: String,
+        isError: Boolean = false
+    ) {
+        val kind = if (isError) "error" else "completed"
+        val tag = "transfer:$kind:$targetInfoHash"
         val launchIntent = Intent(this, MainActivity::class.java).apply {
+            action = "${BuildConfig.APPLICATION_ID}.$tag"
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            if (!targetInfoHash.isNullOrBlank()) {
-                putExtra(EXTRA_TARGET_INFO_HASH, targetInfoHash)
-            }
+            putExtra(EXTRA_TARGET_INFO_HASH, targetInfoHash)
         }
         val openIntent = PendingIntent.getActivity(
             this,
-            id,
+            0,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val isError = title.startsWith("Torrent error", ignoreCase = true)
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
             .setSmallIcon(
                 if (isError) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done
@@ -677,31 +687,19 @@ class TorrentService : Service() {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setCategory(if (isError) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
-            .setGroup("droplet_transfer_events")
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(openIntent)
             .build()
-        runCatching {
-            notificationManager.notify(id, notification)
-            if (notificationManager.activeNotifications.count { it.notification.group == "droplet_transfer_events" } > 1) {
-                val summary = NotificationCompat.Builder(this, CHANNEL_ALERTS)
-                    .setSmallIcon(R.drawable.ic_droplet_status)
-                    .setContentTitle("Droplet transfer alerts")
-                    .setContentText("Completion and error updates")
-                    .setGroup("droplet_transfer_events")
-                    .setGroupSummary(true)
-                    .setOnlyAlertOnce(true)
-                    .setContentIntent(openIntent)
-                    .build()
-                notificationManager.notify(8652, summary)
-            }
-        }
+        runCatching { notificationManager.notify(tag, NOTIFICATION_ID_TRANSFER_ALERT, notification) }
     }
 
     companion object {
         const val CHANNEL_SERVICE = "droplet_service_channel"
         const val CHANNEL_ALERTS = "droplet_alerts_channel"
         const val NOTIFICATION_ID_SERVICE = 1001
+        private const val NOTIFICATION_ID_TRANSFER_ALERT = 1002
         const val EXTRA_TARGET_INFO_HASH = "com.eclipsevault.droplet.EXTRA_TARGET_INFO_HASH"
         const val ACTION_PAUSE_ALL = "com.eclipsevault.droplet.ACTION_PAUSE_ALL"
         const val ACTION_RESUME_ALL = "com.eclipsevault.droplet.ACTION_RESUME_ALL"

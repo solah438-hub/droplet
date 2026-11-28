@@ -84,8 +84,8 @@ import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 
 sealed interface TorrentNotificationEvent {
-    data class Finished(val infoHash: String, val name: String) : TorrentNotificationEvent
-    data class Error(val infoHash: String, val name: String, val message: String) : TorrentNotificationEvent
+    data class Finished(val infoHash: String, val name: String?) : TorrentNotificationEvent
+    data class Error(val infoHash: String, val name: String?, val message: String) : TorrentNotificationEvent
 }
 
 data class AddTorrentOutcome(
@@ -307,13 +307,27 @@ class TorrentEngine(
                         val handle = a.handle()
                         if (handle.isValid) {
                             val hash = currentInfoHash(handle)
-                            val name = runCatching { handle.status().name() }.getOrNull().orEmpty().ifBlank { hash }
+                            if (hash in stagedMetadataHashes) return
+                            val status = handle.status()
+                            val receivedDownload = isTransferCompletion(
+                                status.hasMetadata(), status.isFinished, status.totalWanted(),
+                                status.totalWantedDone(), status.totalPayloadDownload()
+                            )
+                            val name = status.name().orEmpty()
+                            keepAlive(status)
                             val pauseAfterComplete = lastAppliedSettings?.keepSeedingOnComplete == false
                             scope.launch {
+                                val transfer = repository.getTorrent(hash) ?: return@launch
+                                if (receivedDownload &&
+                                    repository.claimCompletion(hash, transfer.addedAtMillis)
+                                ) {
+                                    _events.emit(TorrentNotificationEvent.Finished(
+                                        hash, transferAlertName(hash, name, transfer.name)
+                                    ))
+                                }
                                 handleTorrentFinishedPostActions(hash, pauseAfterComplete)
                                 pollSessionSnapshot(1)
                             }
-                            _events.tryEmit(TorrentNotificationEvent.Finished(hash, name))
                         }
                     }
 
@@ -322,10 +336,18 @@ class TorrentEngine(
                         val handle = a.handle()
                         if (handle.isValid) {
                             val hash = currentInfoHash(handle)
-                            val name = runCatching { handle.status().name() }.getOrNull().orEmpty().ifBlank { hash }
-                            val msg = runCatching { a.message() }.getOrNull().orEmpty().ifBlank { "Torrent I/O or tracker error" }
+                            val name = runCatching { handle.status().name() }.getOrNull()
+                            val msg = runCatching { a.error().message }.getOrNull().orEmpty()
+                                .ifBlank { "Torrent I/O error" }
                             errorMessages[hash] = msg
-                            _events.tryEmit(TorrentNotificationEvent.Error(hash, name, msg))
+                            if (hash !in stagedMetadataHashes) {
+                                scope.launch {
+                                    val transfer = repository.getTorrent(hash) ?: return@launch
+                                    _events.emit(TorrentNotificationEvent.Error(
+                                        hash, transferAlertName(hash, name, transfer.name), msg
+                                    ))
+                                }
+                            }
                         }
                     }
 
@@ -454,7 +476,8 @@ class TorrentEngine(
 
     private suspend fun reportStorageError(hash: String, message: String) {
         _storageMessages.tryEmit(message)
-        _events.tryEmit(TorrentNotificationEvent.Error(hash, repository.getTorrent(hash)?.name ?: hash, message))
+        val transfer = repository.getTorrent(hash) ?: return
+        _events.emit(TorrentNotificationEvent.Error(hash, transferAlertName(hash, transfer.name), message))
     }
 
     fun start(

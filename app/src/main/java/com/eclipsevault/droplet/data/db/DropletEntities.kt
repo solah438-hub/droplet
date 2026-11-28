@@ -31,7 +31,8 @@ data class TorrentMetaEntity(
     val safExported: Boolean = false,
     val seedRatioLimitOverride: Float = -1f,
     val seedTimeLimitOverrideMinutes: Int = -1,
-    @ColumnInfo(defaultValue = "-1") val queuePosition: Int = -1
+    @ColumnInfo(defaultValue = "-1") val queuePosition: Int = -1,
+    @ColumnInfo(defaultValue = "0") val completionHandled: Boolean = false
 )
 
 @Entity(tableName = "tmdb_cache")

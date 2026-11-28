@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.10.3] - 2026-11-29 — Lhaviyani Patch 3
+
+- Notify once per torrent when selected files finish downloading. Skip metadata previews and restored completions.
+- Show torrent names in transfer alerts, use clearer error messages, and clear stale alerts left by older versions.
+
 ## [1.10.2] - 2026-11-28 — Lhaviyani Patch 2
 
 - Moved Discover trailer playback into a native Android window with YouTube controls, fullscreen support, and a YouTube fallback.

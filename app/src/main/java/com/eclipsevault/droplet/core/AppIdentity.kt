@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Lhaviyani Patch 2"
+    const val VERSION_CODENAME = "Lhaviyani Patch 3"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.10.2", versionCode = 23, releaseDate = "2026-11-28", codename = "Lhaviyani Patch 2", isCurrent = true,
+            versionName = "1.10.3", versionCode = 24, releaseDate = "2026-11-29", codename = "Lhaviyani Patch 3", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Download alerts fire once per torrent and show its name when available.",
+                "Restored torrents and metadata previews no longer trigger completion alerts."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.10.2", versionCode = 23, releaseDate = "2026-11-28", codename = "Lhaviyani Patch 2", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Moved Discover trailers to a dedicated Android player with video controls, fullscreen support, and a YouTube fallback.",
                 "Restored standard APK packaging."

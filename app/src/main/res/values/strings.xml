@@ -2,7 +2,7 @@
     <string name="app_name">Droplet</string>
     <string name="app_tagline">Fast, open-source BitTorrent client</string>
     <string name="creator_attribution">Created by Ahmed Solah</string>
-    <string name="version_codename">Lhaviyani Patch 2</string>
+    <string name="version_codename">Lhaviyani Patch 3</string>
     <string name="nav_torrents">Torrents</string>
     <string name="nav_custom_app">App</string>
     <string name="nav_settings">Settings</string>
@@ -18,6 +18,9 @@
     <string name="action_shutdown">Shutdown</string>
     <string name="notification_channel_service">Torrent Engine</string>
     <string name="notification_channel_alerts">Download Alerts</string>
+    <string name="transfer_alert_completed">Download complete</string>
+    <string name="transfer_alert_error">Torrent transfer error</string>
+    <string name="transfer_alert_open_details">Tap to open torrent details</string>
     <string name="exit_confirm_toast">Swipe back again to exit Droplet</string>
     <string name="widget_compact_label">Droplet transfer speeds</string>
     <string name="widget_pinned_label">Droplet pinned torrent</string>

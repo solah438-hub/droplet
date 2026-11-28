@@ -106,6 +106,12 @@ interface TorrentDao {
 
     @Query("DELETE FROM torrents WHERE infoHash = :infoHash")
     suspend fun deleteByHash(infoHash: String)
+
+    @Query("""
+        UPDATE torrents SET completionHandled = 1
+        WHERE infoHash = :infoHash AND addedAtMillis = :addedAtMillis AND completionHandled = 0
+    """)
+    suspend fun claimCompletion(infoHash: String, addedAtMillis: Long): Int
 }
 
 @Dao
@@ -233,7 +239,7 @@ interface BannedPeerDao {
         WatchImportedEntity::class,
         BannedPeerEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class DropletDatabase : RoomDatabase() {
@@ -346,6 +352,17 @@ abstract class DropletDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE torrents ADD COLUMN completionHandled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE torrents SET completionHandled = 1
+                    WHERE stateName IN ('FINISHED', 'SEEDING')
+                       OR (totalSizeBytes > 0 AND downloadedBytes >= totalSizeBytes)
+                """.trimIndent())
+            }
+        }
+
         fun getInstance(context: Context): DropletDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -353,7 +370,7 @@ abstract class DropletDatabase : RoomDatabase() {
                     DropletDatabase::class.java,
                     "droplet.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

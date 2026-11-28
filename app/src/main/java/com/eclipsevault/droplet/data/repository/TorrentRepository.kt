@@ -51,6 +51,9 @@ class TorrentRepository(database: DropletDatabase) {
 
     suspend fun getTorrent(infoHash: String): TorrentMetaEntity? = torrentDao.getByHash(infoHash)
 
+    suspend fun claimCompletion(infoHash: String, addedAtMillis: Long): Boolean =
+        torrentDao.claimCompletion(infoHash, addedAtMillis) == 1
+
     suspend fun saveTorrent(entity: TorrentMetaEntity) {
         torrentDao.upsert(entity)
     }
