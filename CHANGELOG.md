@@ -3,6 +3,10 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.9.3] - 2026-11-28 — Baa Patch 3
+
+- Kept the Droplet title on one line. The live speed pill moves below the toolbar on narrow screens and with larger text.
+
 ## [1.9.2] - 2026-11-28 — Baa Patch 2
 
 - Aligned Torrent Search result cards. Size and sort controls now open from Filters, and result actions wrap to fit narrow screens and large text.

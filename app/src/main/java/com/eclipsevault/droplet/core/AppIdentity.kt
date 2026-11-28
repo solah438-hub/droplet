@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Baa Patch 2"
+    const val VERSION_CODENAME = "Baa Patch 3"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,12 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.9.2", versionCode = 17, releaseDate = "2026-11-28", codename = "Baa Patch 2", isCurrent = true,
+            versionName = "1.9.3", versionCode = 18, releaseDate = "2026-11-28", codename = "Baa Patch 3", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED,
+                listOf("Kept the Droplet title on one line as download and upload speeds change.")))
+        ),
+        ReleaseEntry(
+            versionName = "1.9.2", versionCode = 17, releaseDate = "2026-11-28", codename = "Baa Patch 2", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED,
                 listOf(
                     "Aligned Torrent Search result cards, collapsed filters to show more results, and made result actions wrap on narrow screens.",

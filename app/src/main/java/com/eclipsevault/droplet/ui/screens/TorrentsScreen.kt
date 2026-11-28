@@ -27,10 +27,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,6 +109,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -279,83 +284,12 @@ fun TorrentsScreen(
                         }
                     )
                 } else {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            titleContentColor = MaterialTheme.colorScheme.onBackground
-                        ),
-                        title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = CircleShape,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.WaterDrop,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        },
+                    TorrentsHomeTopBar(
+                        downloadRate = sessionStats.downloadRateBytes,
+                        uploadRate = sessionStats.uploadRateBytes,
+                        isThrottled = isThrottled,
+                        onOpenBandwidth = { showBandwidthDialog = true },
                         actions = {
-                            Surface(
-                                color = if (isThrottled) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (isThrottled) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                                    }
-                                ),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .clip(CircleShape)
-                                    .clickable { showBandwidthDialog = true }
-                                    .testTag("speed_throttle_pill")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(13.dp), tint = semantic.downloadingOnContainer)
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                        Text(
-                                            text = Formatters.formatSpeed(sessionStats.downloadRateBytes),
-                                            style = MonoTelemetryStyle,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(13.dp), tint = semantic.seedingOnContainer)
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                        Text(
-                                            text = Formatters.formatSpeed(sessionStats.uploadRateBytes),
-                                            style = MonoTelemetryStyle,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
-                            }
                             IconButton(
                                 onClick = {
                                     showSearch = !showSearch
@@ -831,6 +765,116 @@ fun TorrentsScreen(
                 onSetGlobalRateLimits(downKiB, upKiB)
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TorrentsHomeTopBar(
+    downloadRate: Long,
+    uploadRate: Long,
+    isThrottled: Boolean,
+    onOpenBandwidth: () -> Unit,
+    actions: @Composable RowScope.() -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // Keep placement stable as rates change, with room for the title and three action buttons.
+        val inline = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 520.dp
+        val inlinePillWidth = maxWidth / 2f
+        Column(modifier = Modifier.fillMaxWidth().background(scheme.background)) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = scheme.background,
+                    scrolledContainerColor = scheme.surfaceContainerLow,
+                    titleContentColor = scheme.onBackground
+                ),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            color = scheme.primaryContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.WaterDrop,
+                                    contentDescription = null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                },
+                actions = {
+                    if (inline) {
+                        TransferSpeedPill(
+                            downloadRate, uploadRate, isThrottled, onOpenBandwidth,
+                            modifier = Modifier.padding(end = 4.dp).widthIn(max = inlinePillWidth)
+                        )
+                    }
+                    actions()
+                }
+            )
+            if (!inline) {
+                TransferSpeedPill(
+                    downloadRate, uploadRate, isThrottled, onOpenBandwidth,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TransferSpeedPill(
+    downloadRate: Long,
+    uploadRate: Long,
+    isThrottled: Boolean,
+    onOpenBandwidth: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val semantic = DropletThemeTokens.semantic
+    Surface(
+        color = if (isThrottled) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        contentColor = if (isThrottled) scheme.onPrimaryContainer else scheme.onSurface,
+        border = BorderStroke(
+            1.dp,
+            if (isThrottled) scheme.primary.copy(alpha = 0.4f) else scheme.outlineVariant.copy(alpha = 0.65f)
+        ),
+        shape = CircleShape,
+        modifier = modifier
+            .clip(CircleShape)
+            .clickable(onClickLabel = "Bandwidth limits", onClick = onOpenBandwidth)
+            .testTag("speed_throttle_pill")
+    ) {
+        FlowRow(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ArrowDownward, "Download speed", Modifier.size(13.dp), tint = semantic.downloadingOnContainer)
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(Formatters.formatSpeed(downloadRate), style = MonoTelemetryStyle)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ArrowUpward, "Upload speed", Modifier.size(13.dp), tint = semantic.seedingOnContainer)
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(Formatters.formatSpeed(uploadRate), style = MonoTelemetryStyle)
+            }
+        }
     }
 }
 
