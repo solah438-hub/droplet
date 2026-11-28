@@ -527,6 +527,7 @@ private fun DropletAppShell(
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = livingScreenColor(),
+                contentColor = MaterialTheme.colorScheme.onBackground,
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,

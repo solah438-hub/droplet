@@ -54,7 +54,8 @@ fun LivingThemeSettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text("Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             val surface = MaterialTheme.colorScheme.surfaceContainer
-                            Surface(shape = RoundedCornerShape(16.dp), color = livingSurfaceColor(surface)) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = livingSurfaceColor(surface),
+                                contentColor = MaterialTheme.colorScheme.onSurface) {
                                 Column(Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.CARD, surface).padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Text("Active transfer", style = MaterialTheme.typography.titleSmall)
@@ -62,7 +63,8 @@ fun LivingThemeSettingsScreen(
                                     Text("62% complete  ·  8.4 MiB/s", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
-                            Surface(shape = RoundedCornerShape(16.dp), color = livingSurfaceColor(surface)) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = livingSurfaceColor(surface),
+                                contentColor = MaterialTheme.colorScheme.onSurface) {
                                 Text("Queue · 2 active", Modifier.fillMaxWidth().livingSurfaceArt(LivingRole.PANEL, surface).padding(10.dp),
                                     style = MaterialTheme.typography.labelLarge)
                             }

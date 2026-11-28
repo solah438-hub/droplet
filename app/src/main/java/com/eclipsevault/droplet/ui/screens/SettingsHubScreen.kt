@@ -118,6 +118,7 @@ fun SettingsHubScreen(
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = livingScreenColor(),
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             LargeTopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
@@ -213,7 +214,10 @@ fun OneUiSectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = livingSurfaceColor(base)),
+        colors = CardDefaults.cardColors(
+            containerColor = livingSurfaceColor(base),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {

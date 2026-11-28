@@ -55,7 +55,7 @@ fun DiscoverScreen(
 ) {
     val featured = loadDiscover(configured, "today", credentialRevision) { load("today", 1, emptyList()) }
     val hero = featured.value?.titles.orEmpty().filter { it.backdrop.isNotBlank() }.take(5)
-    Scaffold(containerColor = livingScreenColor(), topBar = {
+    Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
         TopAppBar(title = { Text("Discover", fontWeight = FontWeight.Bold) }, actions = {
             IconButton(onClick = onSearch, modifier = Modifier.testTag("discover_torrent_search")) {
                 Icon(Icons.Default.Search, "Search public torrents")

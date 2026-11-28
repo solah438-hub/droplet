@@ -2398,7 +2398,12 @@ private fun ActivitySpeedTile(title: String, speed: String, tint: Color, modifie
 @Composable
 private fun ActivitySection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val base = MaterialTheme.colorScheme.surfaceContainerLow
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = livingSurfaceColor(base)) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = livingSurfaceColor(base),
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
         Column(Modifier.livingSurfaceArt(LivingRole.PANEL, base).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()

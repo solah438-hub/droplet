@@ -573,7 +573,10 @@ fun TorrentCard(
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = livingSurfaceColor(containerColor)),
+        colors = CardDefaults.cardColors(
+            containerColor = livingSurfaceColor(containerColor),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
         border = border,
         elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 0.5.dp)
     ) {

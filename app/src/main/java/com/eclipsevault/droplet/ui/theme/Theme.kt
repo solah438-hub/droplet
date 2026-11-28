@@ -3,6 +3,7 @@ package com.eclipsevault.droplet.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.lerp
@@ -231,9 +232,11 @@ fun DropletTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = DropletTypography,
-            shapes = DropletShapes,
-            content = content
-        )
+            shapes = DropletShapes
+        ) {
+            // Transparent and translucent surfaces cannot infer a foreground from a palette role.
+            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
+        }
     }
 }
 

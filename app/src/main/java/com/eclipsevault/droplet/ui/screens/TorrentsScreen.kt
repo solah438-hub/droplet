@@ -238,6 +238,7 @@ fun TorrentsScreen(
                 }
             },
         containerColor = livingScreenColor(),
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             AnimatedContent(
                 targetState = inSelectionMode,
