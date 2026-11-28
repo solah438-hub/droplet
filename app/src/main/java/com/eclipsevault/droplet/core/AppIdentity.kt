@@ -17,7 +17,8 @@ object AppIdentity {
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED,
                 listOf(
                     "Aligned Torrent Search result cards, collapsed filters to show more results, and made result actions wrap on narrow screens.",
-                    "Redesigned the Pieces tab with verification totals and a paged availability map."
+                    "Redesigned the Pieces tab with verification totals and a paged availability map.",
+                    "Discover explains TMDB setup when a key is missing and can be hidden from navigation."
                 )))
         ),
         ReleaseEntry(

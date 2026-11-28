@@ -327,14 +327,20 @@ private fun TorrentSearchResultCard(item: SearchResultUi, onAddResult: (SearchRe
                     Text("L:${item.leechers}", style = MonoTelemetryStyle, color = semantic.downloadingOnContainer)
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onAddResult(item, false) }) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download")
-                }
-                OutlinedButton(onClick = { onAddResult(item, true) }) {
-                    Text("Inspect Files")
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackActions = maxWidth / LocalDensity.current.fontScale < 240.dp
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    maxItemsInEachRow = if (stackActions) 1 else 2
+                ) {
+                    Button(onClick = { onAddResult(item, false) }) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Download")
+                    }
+                    OutlinedButton(onClick = { onAddResult(item, true) }) {
+                        Text("Inspect Files")
+                    }
                 }
             }
         }

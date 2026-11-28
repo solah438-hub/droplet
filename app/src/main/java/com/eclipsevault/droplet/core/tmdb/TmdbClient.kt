@@ -402,6 +402,11 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
 
     fun isConfigured(): Boolean = effectiveApiKey().isNotEmpty()
 
+    fun hasCustomCredential(savedKey: String): Boolean {
+        val key = normalizeCredential(savedKey)
+        return key.isNotEmpty() && key != "MY_TMDB_API_KEY"
+    }
+
     suspend fun testCredential(raw: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val key = normalizeCredential(raw)

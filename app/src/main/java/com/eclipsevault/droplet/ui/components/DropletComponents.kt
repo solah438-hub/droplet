@@ -111,6 +111,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -303,7 +304,8 @@ fun FloatingPillNavBar(
     isSettingsSelected: Boolean,
     activeDownloadCount: Int,
     isSearchSelected: Boolean,
-    hasCustomApp: Boolean,
+    exploreLabel: String?,
+    exploreIcon: ImageVector,
     onSelectTorrents: () -> Unit,
     onCustomAppClick: () -> Unit,
     onCustomAppLongClick: () -> Unit,
@@ -356,16 +358,18 @@ fun FloatingPillNavBar(
                     )
                 }
 
-                PillNavItem(
-                    label = if (hasCustomApp) "Explore" else "Discover",
-                    selected = isSearchSelected,
-                    badgeCount = 0,
-                    badgeColor = semantic.downloading,
-                    onClick = onCustomAppClick,
-                    onLongClick = onCustomAppLongClick,
-                    modifier = Modifier.weight(1f).testTag("nav_custom_app")
-                ) { tint ->
-                    Icon(Icons.Default.Search, contentDescription = "Discover", tint = tint, modifier = Modifier.size(22.dp))
+                if (exploreLabel != null) {
+                    PillNavItem(
+                        label = exploreLabel,
+                        selected = isSearchSelected,
+                        badgeCount = 0,
+                        badgeColor = semantic.downloading,
+                        onClick = onCustomAppClick,
+                        onLongClick = onCustomAppLongClick,
+                        modifier = Modifier.weight(1f).testTag("nav_custom_app")
+                    ) { tint ->
+                        Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    }
                 }
 
                 PillNavItem(

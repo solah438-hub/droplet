@@ -166,7 +166,7 @@ fun SettingsHubScreen(
                         HubSetting("Living Theme", "Scene, palette, wallpaper, motion and card artwork", Icons.Default.Palette) { onOpenCategory(SettingsCategories.LIVING_THEME) },
                         HubSetting("Appearance", "Theme, dynamic color, compact torrent cards", Icons.Default.Palette) { onOpenCategory(SettingsCategories.APPEARANCE) },
                         HubSetting("Media & playback", "TMDB API key, posters, More Info, episodes, OpenSubtitles, SubDL, online subtitles", Icons.Default.Palette) { onOpenCategory(SettingsCategories.MEDIA) },
-                        HubSetting("Navigation shortcut", "Choose an app for the middle button", Icons.Default.Palette) { onOpenCategory(SettingsCategories.SHORTCUT) },
+                        HubSetting("Navigation shortcut", "Show or hide Discover and choose an app shortcut", Icons.Default.Palette) { onOpenCategory(SettingsCategories.SHORTCUT) },
                         HubSetting("Notifications", "Completion, errors, service information", Icons.Default.Notifications) { onOpenCategory(SettingsCategories.NOTIFICATIONS) }
                     ),
                     "Organization" to listOf(

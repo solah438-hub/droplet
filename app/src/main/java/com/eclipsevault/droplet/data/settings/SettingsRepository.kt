@@ -62,6 +62,7 @@ data class DropletSettings(
     // Custom Nav Bar App Shortcut
     val customAppPackage: String = "",
     val customAppLabel: String = "",
+    val showDiscoverInNavigation: Boolean = true,
     // General & Storage
     val defaultSavePath: String = "",
     val defaultSaveTreeUri: String = "",
@@ -190,6 +191,7 @@ class SettingsRepository(private val context: Context) {
                 tmdbApiKey = prefs[KEY_TMDB_API_KEY] ?: "",
                 customAppPackage = prefs[KEY_CUSTOM_APP_PACKAGE] ?: "",
                 customAppLabel = prefs[KEY_CUSTOM_APP_LABEL] ?: "",
+                showDiscoverInNavigation = prefs[KEY_SHOW_DISCOVER_IN_NAVIGATION] ?: true,
                 defaultSavePath = prefs[KEY_DEFAULT_SAVE_PATH]?.takeIf { it.isNotBlank() }
                     ?: defaultAppDownloadDir.absolutePath,
                 defaultSaveTreeUri = prefs[KEY_DEFAULT_SAVE_TREE_URI] ?: "",
@@ -302,6 +304,7 @@ class SettingsRepository(private val context: Context) {
         val KEY_TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val KEY_CUSTOM_APP_PACKAGE = stringPreferencesKey("custom_app_package")
         val KEY_CUSTOM_APP_LABEL = stringPreferencesKey("custom_app_label")
+        val KEY_SHOW_DISCOVER_IN_NAVIGATION = booleanPreferencesKey("show_discover_in_navigation")
         val KEY_DEFAULT_SAVE_PATH = stringPreferencesKey("default_save_path")
         val KEY_DEFAULT_SAVE_TREE_URI = stringPreferencesKey("default_save_tree_uri")
         val KEY_USE_INCOMPLETE_DIR = booleanPreferencesKey("use_incomplete_dir")

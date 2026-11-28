@@ -1314,7 +1314,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
 
     private val discoverCatalog = DiscoverCatalog(tmdbClient)
-    fun isDiscoverConfigured(): Boolean = tmdbClient.isConfigured()
+    fun isDiscoverConfigured(savedKey: String): Boolean = tmdbClient.hasCustomCredential(savedKey)
     val discoverShelves = discoverCatalog.shelves
     val discoverWatchlist = settings.map { decodeWatchlist(it.discoverWatchlist) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -1681,6 +1681,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                     prefs[SettingsRepository.KEY_TMDB_API_KEY] = bs.tmdbApiKey
                     prefs[SettingsRepository.KEY_CUSTOM_APP_PACKAGE] = bs.customAppPackage
                     prefs[SettingsRepository.KEY_CUSTOM_APP_LABEL] = bs.customAppLabel
+                    prefs[SettingsRepository.KEY_SHOW_DISCOVER_IN_NAVIGATION] = bs.showDiscoverInNavigation
                     if (bs.defaultSavePath.isNotBlank() || remappedFolder != null) {
                         prefs[SettingsRepository.KEY_DEFAULT_SAVE_PATH] = remappedFolder?.absolutePath ?: bs.defaultSavePath
                         if (remappedFolder != null) prefs.remove(SettingsRepository.KEY_DEFAULT_SAVE_TREE_URI)

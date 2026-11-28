@@ -207,7 +207,9 @@ fun SettingsCategoryScreen(
                     )
                     SettingsCategories.APPEARANCE -> AppearanceSettingsContent(settings, onUpdateSetting)
                     SettingsCategories.MEDIA -> MediaSettingsContent(settings, onSaveTmdbApiKey, onTestTmdbCredential, onUpdateSetting)
-                    SettingsCategories.SHORTCUT -> ShortcutSettingsContent(settings, installedApps, onSelectCustomApp, onRefreshInstalledApps)
+                    SettingsCategories.SHORTCUT -> ShortcutSettingsContent(
+                        settings, installedApps, onSelectCustomApp, onRefreshInstalledApps, onUpdateSetting
+                    )
                     SettingsCategories.DIRECT -> DirectDownloadsSettings(settings, onUpdateSetting)
                     SettingsCategories.CATEGORIES -> CategoriesSettingsContent(
                         categories = categories,
@@ -654,14 +656,28 @@ private fun AppearanceSettingsContent(settings: DropletSettings, onUpdateSetting
 }
 
 @Composable
-private fun ShortcutSettingsContent(settings: DropletSettings, installedApps: List<InstalledAppItem>, onSelectCustomApp: (String, String) -> Unit, onRefreshInstalledApps: () -> Unit) {
+private fun ShortcutSettingsContent(
+    settings: DropletSettings,
+    installedApps: List<InstalledAppItem>,
+    onSelectCustomApp: (String, String) -> Unit,
+    onRefreshInstalledApps: () -> Unit,
+    onUpdateSetting: ((MutablePreferences) -> Unit) -> Unit
+) {
     var showAppPicker by remember { mutableStateOf(false) }
     OneUiSectionCard {
+        OneUiSwitchRow(
+            title = "Show Discover in navigation",
+            subtitle = "Show the movie and series page in the navigation bar",
+            checked = settings.showDiscoverInNavigation,
+            onCheckedChange = { show ->
+                onUpdateSetting { it[SettingsRepository.KEY_SHOW_DISCOVER_IN_NAVIGATION] = show }
+            }
+        )
         OneUiNavRow(
             icon = Icons.Default.Apps,
             iconTint = MaterialTheme.colorScheme.primary,
             title = "Custom Nav Bar App Shortcut",
-            subtitle = "Choose an installed app to show alongside Discover on the middle navigation button",
+            subtitle = "Choose an installed app to open from the navigation bar",
             summary = if (settings.customAppLabel.isNotBlank()) settings.customAppLabel else "Not set (tap to choose)",
             onClick = {
                 onRefreshInstalledApps()

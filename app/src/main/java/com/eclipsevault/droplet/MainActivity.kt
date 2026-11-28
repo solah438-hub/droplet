@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -51,6 +52,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +61,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -393,37 +396,88 @@ private fun DropletAppShell(
         }
     }
 
-    var showExploreChoices by remember { mutableStateOf(false) }
+    var showExploreChoices by rememberSaveable { mutableStateOf(false) }
+    var showDiscoverInfo by rememberSaveable { mutableStateOf(false) }
+    val discoverConfigured by rememberUpdatedState(settingsLoaded && viewModel.isDiscoverConfigured(settings.tmdbApiKey))
+    val isDiscoverDestination = searchSelected || currentDest?.hasRoute<DiscoverShelfRoute>() == true ||
+        currentDest?.hasRoute<DiscoverTitleRoute>() == true
+    val showDiscoverShortcut = settings.showDiscoverInNavigation
     val customAppIntent = settings.customAppPackage.takeIf { it.isNotBlank() }
         ?.let(context.packageManager::getLaunchIntentForPackage)
+    val exploreLabel = when {
+        showDiscoverShortcut && customAppIntent != null -> "Explore"
+        showDiscoverShortcut -> "Discover"
+        customAppIntent != null -> "App shortcut"
+        else -> null
+    }
+    val exploreIcon = if (showDiscoverShortcut) Icons.Default.Search else Icons.Default.Apps
+
+    LaunchedEffect(settingsLoaded, discoverConfigured, isDiscoverDestination) {
+        if (settingsLoaded && !discoverConfigured && isDiscoverDestination) {
+            navController.popBackStack<TorrentsRoute>(inclusive = false)
+            showDiscoverInfo = true
+        }
+    }
+
     val openDiscover: () -> Unit = {
-        navController.navigate(DiscoverRoute) {
-            popUpTo(TorrentsRoute) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        if (discoverConfigured) {
+            navController.navigate(DiscoverRoute) {
+                popUpTo(TorrentsRoute) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        } else if (settingsLoaded) {
+            showDiscoverInfo = true
+        }
+    }
+    val openCustomApp: () -> Unit = {
+        if (customAppIntent != null) {
+            runCatching { context.startActivity(customAppIntent) }.onFailure {
+                Toast.makeText(context, "Shortcut app is unavailable", Toast.LENGTH_SHORT).show()
+                if (showDiscoverShortcut) openDiscover()
+            }
         }
     }
     val onExploreClick: () -> Unit = {
         fabDismissSignal++
-        if (customAppIntent != null) showExploreChoices = true else openDiscover()
+        when {
+            showDiscoverShortcut && customAppIntent != null -> showExploreChoices = true
+            showDiscoverShortcut -> openDiscover()
+            else -> openCustomApp()
+        }
     }
-    if (showExploreChoices && customAppIntent != null) {
-        androidx.compose.material3.AlertDialog(
+    if (showExploreChoices && showDiscoverShortcut && customAppIntent != null) {
+        AlertDialog(
             onDismissRequest = { showExploreChoices = false },
             title = { Text("Explore") },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    androidx.compose.material3.TextButton(onClick = { showExploreChoices = false; openDiscover() }) { Text("Discover") }
-                    androidx.compose.material3.TextButton(onClick = {
+                    TextButton(onClick = { showExploreChoices = false; openDiscover() }) { Text("Discover") }
+                    TextButton(onClick = {
                         showExploreChoices = false
-                        runCatching { context.startActivity(customAppIntent) }.onFailure {
-                            Toast.makeText(context, "Shortcut app is unavailable", Toast.LENGTH_SHORT).show()
-                            openDiscover()
-                        }
+                        openCustomApp()
                     }) { Text(settings.customAppLabel.ifBlank { "Open shortcut app" }) }
                 }
             },
             confirmButton = {}
+        )
+    }
+    if (showDiscoverInfo && settingsLoaded && !discoverConfigured) {
+        AlertDialog(
+            onDismissRequest = { showDiscoverInfo = false },
+            title = { Text("Set up Discover") },
+            text = {
+                Text("Discover lets you browse movies and series, watch trailers, and save a watchlist. Add your TMDB API key or read access token in Media & playback to open it.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscoverInfo = false
+                    navController.navigate(SettingsCategoryRoute(SettingsCategories.MEDIA))
+                }) { Text("Media settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscoverInfo = false }) { Text("Not now") }
+            }
         )
     }
 
@@ -576,13 +630,15 @@ private fun DropletAppShell(
                                 icon = { Icon(Icons.Filled.Download, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_torrents)) }
                             )
-                            NavigationRailItem(
-                                selected = searchSelected,
-                                onClick = onExploreClick,
-                                colors = railItemColors,
-                                icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                label = { Text(if (customAppIntent == null) "Discover" else "Explore") }
-                            )
+                            if (exploreLabel != null) {
+                                NavigationRailItem(
+                                    selected = searchSelected,
+                                    onClick = onExploreClick,
+                                    colors = railItemColors,
+                                    icon = { Icon(exploreIcon, contentDescription = null) },
+                                    label = { Text(exploreLabel) }
+                                )
+                            }
                             NavigationRailItem(
                                 selected = currentDest?.hasRoute<SettingsRoute>() == true,
                                 onClick = {
@@ -834,19 +890,19 @@ private fun DropletAppShell(
                         }
 
                         composable<DiscoverRoute> {
+                            if (!discoverConfigured) return@composable
                             DiscoverScreen(
-                                configured = settingsLoaded && viewModel.isDiscoverConfigured(),
                                 credentialRevision = settings.tmdbApiKey.hashCode(),
                                 shelves = viewModel.discoverShelves, watchlist = discoverWatchlist,
                                 load = viewModel::discoverShelf,
                                 onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) },
                                 onOpenShelf = { navController.navigate(DiscoverShelfRoute(it.id)) },
-                                onSearch = { navController.navigate(TorrentSearchRoute) },
-                                onSettings = { navController.navigate(SettingsCategoryRoute(SettingsCategories.MEDIA)) }
+                                onSearch = { navController.navigate(TorrentSearchRoute) }
                             )
                         }
 
                         composable<DiscoverShelfRoute> { entry ->
+                            if (!discoverConfigured) return@composable
                             val route = entry.toRoute<DiscoverShelfRoute>()
                             viewModel.discoverShelves.firstOrNull { it.id == route.id }?.let { shelf ->
                                 DiscoverShelfScreen(shelf, discoverWatchlist, viewModel::discoverShelf,
@@ -856,6 +912,7 @@ private fun DropletAppShell(
                         }
 
                         composable<DiscoverTitleRoute> { entry ->
+                            if (!discoverConfigured) return@composable
                             val route = entry.toRoute<DiscoverTitleRoute>()
                             DiscoverTitleScreen(route.kind, route.id, discoverWatchlist, viewModel::discoverDetails,
                                 viewModel::discoverRelated, viewModel::toggleDiscoverWatchlist,
@@ -963,7 +1020,8 @@ private fun DropletAppShell(
                     isSettingsSelected = currentDest?.hasRoute<SettingsRoute>() == true,
                     activeDownloadCount = sessionStats.downloadingCount,
                     isSearchSelected = searchSelected,
-                    hasCustomApp = customAppIntent != null,
+                    exploreLabel = exploreLabel,
+                    exploreIcon = exploreIcon,
                     onSelectTorrents = {
                         fabDismissSignal++
                         navController.navigate(TorrentsRoute) {

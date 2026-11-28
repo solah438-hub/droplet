@@ -8,6 +8,7 @@ The format is based on Semantic Versioning, and codenames honor Maldives heritag
 - Aligned Torrent Search result cards. Size and sort controls now open from Filters, and result actions wrap to fit narrow screens and large text.
 - Dismissed the keyboard on search submission so it no longer covers the results.
 - Redesigned Torrent Details → Pieces with a verification summary, peer availability legend, and a paged map that shows every piece in the available snapshot.
+- Discover prompts for TMDB setup before opening. Hide it under Settings → Navigation shortcut while keeping any configured app shortcut.
 
 ## [1.9.1] - 2026-11-28 — Baa Patch 1
 

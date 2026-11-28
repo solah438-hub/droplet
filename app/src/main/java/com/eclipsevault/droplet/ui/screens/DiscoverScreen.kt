@@ -43,17 +43,15 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverScreen(
-    configured: Boolean,
     credentialRevision: Int,
     shelves: List<DiscoverShelf>,
     watchlist: List<DiscoverTitle>,
     load: suspend (String, Int, List<DiscoverTitle>) -> DiscoverPage,
     onOpenTitle: (DiscoverTitle) -> Unit,
     onOpenShelf: (DiscoverShelf) -> Unit,
-    onSearch: () -> Unit,
-    onSettings: () -> Unit
+    onSearch: () -> Unit
 ) {
-    val featured = loadDiscover(configured, "today", credentialRevision) { load("today", 1, emptyList()) }
+    val featured = loadDiscover(true, "today", credentialRevision) { load("today", 1, emptyList()) }
     val hero = featured.value?.titles.orEmpty().filter { it.backdrop.isNotBlank() }.take(5)
     Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
         TopAppBar(title = { Text("Discover", fontWeight = FontWeight.Bold) }, actions = {
@@ -64,18 +62,13 @@ fun DiscoverScreen(
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(23.dp)) {
             item(key = "hero") {
-                when {
-                    !configured -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Discover movies & series", style = MaterialTheme.typography.headlineMedium)
-                        Text("Add a TMDB key in Media & playback to see posters and trailers.")
-                        Button(onClick = onSettings) { Text("Media settings") }
-                        OutlinedButton(onClick = onSearch) { Text("Search torrents") }
-                    }
-                    hero.isNotEmpty() -> DiscoverHero(hero, onOpenTitle)
-                    else -> Box(Modifier.padding(20.dp)) { LoadMessage(featured, "No featured titles right now.") }
+                if (hero.isNotEmpty()) {
+                    DiscoverHero(hero, onOpenTitle)
+                } else {
+                    Box(Modifier.padding(20.dp)) { LoadMessage(featured, "No featured titles right now.") }
                 }
             }
-            if (configured) items(shelves, key = { it.id }) { shelf ->
+            items(shelves, key = { it.id }) { shelf ->
                 val saved = if (shelf.id in listOf("watchlist", "for-you")) watchlist else emptyList()
                 val state = if (shelf.id == "today") featured else loadDiscover(true, shelf.id, credentialRevision to saved) {
                     load(shelf.id, 1, saved)
