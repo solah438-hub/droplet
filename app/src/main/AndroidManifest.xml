@@ -101,6 +101,11 @@
 
         <activity android:name=".ui.screens.UpdatesActivity" android:exported="false" />
         <activity android:name=".ui.screens.DesktopHandoffActivity" android:exported="false" />
+        <activity
+            android:name=".ui.screens.DiscoverTrailerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:hardwareAccelerated="true" />
 
         <receiver android:name=".widget.CompactTransferWidget" android:exported="false" android:label="@string/widget_compact_label">
             <intent-filter>

@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.10.2] - 2026-11-28 — Lhaviyani Patch 2
+
+- Moved Discover trailer playback into a native Android window with YouTube controls, fullscreen support, and a YouTube fallback.
+- Restored standard APK packaging.
+
 ## [1.10.1] - 2026-11-28 — Lhaviyani Patch 1
 
 - Settings and Discover retain their scroll positions when you return from a child page and start at the top when you re-enter the section.

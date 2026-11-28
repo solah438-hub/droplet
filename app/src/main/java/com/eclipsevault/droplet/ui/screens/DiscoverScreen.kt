@@ -294,7 +294,9 @@ fun DiscoverTitleScreen(
             val saved = watchlist.any { it.key == key }
             LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                item(key = "trailer") { DiscoverTrailerBanner(details.backdropUrl.ifBlank { details.posterUrl }, details.posterUrl, details.videos) }
+                item(key = "trailer") {
+                    DiscoverTrailerBanner(details.title, details.backdropUrl.ifBlank { details.posterUrl }, details.posterUrl, details.videos)
+                }
                 item {
                     var entered by rememberSaveable(key) { mutableStateOf(false) }
                     LaunchedEffect(key) { entered = true }

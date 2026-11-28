@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Lhaviyani Patch 1"
+    const val VERSION_CODENAME = "Lhaviyani Patch 2"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.10.1", versionCode = 22, releaseDate = "2026-11-28", codename = "Lhaviyani Patch 1", isCurrent = true,
+            versionName = "1.10.2", versionCode = 23, releaseDate = "2026-11-28", codename = "Lhaviyani Patch 2", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Moved Discover trailers to a dedicated Android player with video controls, fullscreen support, and a YouTube fallback.",
+                "Restored standard APK packaging."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.10.1", versionCode = 22, releaseDate = "2026-11-28", codename = "Lhaviyani Patch 1", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Settings and Discover keep their scroll positions while opening child pages.",
                 "Rebuilt Discover title loading and inline trailer playback, with a centered poster and Living Theme backgrounds."
