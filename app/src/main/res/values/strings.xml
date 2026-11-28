@@ -2,7 +2,7 @@
     <string name="app_name">Droplet</string>
     <string name="app_tagline">Fast, open-source BitTorrent client</string>
     <string name="creator_attribution">Created by Ahmed Solah</string>
-    <string name="version_codename">Baa Patch 3</string>
+    <string name="version_codename">Baa Patch 4</string>
     <string name="nav_torrents">Torrents</string>
     <string name="nav_custom_app">App</string>
     <string name="nav_settings">Settings</string>
@@ -23,4 +23,5 @@
     <string name="widget_pinned_label">Droplet pinned torrent</string>
     <string name="widget_queue_label">Droplet transfer queue</string>
     <string name="widget_configure">Configure widget</string>
+    <string name="widget_graph_description">Recent download and upload speeds</string>
 </resources>

@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Baa Patch 3"
+    const val VERSION_CODENAME = "Baa Patch 4"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,18 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.9.3", versionCode = 18, releaseDate = "2026-11-28", codename = "Baa Patch 3", isCurrent = true,
+            versionName = "1.9.4", versionCode = 19, releaseDate = "2026-11-28", codename = "Baa Patch 4", isCurrent = true,
+            categories = listOf(
+                ReleaseCategory(ReleaseCategoryType.IMPROVED, listOf(
+                    "Redesigned the three resizable home-screen widgets with Droplet colors, Living Theme artwork, a speed graph, and a pinned progress ring."
+                )),
+                ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                    "Made animated Living Theme artwork visibly move inside torrent cards and information panels."
+                ))
+            )
+        ),
+        ReleaseEntry(
+            versionName = "1.9.3", versionCode = 18, releaseDate = "2026-11-28", codename = "Baa Patch 3", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED,
                 listOf("Kept the Droplet title on one line as download and upload speeds change.")))
         ),

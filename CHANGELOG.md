@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.9.4] - 2026-11-28 — Baa Patch 4
+
+- Rebuilt all three resizable home-screen widgets with Droplet and Living Theme colors, activity motion, a transfer graph, a pinned progress ring, and a queue that grows with the widget.
+- Made animated Living Theme artwork visibly move inside torrent cards and information panels while respecting motion and contrast settings.
+
 ## [1.9.3] - 2026-11-28 — Baa Patch 3
 
 - Kept the Droplet title on one line. The live speed pill moves below the toolbar on narrow screens and with larger text.

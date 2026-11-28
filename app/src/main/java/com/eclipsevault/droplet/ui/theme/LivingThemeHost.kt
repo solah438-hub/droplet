@@ -25,11 +25,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.Lifecycle
@@ -42,8 +39,6 @@ import kotlin.math.sin
 private data class LivingField(
     val setup: LivingAppearance,
     val elapsed: State<Float>,
-    val viewport: State<IntSize>,
-    val rootPosition: State<Offset>,
     val activeArt: MutableIntState
 )
 private val LocalLivingField = staticCompositionLocalOf<LivingField?> { null }
@@ -77,14 +72,11 @@ fun LivingThemeHost(
     val environment = motionEnvironment(inWindow && (wallpaperMotion || surfaceMotion), setup.adaptive)
     val wallpaperTime = livingClock(inWindow && wallpaperMotion && environment.blocked == null, setup.quality.frames, environment.animatorScale)
     val artTime = livingClock(inWindow && surfaceMotion && environment.blocked == null, 30, environment.animatorScale)
-    val viewport = remember { mutableStateOf(IntSize.Zero) }
-    val rootPosition = remember { mutableStateOf(Offset.Zero) }
-    val field = if (styledSurfaces) LivingField(setup, artTime, viewport, rootPosition, activeArt) else null
+    val field = if (styledSurfaces) LivingField(setup, artTime, activeArt) else null
     val backdropColor = MaterialTheme.colorScheme.background
     val dark = DropletThemeTokens.semantic.isDark
-    Box(modifier.background(backdropColor).onSizeChanged { viewport.value = it }
+    Box(modifier.background(backdropColor)
         .onGloballyPositioned {
-            rootPosition.value = it.positionInRoot()
             if (preview) {
                 val bounds = it.boundsInWindow()
                 inWindow = bounds.width > 0f && bounds.height > 0f
@@ -182,12 +174,11 @@ internal fun Modifier.livingSurfaceArt(role: LivingRole, background: Color): Mod
         if (animated) field.activeArt.intValue++
         onDispose { if (animated) field.activeArt.intValue-- }
     }
-    val origin = remember { mutableStateOf(Offset.Zero) }
     val theme = MaterialTheme.colorScheme
     val pigment = field.setup.palette.primary
     val dark = DropletThemeTokens.semantic.isDark
     val setup = field.setup
-    val strength = if (setup.highContrast) .035f else .12f
+    val strength = if (setup.highContrast) .055f else .22f
     val alpha = remember(background, pigment, theme, setup.highContrast, setup.surface, strength, setup.artworkStrength) {
         val backgrounds = livingBackdrops(theme.background, dark, setup.highContrast).map { behind ->
             background.copy(alpha = minOf(background.alpha, livingSurfaceOpacity(setup.surface, setup.highContrast)))
@@ -197,26 +188,28 @@ internal fun Modifier.livingSurfaceArt(role: LivingRole, background: Color): Mod
             theme.secondary, theme.tertiary, theme.error), strength * setup.artworkStrength)
     }
     return onGloballyPositioned {
-        origin.value = it.positionInRoot()
         val bounds = it.boundsInWindow()
         visible = bounds.width > 0f && bounds.height > 0f
     }.drawWithCache {
-        val at = origin.value - field.rootPosition.value
-        val window = field.viewport.value
-        val width = window.width.toFloat().coerceAtLeast(size.width)
-        val height = window.height.toFloat().coerceAtLeast(size.height)
-        val stroke = 21.dp.toPx()
         onDrawBehind {
-            if (at.y + size.height < 0 || at.y > height || alpha <= 0f) return@onDrawBehind
+            if (size.width <= 0f || size.height <= 0f || alpha <= 0f) return@onDrawBehind
             val t = if (style == LivingArtwork.LIVE) field.elapsed.value else 0f
-            val offset = sin(t * .32f) * .045f * height * field.setup.travel
-            repeat(4) { index ->
-                val y = height * (.10f + index * .28f) - at.y + offset
-                drawLine(pigment.copy(alpha = alpha * .30f), Offset(width * .20f - at.x, y),
-                    Offset(width * 1.1f - at.x, y + height * .12f), strokeWidth = stroke * (index + 1f))
-            }
+            val (x, y) = livingArtworkPosition(setup, t)
+            drawRect(Brush.radialGradient(
+                colors = listOf(pigment.copy(alpha = alpha), pigment.copy(alpha = 0f)),
+                center = Offset(size.width * x, size.height * y),
+                radius = size.width * .58f
+            ))
         }
     }
+}
+
+internal fun livingArtworkPosition(setup: LivingAppearance, seconds: Float): Offset {
+    val motion = setup.sceneMotion
+    val intensity = if (setup.noMotion) 0f else setup.travel * motion.intensity
+    val phase = seconds * motion.speed
+    return Offset(.72f + sin(phase * .92f) * .46f * intensity,
+        .78f + (sin(phase * .67f + 1f) - sin(1f)) * .33f * intensity)
 }
 
 internal fun contrast(foreground: Color, background: Color): Float {

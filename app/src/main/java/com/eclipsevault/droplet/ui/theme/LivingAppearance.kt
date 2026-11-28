@@ -86,7 +86,7 @@ internal fun LivingAppearance.wallpaperCanMove(): Boolean {
 }
 
 internal fun LivingAppearance.surfaceCanMove(): Boolean =
-    enabled && !noMotion && travel > 0f && artworkStrength > 0f &&
+    enabled && !noMotion && travel > 0f && artworkStrength > 0f && sceneMotion.intensity > 0f &&
         (cards == LivingArtwork.LIVE || panels == LivingArtwork.LIVE)
 
 internal fun needsInitialDetailChoice(firstInstall: Long, lastUpdate: Long, confirmed: Boolean): Boolean =

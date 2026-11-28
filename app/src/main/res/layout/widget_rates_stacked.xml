@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:id="@+id/widget_download_icon" android:layout_width="15dp" android:layout_height="15dp"
+    android:src="@drawable/widget_down_icon" android:importantForAccessibility="no" android:layout_marginEnd="4dp" android:tint="#9DEBFB" />
+        <TextView android:id="@+id/widget_download" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:fontFamily="@font/plus_jakarta_sans" android:textColor="#ECF3FE" android:includeFontPadding="false"
+    android:ellipsize="end" android:maxLines="1" android:textSize="13sp" android:textStyle="bold" android:text="0 B/s" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:id="@+id/widget_upload_icon" android:layout_width="15dp" android:layout_height="15dp"
+    android:src="@drawable/widget_up_icon" android:importantForAccessibility="no" android:layout_marginEnd="4dp" android:tint="#9DEBFB" />
+        <TextView android:id="@+id/widget_upload" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:fontFamily="@font/plus_jakarta_sans" android:textColor="#ECF3FE" android:includeFontPadding="false"
+    android:ellipsize="end" android:maxLines="1" android:textSize="13sp" android:textStyle="bold" android:text="0 B/s" />
+    </LinearLayout>
+</LinearLayout>

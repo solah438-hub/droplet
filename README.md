@@ -105,7 +105,7 @@ Droplet uses the TMDB API and is unaffiliated with TMDB.
 
 - Choose system, light, dark, or AMOLED appearance, with dynamic color where supported. Switch between compact and expanded torrent cards, search Settings by feature, and use an optional installed-app shortcut in the navigation bar.
 - Enable **Living Theme** to preview three vector scenes, adjust wallpaper and card artwork independently, and control motion.
-- Add a **2×2 speeds** widget, **4×2 pinned torrent** widget, or **4×4 queue** widget from the launcher. Widgets display live data while the transfer service runs, offer pause and resume controls, and can hide torrent titles. Open the widget’s gear to change its settings.
+- Add a **2×2 speeds**, **4×2 pinned torrent**, or **4×4 queue** widget from the launcher. These are starting sizes. Resize to reveal a recent speed graph, a pinned progress ring, or more queue rows. All three follow Droplet’s theme and use live data while the transfer service runs. Pause or resume from the widget, or tap its gear to configure pinning and title privacy.
 
 ## Optional setup
 

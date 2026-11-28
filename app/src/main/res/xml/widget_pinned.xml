@@ -1,1 +1,8 @@
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="205dp" android:minHeight="110dp" android:targetCellWidth="4" android:targetCellHeight="2" android:initialLayout="@layout/widget_pinned" android:previewLayout="@layout/widget_pinned" android:configure="com.eclipsevault.droplet.widget.WidgetSettingsActivity" android:widgetFeatures="reconfigurable|configuration_optional" android:resizeMode="none" android:widgetCategory="home_screen" android:updatePeriodMillis="0" />
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="205dp" android:minHeight="126dp"
+    android:minResizeWidth="145dp" android:minResizeHeight="115dp"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:initialLayout="@layout/widget_pinned" android:previewLayout="@layout/widget_pinned"
+    android:configure="com.eclipsevault.droplet.widget.WidgetSettingsActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" android:updatePeriodMillis="0" />

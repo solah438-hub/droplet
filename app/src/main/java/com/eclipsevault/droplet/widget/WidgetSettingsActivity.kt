@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eclipsevault.droplet.DropletApplication
+import com.eclipsevault.droplet.data.settings.DropletSettings
 import com.eclipsevault.droplet.ui.theme.DropletTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,14 +37,15 @@ class WidgetSettingsActivity : ComponentActivity() {
         val app = application as DropletApplication
         val initial = TransferWidgets.settings(this, id)
         setContent {
-            DropletTheme {
+            val settings by app.settingsRepository.settingsFlow.collectAsStateWithLifecycle(DropletSettings())
+            DropletTheme(settings.themeMode, settings.dynamicColor, settings.livingAppearance) {
                 val queue by app.torrentRepository.observeTorrents().collectAsStateWithLifecycle(emptyList())
                 var hideTitles by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initial.hideTitles) }
                 var pin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initial.pinnedHash) }
                 var applying by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
                 Scaffold(topBar = {
-                    TopAppBar(title = { Text("Droplet widget") }, actions = {
+                    TopAppBar(title = { Text(size.caption) }, actions = {
                         TextButton(enabled = !applying, onClick = {
                             applying = true
                             scope.launch {
@@ -58,6 +60,11 @@ class WidgetSettingsActivity : ComponentActivity() {
                     })
                 }) { insets ->
                     LazyColumn(Modifier.fillMaxSize().padding(insets), contentPadding = PaddingValues(16.dp)) {
+                        item {
+                            Text("Matches Droplet’s appearance, including Living Theme. Resize it on your home screen to reveal more detail.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(bottom = 14.dp))
+                        }
                         if (size.rows > 0) {
                             item {
                                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.theme
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -193,12 +195,37 @@ fun DropletTheme(
 ) {
     val useDark = isDropletDarkTheme(themeMode)
 
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val (colorScheme, semantic) = remember(context, configuration, useDark, themeMode, dynamicColor,
+        livingAppearance.enabled, livingAppearance.palette, livingAppearance.highContrast) {
+        resolveDropletTheme(context, themeMode, dynamicColor, livingAppearance, useDark)
+    }
+
+    CompositionLocalProvider(LocalDropletSemanticColors provides semantic) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = DropletTypography,
+            shapes = DropletShapes
+        ) {
+            // Transparent and translucent surfaces cannot infer a foreground from a palette role.
+            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
+        }
+    }
+}
+
+internal fun resolveDropletTheme(
+    context: Context,
+    themeMode: AppThemeMode,
+    dynamicColor: Boolean,
+    livingAppearance: LivingAppearance,
+    useDark: Boolean
+): Pair<ColorScheme, DropletSemanticColors> {
     val colorScheme = when {
-        livingAppearance.enabled -> remember(useDark, themeMode, livingAppearance.palette, livingAppearance.highContrast) {
+        livingAppearance.enabled -> {
             livingColorScheme(if (useDark) DarkColors else LightColors, livingAppearance, useDark, themeMode == AppThemeMode.BLACK)
         }
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
             val base = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             if (themeMode == AppThemeMode.BLACK) {
                 base.copy(
@@ -224,20 +251,11 @@ fun DropletTheme(
     }
 
     val baseSemantic = if (useDark) DarkSemanticColors else LightSemanticColors
-    val semantic = if (livingAppearance.enabled) remember(colorScheme, baseSemantic, livingAppearance.highContrast) {
+    val semantic = if (livingAppearance.enabled) {
         livingSemanticColors(baseSemantic, colorScheme, livingAppearance.highContrast)
     } else baseSemantic
 
-    CompositionLocalProvider(LocalDropletSemanticColors provides semantic) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = DropletTypography,
-            shapes = DropletShapes
-        ) {
-            // Transparent and translucent surfaces cannot infer a foreground from a palette role.
-            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
-        }
-    }
+    return colorScheme to semantic
 }
 
 internal fun livingColorScheme(base: ColorScheme, setup: LivingAppearance, dark: Boolean, black: Boolean): ColorScheme {
