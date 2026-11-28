@@ -815,48 +815,6 @@ fun SpeedSparklineChart(
 }
 
 @Composable
-fun PieceMapGrid(
-    pieces: List<Boolean>,
-    availability: List<Int> = emptyList(),
-    modifier: Modifier = Modifier
-) {
-    val filled = DropletThemeTokens.semantic.seeding
-    val rareColor = DropletThemeTokens.semantic.checking
-    val abundantColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    val missing = MaterialTheme.colorScheme.surfaceContainerHighest
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 120.dp, max = 260.dp)
-    ) {
-        if (pieces.isEmpty() || size.width <= 0f || size.height <= 0f) return@Canvas
-        val cols = 32
-        val gap = 3f
-        val cell = ((size.width - gap * (cols - 1)) / cols).coerceAtLeast(4f)
-        pieces.forEachIndexed { idx, complete ->
-            val col = idx % cols
-            val row = idx / cols
-            val x = col * (cell + gap)
-            val y = row * (cell + gap)
-            if (y + cell <= size.height) {
-                val cellColor = when {
-                    complete -> filled
-                    idx < availability.size && availability[idx] >= 3 -> abundantColor
-                    idx < availability.size && availability[idx] > 0 -> rareColor
-                    else -> missing
-                }
-                drawRoundRect(
-                    color = cellColor,
-                    topLeft = Offset(x, y),
-                    size = Size(cell, cell),
-                    cornerRadius = CornerRadius(3f, 3f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun AddMagnetDialog(
     initialInput: String,
     defaultSavePath: String,

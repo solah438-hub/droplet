@@ -141,7 +141,6 @@ import com.eclipsevault.droplet.ui.components.FolderGroupHeader
 import com.eclipsevault.droplet.ui.components.MoveStorageDialog
 import com.eclipsevault.droplet.ui.components.PUBLIC_OPEN_TRACKERS_PRESET
 import com.eclipsevault.droplet.ui.components.PerTorrentSeedLimitsDialog
-import com.eclipsevault.droplet.ui.components.PieceMapGrid
 import com.eclipsevault.droplet.ui.components.QrShareDialog
 import com.eclipsevault.droplet.ui.components.RenameTorrentFileDialog
 import com.eclipsevault.droplet.ui.components.SpeedSparklineChart
@@ -551,7 +550,7 @@ fun TorrentDetailsContent(
                         onOpenConnectPeer = { showConnectPeerDialog = true },
                         onBanPeerIp = actions.onBanPeerIp
                     )
-                    else -> PiecesTab(
+                    else -> TorrentPiecesTab(
                         details = details,
                         includeBottomFooter = includeBottomFooter
                     )
@@ -2798,72 +2797,6 @@ private fun PeersTab(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PiecesTab(
-    details: TorrentDetailsUi,
-    includeBottomFooter: Boolean
-) {
-    val semantic = DropletThemeTokens.semantic
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Card(
-            shape = MaterialTheme.shapes.medium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Piece Completion & Availability Heatmap", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${details.completedPieces} / ${details.totalPieces} pieces (${Formatters.formatBytes(details.pieceLengthBytes.toLong())} each)",
-                    style = MonoTelemetryStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LegendDot(semantic.seeding, "Owned")
-                    LegendDot(MaterialTheme.colorScheme.primary, "3+ peers")
-                    LegendDot(semantic.checking, "Rare (1-2)")
-                    LegendDot(MaterialTheme.colorScheme.surfaceContainerHighest, "0 peers")
-                }
-                if (details.pieceCompletion.isEmpty()) {
-                    Text("No piece metadata available yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    PieceMapGrid(
-                        pieces = details.pieceCompletion,
-                        availability = details.pieceAvailability
-                    )
-                    if (details.totalPieces > details.pieceCompletion.size) {
-                        Text(
-                            "Showing first ${details.pieceCompletion.size} of ${details.totalPieces} pieces.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-        if (includeBottomFooter) {
-            FloatingNavFooterSpacer()
-        }
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(color = color, shape = CircleShape, modifier = Modifier.size(8.dp)) {}
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
