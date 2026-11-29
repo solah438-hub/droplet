@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -41,6 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +58,7 @@ import com.eclipsevault.droplet.core.tmdb.TmdbMediaFullDetails
 import com.eclipsevault.droplet.ui.components.FloatingNavFooterSpacer
 import com.eclipsevault.droplet.ui.components.motionClick
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class DiscoverFilter(val label: String, val kind: String) {
@@ -67,13 +72,30 @@ fun DiscoverScreen(
     shelves: List<DiscoverShelf>,
     watchlist: List<DiscoverTitle>,
     load: suspend (String, Int, List<DiscoverTitle>) -> DiscoverPage,
+    refresh: suspend (List<DiscoverTitle>) -> Unit,
     onOpenTitle: (DiscoverTitle) -> Unit,
     onOpenShelf: (DiscoverShelf, String) -> Unit,
     onSearch: () -> Unit,
     scrollState: LazyListState = rememberLazyListState()
 ) {
     var filter by rememberSaveable { mutableStateOf(DiscoverFilter.ALL) }
-    val featured = loadDiscover(true, "today", credentialRevision) { load("today", 1, emptyList()) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshGeneration by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val onRefresh: () -> Unit = {
+        if (!refreshing) {
+            refreshing = true
+            scope.launch {
+                try {
+                    refresh(watchlist)
+                    refreshGeneration++
+                } finally {
+                    refreshing = false
+                }
+            }
+        }
+    }
+    val featured = loadDiscover(true, "today", credentialRevision, refreshGeneration) { load("today", 1, emptyList()) }
     val hero = featured.value?.titles.orEmpty().filter { it.backdrop.isNotBlank() && (filter.kind.isEmpty() || it.kind == filter.kind) }.take(5)
     Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
         TopAppBar(title = { Text("Discover", fontWeight = FontWeight.Bold) }, actions = {
@@ -82,54 +104,67 @@ fun DiscoverScreen(
             }
         })
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), state = scrollState, verticalArrangement = Arrangement.spacedBy(19.dp)) {
-            item(key = "browse_tabs") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DiscoverFilter.entries) { option ->
-                        FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.label) })
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().padding(padding).testTag("discover_feed").semantics {
+                customActions = listOf(CustomAccessibilityAction("Refresh Discover") {
+                    if (refreshing) false else {
+                        onRefresh()
+                        true
                     }
-                    item {
-                        AssistChip(
-                            onClick = { onOpenShelf(DiscoverShelf("watchlist", "My watchlist"), "") },
-                            label = { Text("My List") }
-                        )
-                    }
-                }
+                })
             }
-            item(key = "hero") {
-                AnimatedContent(hero, label = "featured_titles") { titles ->
-                    if (titles.isNotEmpty()) DiscoverHero(titles, onOpenTitle)
-                    else Box(Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(20.dp),
-                        contentAlignment = Alignment.Center) { LoadMessage(featured, "No featured titles right now.") }
-                }
-            }
-            val visibleShelves = shelves.filter { shelf ->
-                (shelf.id != "watchlist" || watchlist.isNotEmpty()) &&
-                    (filter != DiscoverFilter.MOVIES || shelf.id !in setOf("kr", "jp", "tr", "pk", "gb"))
-            }
-            items(visibleShelves, key = { it.id }) { shelf ->
-                val saved = if (shelf.id in listOf("watchlist", "for-you")) watchlist else emptyList()
-                val state = if (shelf.id == "today") featured else loadDiscover(true, shelf.id, credentialRevision to saved) {
-                    load(shelf.id, 1, saved)
-                }
-                Column(Modifier.animateItem()) {
-                    ShelfHeader(shelf.title) { onOpenShelf(shelf, filter.kind) }
-                    val results = state.value?.titles.orEmpty().filter { filter.kind.isEmpty() || it.kind == filter.kind }
-                    if (results.isNotEmpty()) PosterRow(results.take(14), onOpenTitle)
-                    else Box(
-                        Modifier.fillMaxWidth()
-                            .then(if (state.loading && shelf.id != "watchlist") Modifier.heightIn(min = 230.dp) else Modifier)
-                            .padding(horizontal = 20.dp)
-                    ) {
-                        LoadMessage(state, when (shelf.id) {
-                            "watchlist" -> "Save movies and series to build your watchlist."
-                            "for-you" -> "Recommendations use saved titles and completed torrents matched on TMDB."
-                            else -> "No titles found."
-                        })
+        ) {
+            LazyColumn(Modifier.fillMaxSize(), state = scrollState, verticalArrangement = Arrangement.spacedBy(19.dp)) {
+                item(key = "browse_tabs") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(DiscoverFilter.entries) { option ->
+                            FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.label) })
+                        }
+                        item {
+                            AssistChip(
+                                onClick = { onOpenShelf(DiscoverShelf("watchlist", "My watchlist"), "") },
+                                label = { Text("My List") }
+                            )
+                        }
                     }
                 }
+                item(key = "hero") {
+                    AnimatedContent(hero, label = "featured_titles") { titles ->
+                        if (titles.isNotEmpty()) DiscoverHero(titles, onOpenTitle)
+                        else Box(Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(20.dp),
+                            contentAlignment = Alignment.Center) { LoadMessage(featured, "No featured titles right now.") }
+                    }
+                }
+                val visibleShelves = shelves.filter { shelf ->
+                    (shelf.id != "watchlist" || watchlist.isNotEmpty()) &&
+                        (filter != DiscoverFilter.MOVIES || shelf.id !in setOf("kr", "jp", "tr", "pk", "gb"))
+                }
+                items(visibleShelves, key = { it.id }) { shelf ->
+                    val saved = if (shelf.id in listOf("watchlist", "for-you")) watchlist else emptyList()
+                    val state = if (shelf.id == "today") featured else loadDiscover(true, shelf.id, credentialRevision to saved, refreshGeneration) {
+                        load(shelf.id, 1, saved)
+                    }
+                    Column(Modifier.animateItem()) {
+                        ShelfHeader(shelf.title) { onOpenShelf(shelf, filter.kind) }
+                        val results = state.value?.titles.orEmpty().filter { filter.kind.isEmpty() || it.kind == filter.kind }
+                        if (results.isNotEmpty()) PosterRow(results.take(14), onOpenTitle)
+                        else Box(
+                            Modifier.fillMaxWidth()
+                                .then(if (state.loading && shelf.id != "watchlist") Modifier.heightIn(min = 230.dp) else Modifier)
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            LoadMessage(state, when (shelf.id) {
+                                "watchlist" -> "Save movies and series to build your watchlist."
+                                "for-you" -> "Recommendations use saved titles and completed torrents matched on TMDB."
+                                else -> "No titles found."
+                            })
+                        }
+                    }
+                }
+                item { FloatingNavFooterSpacer() }
             }
-            item { FloatingNavFooterSpacer() }
         }
     }
 }
@@ -406,12 +441,18 @@ private fun DiscoverBackBar(title: String, onBack: () -> Unit) {
 private data class DiscoverLoad<T>(val value: T?, val loading: Boolean, val error: String?, val retry: () -> Unit)
 
 @Composable
-private fun <T> loadDiscover(enabled: Boolean, id: String, input: Any? = null, load: suspend () -> T): DiscoverLoad<T> {
+private fun <T> loadDiscover(
+    enabled: Boolean,
+    id: String,
+    input: Any? = null,
+    refreshGeneration: Int = 0,
+    load: suspend () -> T
+): DiscoverLoad<T> {
     var retries by remember(id) { mutableIntStateOf(0) }
     var data by remember(id, input) { mutableStateOf<T?>(null) }
     var error by remember(id, input) { mutableStateOf<String?>(null) }
     var loading by remember(id, input) { mutableStateOf(enabled) }
-    LaunchedEffect(enabled, id, input, retries) {
+    LaunchedEffect(enabled, id, input, retries, refreshGeneration) {
         if (!enabled) return@LaunchedEffect
         loading = true
         error = null

@@ -903,6 +903,7 @@ private fun DropletAppShell(
                                 credentialRevision = settings.tmdbApiKey.hashCode(),
                                 shelves = viewModel.discoverShelves, watchlist = discoverWatchlist,
                                 load = viewModel::discoverShelf,
+                                refresh = viewModel::refreshDiscover,
                                 onOpenTitle = { navController.navigate(DiscoverTitleRoute(it.kind, it.id)) },
                                 onOpenShelf = { shelf, kind -> navController.navigate(DiscoverShelfRoute(shelf.id, kind)) },
                                 onSearch = { navController.navigate(TorrentSearchRoute) }

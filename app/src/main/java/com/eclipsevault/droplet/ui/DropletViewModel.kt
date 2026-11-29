@@ -57,6 +57,10 @@ import com.eclipsevault.droplet.service.TorrentService
 import com.eclipsevault.droplet.ui.theme.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,6 +77,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -134,8 +140,8 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
     val settings: StateFlow<DropletSettings> = settingsRepo.settingsFlow
         .onEach { loaded ->
-            _settingsLoaded.value = true
             tmdbClient.setCustomApiKey(loaded.tmdbApiKey)
+            _settingsLoaded.value = true
         }
         .stateIn(
             scope = viewModelScope,
@@ -213,7 +219,6 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val _tmdbFullState = MutableStateFlow<TmdbFullLookupState>(TmdbFullLookupState.Idle)
     val tmdbFullState: StateFlow<TmdbFullLookupState> = _tmdbFullState.asStateFlow()
 
-    private val fullDetailsCache = mutableMapOf<String, TmdbMediaFullDetails>()
 
     private val _watchedInfoHash = MutableStateFlow<String?>(null)
 
@@ -275,6 +280,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
     private var tmdbLookupJob: kotlinx.coroutines.Job? = null
     private var tmdbFullJob: kotlinx.coroutines.Job? = null
+    private var tmdbSeasonJob: kotlinx.coroutines.Job? = null
     private var lastLoadedTmdbHash: String? = null
     private var lastLoadedTmdbFileCount: Int = 0
 
@@ -1340,6 +1346,29 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         return discoverCatalog.page(id, page, watchlist, seeds)
     }
 
+    suspend fun refreshDiscover(watchlist: List<DiscoverTitle>) = coroutineScope {
+        val permits = Semaphore(4)
+        val shelves = discoverShelves.filterNot { it.id == "watchlist" }
+        val failed = shelves.map { shelf ->
+            async {
+                permits.withPermit {
+                    try {
+                        val seeds = if (shelf.id == "for-you") downloadedDiscoverTitles() else emptyList()
+                        discoverCatalog.page(shelf.id, 1, watchlist, seeds, refresh = true)
+                        false
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        true
+                    }
+                }
+            }
+        }.awaitAll().count { it }
+        if (failed > 0) {
+            _snackbarMessage.tryEmit("Some Discover collections could not refresh. Saved results are still available.")
+        }
+    }
+
     private suspend fun downloadedDiscoverTitles(): List<DiscoverTitle> = recentDiscoverSeeds.withLock {
         val complete = (engine.torrents.value.asSequence().filter { it.progress >= 0.999f && it.totalSizeBytes > 0 }
             .map { it.infoHash to it.name }.toList() +
@@ -1347,7 +1376,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
                 .map { it.infoHash to it.name }.toList()).distinct().take(6)
         cachedDiscoverSeeds?.takeIf { it.first == complete && it.second.isNotEmpty() }?.let { return@withLock it.second }
         val titles = complete.mapNotNull { (hash, name) ->
-            val cached = repository.getCachedTmdb(hash)
+            val cached = repository.getCachedTmdb(hash)?.media
             if (cached != null) DiscoverTitle(cached.id, if (cached.mediaType == "TV Series") "tv" else "movie",
                 cached.title, year = cached.releaseDate.take(4), poster = cached.posterUrl, backdrop = cached.backdropUrl)
             else try {
@@ -1878,44 +1907,44 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         tmdbLookupJob?.cancel()
         tmdbLookupJob = viewModelScope.launch {
             if (_watchedInfoHash.value != infoHash) return@launch
-            if (!tmdbClient.isConfigured()) {
-                _tmdbState.value = TmdbLookupState.NotConfigured
+            val saved = repository.getCachedTmdb(infoHash)
+            if (!forceRefresh && overrideQuery == null && saved != null) {
+                seedInitialEpisodes(saved.media)
+                _tmdbState.value = TmdbLookupState.Found(saved.media)
+                if (saved.needsSeriesDetails) {
+                    settingsLoaded.first { it }
+                    val enriched = tmdbClient.enrichTvMediaSeasons(saved.media, torrentName, currentFiles)
+                    if (enriched != null) {
+                        repository.cacheTmdb(infoHash, enriched)
+                        seedInitialEpisodes(enriched)
+                        _tmdbState.value = TmdbLookupState.Found(enriched)
+                    }
+                }
                 return@launch
             }
-            if (!forceRefresh && overrideQuery == null && !shouldRetryWithNewFiles) {
-                val cached = withContext(Dispatchers.IO) { repository.getCachedTmdb(infoHash) }
-                if (_watchedInfoHash.value != infoHash) return@launch
-                if (cached != null) {
-                    _tmdbState.value = TmdbLookupState.Found(cached)
-                    if (cached.mediaType == "TV Series" && cached.seasons.isEmpty()) {
-                        val enriched = tmdbClient.enrichTvMediaSeasons(cached, torrentName, currentFiles)
-                        if (_watchedInfoHash.value == infoHash) {
-                            _tmdbState.value = TmdbLookupState.Found(enriched)
-                            seedInitialEpisodes(enriched)
-                        }
-                    } else {
-                        seedInitialEpisodes(cached)
-                    }
-                    return@launch
-                }
-            } else {
-                withContext(Dispatchers.IO) { repository.clearTmdbCache(infoHash) }
-            }
 
-            if (_watchedInfoHash.value != infoHash) return@launch
             val query = overrideQuery?.takeIf { it.isNotBlank() } ?: torrentName
             _tmdbState.value = TmdbLookupState.Loading(query)
+            tmdbSeasonJob?.cancel()
+            _loadingSeason.value = null
             _seasonEpisodes.value = emptyMap()
+            settingsLoaded.first { it }
             val result = tmdbClient.searchAndFetchDetails(query, currentFiles)
             if (result is TmdbLookupState.Found) {
-                withContext(Dispatchers.IO) { repository.cacheTmdb(infoHash, result.media) }
-            }
-            if (_watchedInfoHash.value == infoHash) {
-                if (result is TmdbLookupState.Found) {
-                    seedInitialEpisodes(result.media)
+                repository.cacheTmdb(infoHash, result.media)
+                seedInitialEpisodes(result.media)
+            } else if (saved != null) {
+                seedInitialEpisodes(saved.media)
+                _tmdbState.value = TmdbLookupState.Found(saved.media)
+                val message = when (result) {
+                    is TmdbLookupState.Error -> result.message
+                    is TmdbLookupState.NotFound -> "No TMDB match for ${result.queryUsed}"
+                    else -> "Add a TMDB API key to refresh this match"
                 }
-                _tmdbState.value = result
+                _snackbarMessage.tryEmit(message)
+                return@launch
             }
+            _tmdbState.value = result
         }
     }
 
@@ -1929,45 +1958,53 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun loadTmdbSeason(tvId: Int, seasonNumber: Int) {
+        val match = (_tmdbState.value as? TmdbLookupState.Found)?.media
+        if (match?.id != tvId || match.mediaType != "TV Series") return
         if (_seasonEpisodes.value.containsKey(seasonNumber) || _loadingSeason.value == seasonNumber) return
-        val expectedHash = _watchedInfoHash.value
-        viewModelScope.launch {
-            _loadingSeason.value = seasonNumber
-            tmdbClient.fetchTvSeasonEpisodes(tvId, seasonNumber)
-                .onSuccess { list ->
-                    if (_watchedInfoHash.value == expectedHash) {
-                        _seasonEpisodes.value = _seasonEpisodes.value + (seasonNumber to list)
-                    }
+        tmdbSeasonJob?.cancel()
+        _loadingSeason.value = seasonNumber
+        tmdbSeasonJob = viewModelScope.launch {
+            try {
+                val cached = repository.getCachedTmdbSeason(tvId, seasonNumber)
+                if (cached != null) {
+                    _seasonEpisodes.value += seasonNumber to cached
+                    return@launch
                 }
-                .onFailure { err ->
-                    if (_watchedInfoHash.value == expectedHash) {
+                tmdbClient.fetchTvSeasonEpisodes(tvId, seasonNumber)
+                    .onSuccess { episodes ->
+                        repository.cacheTmdbSeason(tvId, seasonNumber, episodes)
+                        _seasonEpisodes.value += seasonNumber to episodes
+                    }
+                    .onFailure { err ->
                         _snackbarMessage.tryEmit("Failed to load Season $seasonNumber: ${err.message}")
                     }
-                }
-            if (_loadingSeason.value == seasonNumber) {
-                _loadingSeason.value = null
+            } finally {
+                if (isActive) _loadingSeason.value = null
             }
         }
     }
 
     fun loadFullTmdbInfo(id: Int, mediaType: String, forceRefresh: Boolean = false) {
         tmdbFullJob?.cancel()
-        val cacheKey = "${mediaType.lowercase()}_$id"
-        if (!forceRefresh) {
-            fullDetailsCache[cacheKey]?.let { cached ->
-                _tmdbFullState.value = TmdbFullLookupState.Loaded(cached)
-                return
-            }
-        }
         tmdbFullJob = viewModelScope.launch {
+            val cached = repository.getCachedFullTmdb(id, mediaType)
+            if (!forceRefresh && cached != null) {
+                _tmdbFullState.value = TmdbFullLookupState.Loaded(cached)
+                return@launch
+            }
             _tmdbFullState.value = TmdbFullLookupState.Loading
+            settingsLoaded.first { it }
             tmdbClient.fetchFullMediaDetails(id, mediaType)
                 .onSuccess { details ->
-                    fullDetailsCache[cacheKey] = details
+                    repository.cacheFullTmdb(id, mediaType, details)
                     _tmdbFullState.value = TmdbFullLookupState.Loaded(details)
                 }
                 .onFailure { err ->
-                    _tmdbFullState.value = TmdbFullLookupState.Error(err.message ?: "Unable to load full TMDB info")
+                    val message = err.message ?: "Unable to load full TMDB info"
+                    _tmdbFullState.value = if (cached == null) TmdbFullLookupState.Error(message) else {
+                        _snackbarMessage.tryEmit(message)
+                        TmdbFullLookupState.Loaded(cached)
+                    }
                 }
         }
     }
@@ -2029,7 +2066,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         val currentHash = _watchedInfoHash.value
         val details = engine.selectedDetails.value
         if (currentHash != null && details != null && details.summary.infoHash == currentHash && settings.value.detailMode == TorrentDetailMode.MEDIA) {
-            loadTmdbForTorrent(currentHash, details.summary.name, forceRefresh = true)
+            loadTmdbForTorrent(currentHash, details.summary.name)
         }
         _snackbarMessage.tryEmit(if (trimmed.isEmpty()) "Custom TMDB API key cleared" else "TMDB API key saved")
     }
@@ -2040,6 +2077,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         if (infoHash == null || (previous != infoHash && infoHash != lastLoadedTmdbHash)) {
             tmdbLookupJob?.cancel()
             tmdbFullJob?.cancel()
+            tmdbSeasonJob?.cancel()
             lastLoadedTmdbHash = null
             lastLoadedTmdbFileCount = 0
             _tmdbState.value = TmdbLookupState.Idle
@@ -2055,6 +2093,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
             _watchedInfoHash.value = null
             tmdbLookupJob?.cancel()
             tmdbFullJob?.cancel()
+            tmdbSeasonJob?.cancel()
             lastLoadedTmdbHash = null
             lastLoadedTmdbFileCount = 0
             _tmdbState.value = TmdbLookupState.Idle

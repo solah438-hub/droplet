@@ -53,7 +53,14 @@ data class TmdbCacheEntity(
     val castCsv: String,
     val director: String,
     val queryUsed: String,
-    val fetchedAtMillis: Long
+    val fetchedAtMillis: Long,
+    val snapshotJson: String? = null
+)
+
+@Entity(tableName = "tmdb_details_cache")
+data class TmdbDetailsCacheEntity(
+    @PrimaryKey val cacheKey: String,
+    val snapshotJson: String
 )
 
 @Entity(

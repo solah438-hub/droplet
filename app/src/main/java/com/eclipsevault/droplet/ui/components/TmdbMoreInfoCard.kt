@@ -1,10 +1,10 @@
 package com.eclipsevault.droplet.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -81,6 +81,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.eclipsevault.droplet.core.tmdb.TmdbCastUi
 import com.eclipsevault.droplet.core.tmdb.TmdbFullLookupState
@@ -104,22 +106,7 @@ fun TmdbMoreInfoFullscreenCard(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Only capture swipe-back / system back while the card is actually open
-    BackHandler(enabled = baseMedia != null) {
-        onClose()
-    }
-
-    AnimatedVisibility(
-        visible = baseMedia != null,
-        enter = fadeIn(tween(180, easing = CardEase)) +
-            slideInVertically(tween(240, easing = CardEase)) { it / 8 } +
-            scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = CardEase)),
-        exit = fadeOut(tween(150, easing = CardEase)) +
-            slideOutVertically(tween(190, easing = CardEase)) { it / 10 } +
-            scaleOut(targetScale = 0.97f, animationSpec = tween(180, easing = CardEase)),
-        modifier = modifier.fillMaxSize()
-    ) {
-        val currentBase = baseMedia ?: return@AnimatedVisibility
+    TmdbFullDetailsWindow(baseMedia, onClose, modifier) { currentBase ->
         val full = (fullState as? TmdbFullLookupState.Loaded)?.details
             ?.takeIf { it.id == currentBase.id }
 
@@ -708,6 +695,38 @@ fun TmdbMoreInfoFullscreenCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TmdbFullDetailsWindow(
+    media: TmdbMediaUi?,
+    onClose: () -> Unit,
+    modifier: Modifier,
+    content: @Composable (TmdbMediaUi) -> Unit
+) {
+    val transition = updateTransition(media, label = "TMDB full details")
+    val displayedMedia = media ?: transition.currentState ?: return
+    Dialog(
+        onDismissRequest = { if (media != null) onClose() },
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        transition.AnimatedVisibility(
+            visible = { it != null },
+            enter = fadeIn(tween(180, easing = CardEase)) +
+                slideInVertically(tween(240, easing = CardEase)) { it / 8 } +
+                scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = CardEase)),
+            exit = fadeOut(tween(150, easing = CardEase)) +
+                slideOutVertically(tween(190, easing = CardEase)) { it / 10 } +
+                scaleOut(targetScale = 0.97f, animationSpec = tween(180, easing = CardEase)),
+            modifier = modifier.fillMaxSize()
+        ) {
+            content(displayedMedia)
         }
     }
 }

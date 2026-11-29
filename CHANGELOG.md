@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.10.4] - 2026-11-29 — Lhaviyani Patch 4
+
+- Keep torrent matches, full TMDB details, and loaded seasons and episodes on the device between launches.
+- Return to the same torrent when swiping back from TMDB Full Details.
+- Keep loaded Discover results between launches and pull down to refresh the feed.
+
 ## [1.10.3] - 2026-11-29 — Lhaviyani Patch 3
 
 - Notify once per torrent when selected files finish downloading. Skip metadata previews and restored completions.

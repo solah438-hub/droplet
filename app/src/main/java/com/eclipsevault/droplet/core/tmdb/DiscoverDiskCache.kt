@@ -1,57 +1,57 @@
 package com.eclipsevault.droplet.core.tmdb
 
-import android.util.AtomicFile
+import android.os.Build
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 internal class DiscoverDiskCache(
     private val directory: File,
-    private val now: () -> Long = System::currentTimeMillis
+    private val legacyDirectory: File? = null
 ) {
     private val locks = Array(24) { Any() }
-    private val writes = Any()
 
-    fun readThrough(url: String, credential: String, freshForMillis: Long, fetch: () -> String): String {
+    fun readThrough(key: String, credential: String, refresh: Boolean = false, fetch: () -> String): String {
         val fingerprint = MessageDigest.getInstance("SHA-256")
-            .digest("$credential\n$url".toByteArray()).joinToString("") { "%02x".format(it) }
+            .digest("$credential\n$key".toByteArray()).joinToString("") { "%02x".format(it) }
         val file = File(directory, "$fingerprint.json")
         return synchronized(locks[(fingerprint.hashCode() and Int.MAX_VALUE) % locks.size]) {
-            val age = now() - file.lastModified()
-            val cached = if (age in 0..MAX_STALE && file.length() in 1..MAX_BODY) {
-                runCatching { AtomicFile(file).readFully().toString(Charsets.UTF_8) }.getOrNull()
-            } else null
-            if (cached != null && age < freshForMillis) return@synchronized cached
-            val body = try {
-                fetch()
-            } catch (offline: IOException) {
-                return@synchronized cached ?: throw offline
-            }
-            if (body.length.toLong() in 1..MAX_BODY && runCatching { org.json.JSONObject(body) }.isSuccess) {
-                synchronized(writes) {
-                    runCatching {
-                        directory.mkdirs()
-                        val atomic = AtomicFile(file)
-                        val stream = atomic.startWrite()
-                        try {
-                            stream.write(body.toByteArray(Charsets.UTF_8))
-                            atomic.finishWrite(stream)
-                            file.setLastModified(now())
-                        } catch (error: Exception) {
-                            atomic.failWrite(stream)
-                            throw error
-                        }
-                        directory.listFiles { entry -> entry.extension == "json" }
-                            ?.sortedByDescending(File::lastModified)?.drop(96)?.forEach { it.delete() }
-                    }
+            if (!refresh) {
+                read(file)?.let { return@synchronized it }
+                legacyDirectory?.resolve(file.name)?.let(::read)?.let { previous ->
+                    runCatching { write(file, previous) }
+                    return@synchronized previous
                 }
             }
-            body
+            fetch().also { body ->
+                org.json.JSONObject(body)
+                if (refresh) write(file, body) else runCatching { write(file, body) }
+            }
         }
     }
 
-    private companion object {
-        const val MAX_BODY = 1_048_576L
-        const val MAX_STALE = 7 * 24 * 60 * 60 * 1000L
+    private fun read(file: File): String? =
+        runCatching {
+            file.readText(Charsets.UTF_8).also { org.json.JSONObject(it) }
+        }.getOrNull()
+
+    private fun write(file: File, body: String) {
+        directory.mkdirs()
+        val pending = File.createTempFile(file.nameWithoutExtension, ".tmp", directory)
+        try {
+            pending.outputStream().use { stream ->
+                stream.write(body.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Files.move(pending.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } else if (!pending.renameTo(file)) {
+                throw IOException("Could not replace saved Discover results")
+            }
+        } finally {
+            pending.delete()
+        }
     }
 }

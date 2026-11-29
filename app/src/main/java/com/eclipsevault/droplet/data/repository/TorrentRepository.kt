@@ -1,6 +1,8 @@
 package com.eclipsevault.droplet.data.repository
 
 import com.eclipsevault.droplet.core.tmdb.TmdbMediaUi
+import com.eclipsevault.droplet.core.tmdb.TmdbEpisodeUi
+import com.eclipsevault.droplet.core.tmdb.TmdbMediaFullDetails
 import com.eclipsevault.droplet.core.torrent.TorrentItemUi
 import com.eclipsevault.droplet.core.torrent.TorrentState
 import com.eclipsevault.droplet.data.db.BannedPeerEntity
@@ -10,9 +12,13 @@ import com.eclipsevault.droplet.data.db.EpisodeMappingEntity
 import com.eclipsevault.droplet.data.db.RssArticleEntity
 import com.eclipsevault.droplet.data.db.RssFeedEntity
 import com.eclipsevault.droplet.data.db.TmdbCacheEntity
+import com.eclipsevault.droplet.data.db.TmdbDetailsCacheEntity
 import com.eclipsevault.droplet.data.db.TorrentMetaEntity
 import com.eclipsevault.droplet.data.db.WatchImportedEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.Json
+
+data class CachedTorrentTmdb(val media: TmdbMediaUi, val needsSeriesDetails: Boolean)
 
 class TorrentRepository(database: DropletDatabase) {
     private val torrentDao = database.torrentDao()
@@ -22,6 +28,7 @@ class TorrentRepository(database: DropletDatabase) {
     private val rssDao = database.rssDao()
     private val watchImportedDao = database.watchImportedDao()
     private val bannedPeerDao = database.bannedPeerDao()
+    private val tmdbJson = Json { ignoreUnknownKeys = true }
 
     fun observeTorrents(): Flow<List<TorrentMetaEntity>> = torrentDao.observeAll()
 
@@ -171,9 +178,10 @@ class TorrentRepository(database: DropletDatabase) {
     suspend fun unbanPeerIp(ip: String) = bannedPeerDao.delete(ip.trim())
     suspend fun clearBannedPeers() = bannedPeerDao.clearAll()
 
-    suspend fun getCachedTmdb(infoHash: String): TmdbMediaUi? {
+    suspend fun getCachedTmdb(infoHash: String): CachedTorrentTmdb? {
         val row = tmdbDao.getByHash(infoHash) ?: return null
-        return TmdbMediaUi(
+        decodeTmdb<TmdbMediaUi>(row.snapshotJson)?.let { return CachedTorrentTmdb(it, false) }
+        val summary = TmdbMediaUi(
             id = row.tmdbId,
             mediaType = row.mediaType,
             title = row.title,
@@ -190,6 +198,7 @@ class TorrentRepository(database: DropletDatabase) {
             directorOrCreator = row.director,
             queryUsed = row.queryUsed
         )
+        return CachedTorrentTmdb(summary, row.mediaType == "TV Series")
     }
 
     suspend fun cacheTmdb(infoHash: String, media: TmdbMediaUi) {
@@ -211,14 +220,33 @@ class TorrentRepository(database: DropletDatabase) {
                 castCsv = media.cast.joinToString("|"),
                 director = media.directorOrCreator,
                 queryUsed = media.queryUsed,
-                fetchedAtMillis = System.currentTimeMillis()
+                fetchedAtMillis = System.currentTimeMillis(),
+                snapshotJson = tmdbJson.encodeToString(media)
             )
         )
     }
 
-    suspend fun clearTmdbCache(infoHash: String) {
-        tmdbDao.deleteByHash(infoHash)
+    suspend fun getCachedTmdbSeason(tvId: Int, season: Int): List<TmdbEpisodeUi>? =
+        decodeTmdb(tmdbDao.getDetails("season:$tvId:$season"))
+
+    suspend fun cacheTmdbSeason(tvId: Int, season: Int, episodes: List<TmdbEpisodeUi>) {
+        tmdbDao.upsertDetails(TmdbDetailsCacheEntity("season:$tvId:$season", tmdbJson.encodeToString(episodes)))
     }
+
+    suspend fun getCachedFullTmdb(id: Int, type: String): TmdbMediaFullDetails? =
+        decodeTmdb(tmdbDao.getDetails(fullTmdbKey(id, type)))
+
+    suspend fun cacheFullTmdb(id: Int, type: String, details: TmdbMediaFullDetails) {
+        tmdbDao.upsertDetails(TmdbDetailsCacheEntity(fullTmdbKey(id, type), tmdbJson.encodeToString(details)))
+    }
+
+    private fun fullTmdbKey(id: Int, type: String): String {
+        val kind = if (type.equals("TV Series", true) || type.equals("tv", true)) "tv" else "movie"
+        return "full:$kind:$id"
+    }
+
+    private inline fun <reified T> decodeTmdb(snapshot: String?): T? =
+        snapshot?.let { runCatching { tmdbJson.decodeFromString<T>(it) }.getOrNull() }
 
     fun toFallbackUiItem(entity: TorrentMetaEntity): TorrentItemUi {
         val state = runCatching { TorrentState.valueOf(entity.stateName) }

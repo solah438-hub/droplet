@@ -124,6 +124,12 @@ interface TmdbCacheDao {
 
     @Query("DELETE FROM tmdb_cache WHERE infoHash = :infoHash")
     suspend fun deleteByHash(infoHash: String)
+
+    @Query("SELECT snapshotJson FROM tmdb_details_cache WHERE cacheKey = :key")
+    suspend fun getDetails(key: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDetails(entry: TmdbDetailsCacheEntity)
 }
 
 @Dao
@@ -232,6 +238,7 @@ interface BannedPeerDao {
     entities = [
         TorrentMetaEntity::class,
         TmdbCacheEntity::class,
+        TmdbDetailsCacheEntity::class,
         EpisodeMappingEntity::class,
         CategoryEntity::class,
         RssFeedEntity::class,
@@ -239,7 +246,7 @@ interface BannedPeerDao {
         WatchImportedEntity::class,
         BannedPeerEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class DropletDatabase : RoomDatabase() {
@@ -363,6 +370,18 @@ abstract class DropletDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tmdb_cache ADD COLUMN snapshotJson TEXT")
+                db.execSQL("""
+                    CREATE TABLE tmdb_details_cache (
+                        cacheKey TEXT NOT NULL PRIMARY KEY,
+                        snapshotJson TEXT NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getInstance(context: Context): DropletDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -370,7 +389,7 @@ abstract class DropletDatabase : RoomDatabase() {
                     DropletDatabase::class.java,
                     "droplet.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

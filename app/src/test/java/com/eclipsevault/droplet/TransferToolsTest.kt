@@ -21,20 +21,31 @@ class TransferToolsTest {
 
     @Test fun discoverCacheSurvivesRecreationAndKeepsCredentialsSeparate() {
         val directory = files.newFolder()
-        var now = 1_760_000_000_000L
-        val original = DiscoverDiskCache(directory) { now }
+        val original = DiscoverDiskCache(directory)
         val body = """{"results":[{"id":123}]}"""
-        assertEquals(body, original.readThrough("catalog", "first", 10_000) { body })
-        val reopened = DiscoverDiskCache(directory) { now }
-        assertEquals(body, reopened.readThrough("catalog", "first", 10_000) { error("Fresh entry went to network") })
-        assertEquals("""{"results":[]}""", reopened.readThrough("catalog", "second", 10_000) { """{"results":[]}""" })
-        now += 11_000
-        assertEquals(body, reopened.readThrough("catalog", "first", 10_000) { throw IOException("offline") })
-        assertThrows(IllegalStateException::class.java) {
-            reopened.readThrough("catalog", "first", 10_000) { error("TMDB rejected credential") }
+        val refreshed = """{"results":[]}"""
+        assertEquals(body, original.readThrough("catalog", "first") { body })
+        directory.listFiles().orEmpty().forEach { it.setLastModified(1_000L) }
+        val reopened = DiscoverDiskCache(directory)
+        assertEquals(body, reopened.readThrough("catalog", "first") { error("Saved result went to network") })
+        assertEquals(refreshed, reopened.readThrough("catalog", "second") { refreshed })
+        assertThrows(IOException::class.java) {
+            reopened.readThrough("catalog", "first", refresh = true) { throw IOException("offline") }
         }
+        assertEquals(body, reopened.readThrough("catalog", "first") { error("Failed refresh removed saved results") })
+        assertEquals(refreshed, reopened.readThrough("catalog", "first", refresh = true) { refreshed })
+        assertEquals(refreshed, DiscoverDiskCache(directory).readThrough("catalog", "first") { error("Refresh was not saved") })
         assertEquals(2, directory.listFiles()?.size)
         assertTrue(directory.listFiles().orEmpty().all { !it.name.contains("first") && !it.name.contains("second") })
+    }
+
+    @Test fun previousDiscoverCacheIsMovedIntoPermanentStorageOnRead() {
+        val legacy = files.newFolder()
+        val permanent = files.newFolder()
+        val body = """{"results":[{"id":123}]}"""
+        DiscoverDiskCache(legacy).readThrough("catalog", "key") { body }
+        assertEquals(body, DiscoverDiskCache(permanent, legacy).readThrough("catalog", "key") { error("Old result went to network") })
+        assertEquals(body, DiscoverDiskCache(permanent).readThrough("catalog", "key") { error("Old result was not persisted") })
     }
 
     @Test fun stalledRecoveryRespectsProgressRulesAndBackoff() {

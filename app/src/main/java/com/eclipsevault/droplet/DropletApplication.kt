@@ -35,7 +35,9 @@ class DropletApplication : Application() {
     internal val transferAnalytics by lazy { TransferAnalytics(this) }
     val desktopHandoff: DesktopHandoff by lazy { DesktopHandoff(this) }
     val appUpdates: AppUpdates by lazy { AppUpdates(this) }
-    val tmdbClient: TmdbClient by lazy { TmdbClient().withDiscoverCache(cacheDir.resolve("discover_metadata")) }
+    val tmdbClient: TmdbClient by lazy {
+        TmdbClient().withDiscoverCache(filesDir.resolve("discover_metadata"), cacheDir.resolve("discover_metadata"))
+    }
     val rssManager: RssManager by lazy { RssManager() }
     val torrentSearchClient: TorrentSearchClient by lazy { TorrentSearchClient() }
     val torrentStreamServer: TorrentStreamServer by lazy {

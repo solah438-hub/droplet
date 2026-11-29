@@ -11,12 +11,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+@Serializable
 data class TmdbSeasonSummary(
     val seasonNumber: Int,
     val name: String,
     val episodeCount: Int
 )
 
+@Serializable
 data class TmdbEpisodeUi(
     val id: Int,
     val seasonNumber: Int,
@@ -29,6 +31,7 @@ data class TmdbEpisodeUi(
     val voteAverage: Double
 )
 
+@Serializable
 data class TmdbMediaUi(
     val id: Int,
     val mediaType: String,
@@ -60,18 +63,21 @@ sealed interface TmdbLookupState {
     data class Error(val message: String, val queryUsed: String) : TmdbLookupState
 }
 
+@Serializable
 data class TmdbCastUi(
     val name: String,
     val character: String,
     val profileUrl: String
 )
 
+@Serializable
 data class TmdbCompanyUi(
     val name: String,
     val originCountry: String,
     val logoUrl: String
 )
 
+@Serializable
 data class TmdbSeasonFullUi(
     val seasonNumber: Int,
     val name: String,
@@ -82,6 +88,7 @@ data class TmdbSeasonFullUi(
     val voteAverage: Double
 )
 
+@Serializable
 data class TmdbVideoUi(
     val name: String,
     val site: String,
@@ -90,6 +97,7 @@ data class TmdbVideoUi(
     val official: Boolean
 )
 
+@Serializable
 data class TmdbMediaFullDetails(
     val id: Int,
     val mediaType: String,
@@ -383,12 +391,12 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
 ) {
     private var discoverCache: DiscoverDiskCache? = null
 
-    internal fun withDiscoverCache(directory: java.io.File): TmdbClient = apply {
-        discoverCache = DiscoverDiskCache(directory)
+    internal fun withDiscoverCache(directory: java.io.File, legacyDirectory: java.io.File): TmdbClient = apply {
+        discoverCache = DiscoverDiskCache(directory, legacyDirectory)
     }
 
-    private fun discoverGet(url: String, credential: String, ttl: Long): String =
-        discoverCache?.readThrough(url, credential, ttl) { executeGet(url, credential) }
+    private fun discoverGet(url: String, credential: String, refresh: Boolean = false, cacheKey: String = url): String =
+        discoverCache?.readThrough(cacheKey, credential, refresh) { executeGet(url, credential) }
             ?: executeGet(url, credential)
     private val json = Json {
         ignoreUnknownKeys = true
@@ -428,14 +436,25 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
     private fun normalizeCredential(raw: String): String = raw.trim().trim('"', '\'').trim()
         .replaceFirst(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "")
 
-    internal suspend fun fetchCatalog(path: String, parameters: Map<String, String>): String = withContext(Dispatchers.IO) {
+    internal suspend fun fetchCatalog(
+        path: String,
+        parameters: Map<String, String>,
+        refresh: Boolean
+    ): String = withContext(Dispatchers.IO) {
         val apiKey = effectiveApiKey()
         require(apiKey.isNotBlank()) { "Add a TMDB key in Media & playback to open Discover." }
         val url = "https://api.themoviedb.org/3/".toHttpUrl().newBuilder()
             .addPathSegments(path).addQueryParameter("language", "en-US").addQueryParameter("include_adult", "false")
             .apply { parameters.toSortedMap().forEach { (key, value) -> addQueryParameter(key, value) } }.build()
-        val ttl = if (path.startsWith("trending/")) 3 * 60 * 60_000L else 24 * 60 * 60_000L
-        discoverGet(url.toString(), apiKey, ttl)
+        val dateFilters = parameters.keys.filter {
+            it.startsWith("primary_release_date.") || it.startsWith("first_air_date.")
+        }
+        // Dates in the New shelf's network query change each day. Its saved page keeps the same key.
+        val cacheKey = if (dateFilters.isEmpty()) url else url.newBuilder().apply {
+            dateFilters.forEach(::removeAllQueryParameters)
+            addQueryParameter("droplet_shelf", "new")
+        }.build()
+        discoverGet(url.toString(), apiKey, refresh, cacheKey.toString())
     }
 
     suspend fun searchAndFetchDetails(
@@ -522,9 +541,9 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
         cached: TmdbMediaUi,
         torrentName: String,
         filePaths: List<String> = emptyList()
-    ): TmdbMediaUi = withContext(Dispatchers.IO) {
+    ): TmdbMediaUi? = withContext(Dispatchers.IO) {
         val apiKey = effectiveApiKey()
-        if (apiKey.isEmpty() || cached.mediaType != "TV Series") return@withContext cached
+        if (apiKey.isEmpty() || cached.mediaType != "TV Series") return@withContext null
         val parsed = TorrentMediaParser.parse(torrentName, filePaths)
         runCatching {
             fetchTvDetails(
@@ -534,7 +553,7 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
                 detectedSeason = parsed.seasonNumber,
                 detectedEpisode = parsed.episodeNumber
             )
-        }.getOrDefault(cached)
+        }.getOrNull()
     }
 
     suspend fun fetchFullMediaDetails(
@@ -559,7 +578,7 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
             .addQueryParameter("append_to_response", "credits,keywords,videos,release_dates")
             .addQueryParameter("language", "en-US")
             .build()
-        val body = if (cacheDiscover) discoverGet(url.toString(), apiKey, 86_400_000L) else executeGet(url.toString(), apiKey)
+        val body = if (cacheDiscover) discoverGet(url.toString(), apiKey) else executeGet(url.toString(), apiKey)
         val detail = json.decodeFromString<TmdbMovieDetailsResponse>(body)
         val usCert = detail.releaseDates?.results
             ?.firstOrNull { it.iso.equals("US", ignoreCase = true) }
@@ -679,7 +698,7 @@ class TmdbClient(private val http: OkHttpClient = OkHttpClient.Builder()
             .addQueryParameter("append_to_response", "credits,keywords,videos,content_ratings,external_ids")
             .addQueryParameter("language", "en-US")
             .build()
-        val body = if (cacheDiscover) discoverGet(url.toString(), apiKey, 86_400_000L) else executeGet(url.toString(), apiKey)
+        val body = if (cacheDiscover) discoverGet(url.toString(), apiKey) else executeGet(url.toString(), apiKey)
         val detail = json.decodeFromString<TmdbTvDetailsResponse>(body)
         val usCert = detail.contentRatings?.results
             ?.firstOrNull { it.iso.equals("US", ignoreCase = true) }

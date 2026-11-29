@@ -10,7 +10,6 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class DiscoverTitle(
@@ -34,9 +33,6 @@ data class DiscoverPage(val titles: List<DiscoverTitle>, val hasMore: Boolean = 
 data class DiscoverShelf(val id: String, val title: String)
 
 class DiscoverCatalog(private val tmdb: TmdbClient) {
-    private data class Cached(val page: DiscoverPage, val at: Long)
-    private val cache = ConcurrentHashMap<String, Cached>()
-    private val keywords = ConcurrentHashMap<String, String>()
     val shelves = listOf(
         DiscoverShelf("today", "Today’s top picks"),
         DiscoverShelf("watchlist", "My watchlist"),
@@ -60,16 +56,22 @@ class DiscoverCatalog(private val tmdb: TmdbClient) {
 
     fun shelf(id: String): DiscoverShelf? = shelves.firstOrNull { it.id == id }
 
-    suspend fun page(id: String, page: Int, watchlist: List<DiscoverTitle>, seeds: List<DiscoverTitle>): DiscoverPage {
+    suspend fun page(
+        id: String,
+        page: Int,
+        watchlist: List<DiscoverTitle>,
+        seeds: List<DiscoverTitle>,
+        refresh: Boolean = false
+    ): DiscoverPage {
         if (id == "watchlist") return DiscoverPage(watchlist)
         if (id == "for-you") {
             val refs = (watchlist.take(3) + seeds.take(4)).distinctBy { it.key }
             if (refs.isEmpty()) return DiscoverPage(emptyList())
             val excluded = (watchlist + seeds).mapTo(mutableSetOf()) { it.key }
-            return merge(refs.map { ref -> { recommendations(ref.kind, ref.id, page) } })
+            return merge(refs.map { ref -> { recommendations(ref.kind, ref.id, page, refresh) } })
                 .let { it.copy(titles = it.titles.filterNot { title -> title.key in excluded }) }
         }
-        if (id == "today") return fetch("trending/all/day", null, page)
+        if (id == "today") return fetch("trending/all/day", null, page, refresh = refresh)
         val country = when (id) {
             "kr" -> "KR"
             "jp" -> "JP"
@@ -78,9 +80,18 @@ class DiscoverCatalog(private val tmdb: TmdbClient) {
             "gb" -> "GB"
             else -> null
         }
-        if (country != null) return fetch("discover/tv", "tv", page, mapOf("with_origin_country" to country, "with_genres" to "18"))
+        if (country != null) {
+            return fetch("discover/tv", "tv", page, mapOf("with_origin_country" to country, "with_genres" to "18"), refresh)
+        }
+        val filters = when (id) {
+            "period" -> keyword("period drama", refresh)
+            "procedural" -> keyword("police procedural", refresh) ?: keyword("procedural", refresh)
+            "science" -> keyword("science fiction", refresh)
+            "fantasy" -> keyword("fantasy", refresh)
+            else -> null
+        }
         return when (id) {
-            "popular" -> pair(page)
+            "popular" -> pair(page, refresh = refresh)
             "new" -> {
                 val now = Calendar.getInstance()
                 val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -88,32 +99,28 @@ class DiscoverCatalog(private val tmdb: TmdbClient) {
                 now.add(Calendar.DAY_OF_YEAR, -120)
                 val since = format.format(now.time)
                 pair(page, mapOf("primary_release_date.gte" to since, "primary_release_date.lte" to today),
-                    mapOf("first_air_date.gte" to since, "first_air_date.lte" to today))
+                    mapOf("first_air_date.gte" to since, "first_air_date.lte" to today), refresh)
             }
             "period" -> {
-                val keyword = keyword("period drama")
-                if (keyword == null) pair(page, mapOf("with_genres" to "36"), mapOf("with_genres" to "10768"))
-                else pair(page, mapOf("with_keywords" to keyword), mapOf("with_keywords" to keyword))
+                if (filters == null) genres(page, "36", "10768", refresh)
+                else pair(page, mapOf("with_keywords" to filters), mapOf("with_keywords" to filters), refresh)
             }
-            "action" -> genres(page, "28|12", "10759")
-            "crime" -> genres(page, "80", "80")
+            "action" -> genres(page, "28|12", "10759", refresh)
+            "crime" -> genres(page, "80", "80", refresh)
             "procedural" -> {
-                val keyword = keyword("police procedural") ?: keyword("procedural")
-                if (keyword == null) DiscoverPage(emptyList())
-                else pair(page, mapOf("with_keywords" to keyword), mapOf("with_keywords" to keyword))
+                if (filters == null) DiscoverPage(emptyList())
+                else pair(page, mapOf("with_keywords" to filters), mapOf("with_keywords" to filters), refresh)
             }
             "science" -> {
-                val keyword = keyword("science fiction")
-                if (keyword == null) genres(page, "878", "10765")
-                else pair(page, mapOf("with_genres" to "878"), mapOf("with_genres" to "10765", "with_keywords" to keyword))
+                if (filters == null) genres(page, "878", "10765", refresh)
+                else pair(page, mapOf("with_genres" to "878"), mapOf("with_genres" to "10765", "with_keywords" to filters), refresh)
             }
             "fantasy" -> {
-                val keyword = keyword("fantasy")
-                if (keyword == null) genres(page, "14", "10765")
-                else pair(page, mapOf("with_genres" to "14"), mapOf("with_genres" to "10765", "with_keywords" to keyword))
+                if (filters == null) genres(page, "14", "10765", refresh)
+                else pair(page, mapOf("with_genres" to "14"), mapOf("with_genres" to "10765", "with_keywords" to filters), refresh)
             }
-            "mystery" -> genres(page, "9648", "9648")
-            "documentary" -> genres(page, "99", "99")
+            "mystery" -> genres(page, "9648", "9648", refresh)
+            "documentary" -> genres(page, "99", "99", refresh)
             else -> DiscoverPage(emptyList())
         }
     }
@@ -129,42 +136,46 @@ class DiscoverCatalog(private val tmdb: TmdbClient) {
         }
     }
 
-    suspend fun recommendations(kind: String, id: Int, page: Int): DiscoverPage =
-        fetch("$kind/$id/recommendations", kind, page).let {
-            if (it.titles.isEmpty() && page == 1) fetch("$kind/$id/similar", kind, page) else it
+    suspend fun recommendations(kind: String, id: Int, page: Int, refresh: Boolean = false): DiscoverPage =
+        fetch("$kind/$id/recommendations", kind, page, refresh = refresh).let {
+            if (it.titles.isEmpty() && page == 1) fetch("$kind/$id/similar", kind, page, refresh = refresh) else it
         }
 
     suspend fun details(kind: String, id: Int): TmdbMediaFullDetails =
         tmdb.fetchFullMediaDetails(id, kind, cacheDiscover = true).getOrThrow()
 
-    private suspend fun genres(page: Int, movies: String, tv: String) =
-        pair(page, mapOf("with_genres" to movies), mapOf("with_genres" to tv))
+    private suspend fun genres(page: Int, movies: String, tv: String, refresh: Boolean) =
+        pair(page, mapOf("with_genres" to movies), mapOf("with_genres" to tv), refresh)
 
-    private suspend fun pair(page: Int, movies: Map<String, String> = emptyMap(), tv: Map<String, String> = emptyMap()): DiscoverPage =
+    private suspend fun pair(
+        page: Int,
+        movies: Map<String, String> = emptyMap(),
+        tv: Map<String, String> = emptyMap(),
+        refresh: Boolean
+    ): DiscoverPage =
         merge(listOf(
-            { fetch("discover/movie", "movie", page, movies) },
-            { fetch("discover/tv", "tv", page, tv) }
+            { fetch("discover/movie", "movie", page, movies, refresh) },
+            { fetch("discover/tv", "tv", page, tv, refresh) }
         ))
 
-    private suspend fun keyword(name: String): String? {
-        keywords[name]?.let { return it }
-        val response = JSONObject(tmdb.fetchCatalog("search/keyword", mapOf("query" to name)))
+    private suspend fun keyword(name: String, refresh: Boolean): String? {
+        val response = JSONObject(tmdb.fetchCatalog("search/keyword", mapOf("query" to name), refresh))
         val rows = response.optJSONArray("results") ?: return null
         val exact = (0 until rows.length()).mapNotNull(rows::optJSONObject).firstOrNull { it.optString("name").equals(name, true) }
-        return exact?.optInt("id")?.takeIf { it > 0 }?.toString()?.also { keywords[name] = it }
+        return exact?.optInt("id")?.takeIf { it > 0 }?.toString()
     }
 
-    private suspend fun fetch(path: String, kind: String?, page: Int, filters: Map<String, String> = emptyMap()): DiscoverPage {
-        val key = Triple(path, page, filters.toSortedMap()).toString() + tmdb.effectiveApiKey().hashCode()
-        val now = System.currentTimeMillis()
-        cache[key]?.takeIf { now - it.at < 15 * 60_000 }?.let { return it.page }
-        val response = JSONObject(tmdb.fetchCatalog(path, filters + mapOf("page" to page.toString())))
+    private suspend fun fetch(
+        path: String,
+        kind: String?,
+        page: Int,
+        filters: Map<String, String> = emptyMap(),
+        refresh: Boolean = false
+    ): DiscoverPage {
+        val response = JSONObject(tmdb.fetchCatalog(path, filters + mapOf("page" to page.toString()), refresh))
         val rows = response.optJSONArray("results") ?: error("TMDB returned an unexpected catalog.")
         val titles = (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.toDiscoverTitle(kind) }
-        return DiscoverPage(titles.distinctBy { it.key }, page < response.optInt("total_pages").coerceAtMost(500)).also {
-            if (cache.size > 250) cache.clear()
-            cache[key] = Cached(it, now)
-        }
+        return DiscoverPage(titles.distinctBy { it.key }, page < response.optInt("total_pages").coerceAtMost(500))
     }
 
     private suspend fun merge(loaders: List<suspend () -> DiscoverPage>): DiscoverPage = supervisorScope {
