@@ -3,20 +3,84 @@ const catalog = {
     'Turkish dramas','Pakistani dramas','British dramas','Period dramas','Action and adventure','Crime',
     'Procedural','Science fiction','Fantasy','Mystery','Documentaries'],
   saved:[], recommended:[], entries:new Map(), known:new Map(), filter:'all', hero:0, active:0, timer:0,
-  loadKeys:0, catalogQuery:'', detail:null
+  loadKeys:0, catalogQuery:'', detail:null, frame:0
 };
 const shelfHeading = index => catalog.shelves[index] || '';
 const titleKey = title => title.kind + ':' + title.id;
 const addTitle = title => { const key = titleKey(title); catalog.known.set(key,title); return key; };
 function cover(url) {
   const src = validImage(url);
-  return src ? '<div class="hero-image" style="background-image:url(' + e(src) + ')"></div>' : '';
+  return src ? '<div class="hero-image" data-artwork="' + e(src) + '"></div>' : '';
 }
+const artworkRequests = new Map();
+function artworkImage(url) {
+  return '<div class="poster-fallback">' + icon('movie') + '</div>' +
+    (url ? '<img alt="" hidden data-artwork="' + e(url) + '">' : '');
+}
+function loadArtwork(node) {
+  if (!node.isConnected) return;
+  const url=node.dataset.artwork;
+  let request=artworkRequests.get(url);
+  if (!request) {
+    request=api('artwork',{url}).catch(error=>{artworkRequests.delete(url);throw error;});
+    if (artworkRequests.size>=80) artworkRequests.delete(artworkRequests.keys().next().value);
+    artworkRequests.set(url,request);
+  }
+  request.then(image=>{
+    if (!node.isConnected || !/^data:image\/jpeg;base64,[a-z\d+/=]+$/i.test(image)) return;
+    if (node.tagName==='IMG') {
+      node.onload=()=>{node.hidden=false; if(node.previousElementSibling) node.previousElementSibling.hidden=true;};
+      node.src=image;
+    } else node.style.backgroundImage='url("'+image+'")';
+  }).catch(()=>{});
+}
+const artObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(records=>{
+  records.forEach(record=>{
+    if (record.isIntersecting || !record.target.isConnected) {
+      artObserver.unobserve(record.target);
+      if (record.isIntersecting) loadArtwork(record.target);
+    }
+  });
+},{rootMargin:'150px'}) : null;
+function queueArtwork(node) {
+  if (node.tagName==='IMG') {
+    // Hidden images have no intersection box, so observe their always-visible placeholder.
+    const placeholder=node.previousElementSibling;
+    placeholder.artwork=node;
+    if (artObserver) {
+      imageObserver.observe(placeholder);
+      return;
+    }
+  } else if (artObserver) { artObserver.observe(node); return; }
+  loadArtwork(node);
+}
+const imageObserver = artObserver ? new IntersectionObserver(records=>{
+  for (const record of records) {
+    if (record.isIntersecting || !record.target.isConnected) {
+      imageObserver.unobserve(record.target);
+      if (record.isIntersecting) loadArtwork(record.target.artwork);
+    }
+  }
+},{rootMargin:'150px'}) : null;
+new MutationObserver(records=>{
+  for (const record of records) {
+    for (const node of record.addedNodes) if (node.nodeType===1) {
+      if (node.matches('[data-artwork]')) queueArtwork(node);
+      node.querySelectorAll('[data-artwork]').forEach(queueArtwork);
+    }
+    for (const node of record.removedNodes) if (node.nodeType===1 && !node.isConnected) {
+      if (imageObserver && node.artwork) imageObserver.unobserve(node);
+      node.querySelectorAll('.poster-fallback').forEach(placeholder=>imageObserver?.unobserve(placeholder));
+      if (artObserver && node.matches('.hero-image')) artObserver.unobserve(node);
+      node.querySelectorAll('.hero-image').forEach(cover=>artObserver?.unobserve(cover));
+    }
+  }
+}).observe(screen,{childList:true,subtree:true});
 const filterTitles = source => catalog.filter === 'all' ? source : source.filter(item => item.kind === catalog.filter);
 function poster(title) {
   const key = addTitle(title), src = validImage(title.poster);
   return '<button class="poster" data-action="openTitle" data-value="' + e(key) + '" title="' + e(title.name) + '">' +
-    (src ? '<img src="' + e(src) + '" alt="" loading="lazy">' : '<div class="poster-fallback">' + icon('movie') + '</div>') +
+    artworkImage(src) +
     '<div class="poster-info"><strong>' + e(title.name) + '</strong><small>' + e([title.year,title.kind === 'tv' ? 'Series' : 'Movie'].filter(Boolean).join(' · ')) +
     '</small></div></button>';
 }
@@ -62,7 +126,8 @@ function drawDiscoverTabs() {
 }
 function heroTitles() {
   const all = filterTitles(catalog.entries.get(0) || []);
-  return all.filter(title => ui.demo || validImage(title.backdrop)).slice(0,8);
+  const illustrated=all.filter(title => validImage(title.backdrop));
+  return (illustrated.length ? illustrated : all).slice(0,8);
 }
 function drawHero() {
   const node = $('#discover-hero');
@@ -84,10 +149,15 @@ function drawHero() {
     iconBtn('Next featured title','heroRight','next') + '</div></section>';
   clearTimeout(catalog.timer);
   if (ui.prefs.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && heroes.length > 1) {
-    catalog.timer = setTimeout(() => {
-      if (ui.current.name === 'discover' && document.visibilityState !== 'hidden' && !node.matches(':hover') &&
-        !node.contains(document.activeElement)) { catalog.hero++; drawHero(); }
-    }, 8000);
+    const advance=()=>{
+      if(ui.current.name!=='discover' || !node.isConnected) return;
+      if(document.visibilityState==='hidden' || node.matches(':hover') || node.contains(document.activeElement)) {
+        catalog.timer=setTimeout(advance,2000);
+        return;
+      }
+      catalog.hero++; drawHero();
+    };
+    catalog.timer=setTimeout(advance,8000);
   }
 }
 function drawDiscoverShelves() {
@@ -117,7 +187,10 @@ async function refreshCatalog(force,serial) {
       catalog.entries.set(shelf,rows);
       if (ui.current.name === 'discover') {
         if (shelf === 0) drawHero();
-        drawDiscoverShelves();
+        if(!catalog.frame) catalog.frame=requestAnimationFrame(()=>{
+          catalog.frame=0;
+          if(ui.current.name==='discover') drawDiscoverShelves();
+        });
       }
     } catch (_) { failedSources++; }
   });
@@ -180,6 +253,7 @@ function showCatalogSearch(args) {
 function showTitle(args) {
   const title = args.title, id = args.id;
   if (!title) { goBack(); return; }
+  catalog.detail=null;
   addTitle(title);
   top('Title details',title.kind === 'tv' ? 'TV series' : 'Movie',backButton());
   page('<div class="detail-hero">' + cover(title.backdrop || title.poster) +
@@ -202,15 +276,17 @@ function showTitle(args) {
     const posterUrl = validImage(title.poster);
     const cast = (meta.credits?.cast || []).slice(0,12).map(person => person.name).filter(Boolean);
     const crews = (meta.credits?.crew || []).filter(person => person.job === 'Director' || person.job === 'Creator').map(person => person.name);
-    const rows = [
+    const facts = [
       ['Release',meta.release_date || meta.first_air_date],['Rating',typeof meta.vote_average === 'number' ? meta.vote_average.toFixed(1) + ' / 10' : ''],
       ['Runtime',meta.runtime > 0 ? meta.runtime + ' min' : ''],['Status',meta.status],
-      ['Genres',(meta.genres || []).map(genre => genre.name).join(' · ')],
-      ['Cast',cast.join(', ')],['Creators',[...new Set(crews)].join(', ')]
     ].filter(row => row[1]);
-    target.innerHTML = '<div class="detail-overview">' + (posterUrl ? '<img src="' + e(posterUrl) + '" alt="">' :
-      '<div class="poster-fallback">' + icon('movie') + '</div>') + '<div><h2>About</h2><p>' +
-      e(meta.overview || title.synopsis || 'No synopsis is available.') + '</p>' + rows.map(([name,value]) => detailsRow(name,value)).join('') + '</div></div>' +
+    const genres=(meta.genres || []).map(genre=>'<span class="detail-tag">'+e(genre.name)+'</span>').join('');
+    const people=[['Starring',cast.join(', ')],['Created by',[...new Set(crews)].join(', ')]].filter(item=>item[1]);
+    target.innerHTML = '<div class="detail-overview">' + artworkImage(posterUrl) + '<div><h2>About</h2><p>' +
+      e(meta.overview || title.synopsis || 'No synopsis is available.') + '</p><dl class="detail-facts">' +
+      facts.map(([name,value])=>'<div><dt>'+e(name)+'</dt><dd>'+e(value)+'</dd></div>').join('')+
+      '</dl>'+(genres?'<div class="row detail-genres">'+genres+'</div>':'')+
+      people.map(([name,value])=>'<p class="detail-credits"><strong>'+e(name)+'</strong> '+e(value)+'</p>').join('')+'</div></div>' +
       (title.kind === 'tv' && (meta.seasons || []).length ? '<section class="panel pad section"><div class="panel-heading"><h2>Episodes</h2>' +
         '<select id="title-season" aria-label="Season">' + (meta.seasons || []).map(season => '<option value="' + Number(season.season_number) +
           '">' + e(season.name || 'Season ' + season.season_number) + '</option>').join('') + '</select></div><div id="episode-list"></div></section>' : '') +
@@ -245,9 +321,11 @@ async function loadEpisodes(title,id,season) {
       const file = files.find(item => item.path === links[key]) || files.find(item => pattern.test(item.path));
       return {id,number,key,file,files,row};
     });
+    const imdb=catalog.detail?.details?.external_ids?.imdb_id;
     target.innerHTML = episodes.map(({row,file,id},ix) => detailsRow('Episode ' + row.episode_number + ' · ' + row.name,
-      file ? file.path : row.overview || row.air_date || '',id ? (file ? btn('Play','playEpisode','primary','play',ix) : '') +
-      btn('Link file','linkEpisode','ghost','',ix) : '')).join('') || '<p class="muted">This season has no listed episodes.</p>';
+      file ? file.path : row.overview || row.air_date || '',(id ? (file ? btn('Play','playEpisode','primary','play',ix) : '') +
+      btn('Link file','linkEpisode','ghost','',ix) : '')+(imdb ? btn('Find torrents','findEpisodeTorrents','ghost','search',
+        imdb+':'+season+':'+row.episode_number) : ''))).join('') || '<p class="muted">This season has no listed episodes.</p>';
   } catch (err) { if (target.isConnected && target.dataset.run === run) target.innerHTML = '<p class="semantic-error">' + e(err.message) + '</p>'; }
 }
 async function beginPlayback(id,files) {
@@ -280,7 +358,13 @@ Object.assign(actionHandlers,{
   },
   findTitleTorrents:() => {
     const title = ui.current.args.title;
-    navigate('search',{query:title.name + (title.kind==='movie' && title.year ? ' '+title.year : '')});
+    const imdb=catalog.detail?.details?.external_ids?.imdb_id || '';
+    navigate('search',{query:title.name + (title.kind==='movie' && title.year ? ' '+title.year : ''),
+      videoId:title.kind==='movie'?imdb:''});
+  },
+  findEpisodeTorrents:id => {
+    const title=ui.current.args.title, parts=id.split(':');
+    navigate('search',{query:title.name+' S'+parts[1].padStart(2,'0')+'E'+parts[2].padStart(2,'0'),videoId:id});
   },
   rematchTitle:() => {
     const id=ui.current.args.id, title=ui.current.args.title;
@@ -289,11 +373,16 @@ Object.assign(actionHandlers,{
       navigate('title',{title:matched,id},true);
     });
   },
-  playTrailer:key => {
+  playTrailer:async key => {
     if (!/^[A-Za-z0-9_-]{11}$/.test(key)) return;
-    $('#trailer-slot').innerHTML = '<div class="panel pad" style="margin-top:15px">' +
-      '<iframe class="detail-media" src="https://www.youtube-nocookie.com/embed/' + key +
-      '?controls=1&rel=0" title="Movie trailer" allowfullscreen></iframe><div class="actions" style="margin-top:9px">' +
+    const slot=$('#trailer-slot');
+    slot.innerHTML=wait('Opening trailer…');
+    const url=await api('trailer',{key});
+    if(!slot.isConnected) return;
+    if(!/^http:\/\/127\.0\.0\.1:\d+\/trailer\/[A-Za-z0-9_-]{11}$/.test(url)) throw new Error('The trailer player is unavailable');
+    slot.innerHTML = '<div class="panel pad trailer-panel" style="margin-top:15px">' +
+      '<iframe class="detail-media" src="' + e(url) +
+      '" title="Movie trailer" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe><div class="actions" style="margin-top:9px">' +
       btn('Open in YouTube','externalTrailer','ghost','play',key) + btn('Close trailer','closeTrailer','ghost','close') + '</div></div>';
     $('#trailer-slot').scrollIntoView({behavior:ui.prefs.motion ? 'smooth' : 'auto',block:'start'});
   },

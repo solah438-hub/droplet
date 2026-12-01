@@ -15,6 +15,7 @@ import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
 final class DesktopSession implements AutoCloseable {
@@ -24,14 +25,20 @@ final class DesktopSession implements AutoCloseable {
     private final FileLock lock;
     private final TransferEngine engine;
     private final DesktopOnline online;
+    private final DesktopSearch search = new DesktopSearch();
     private final DesktopAutomation automation;
     private final DesktopPower power = new DesktopPower();
     private final MobilePairing pairing;
+    private final WindowsPairingFirewall pairingFirewall = new WindowsPairingFirewall();
     private final DesktopPlayer player;
     private final DesktopUpdates updates = new DesktopUpdates();
+    private final AtomicBoolean applyingUpdate = new AtomicBoolean();
+    private record UpdateProgress(String phase, long bytes, long total) {}
+    private volatile UpdateProgress updateProgress = new UpdateProgress("idle", 0, 0);
     private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
     private final ExecutorService networkJobs = Executors.newVirtualThreadPerTaskExecutor();
     private final Semaphore catalogs = new Semaphore(4);
+    private final Semaphore artworkSlots = new Semaphore(5);
     private final BiConsumer<String,String> alert;
     private final Map<String, ArrayDeque<Long>> history = new HashMap<>();
     private final Set<String> seenErrors = new HashSet<>();
@@ -42,6 +49,8 @@ final class DesktopSession implements AutoCloseable {
     private volatile boolean closed;
     private volatile boolean scheduled;
     private volatile boolean idleExit;
+    private volatile String pairingProblem = "";
+    private volatile String firewallState = "checking";
     private int ticks;
     private long lastActivity = System.currentTimeMillis();
 
@@ -63,11 +72,10 @@ final class DesktopSession implements AutoCloseable {
         snapshot();
         clock.scheduleWithFixedDelay(this::tick, 1, 1, TimeUnit.SECONDS);
         if (settings.pairEnabled) networkJobs.execute(() -> {
-            try {
-                var addresses = MobilePairing.addresses();
-                var preferred = addresses.stream().filter(value -> value.getHostAddress().equals(settings.pairAddress)).findFirst().orElse(null);
-                if (preferred != null) pairing.start(preferred, MobilePairing.PORT);
-            } catch (Exception failure) { System.err.println(TransferEngine.friendly(failure)); }
+            String access = pairingFirewallStatus();
+            if (access.equals("needsPermission") || access.equals("blocked")) {
+                alert.accept("Mobile pairing needs network access", "Open Mobile pairing to allow local connections through Windows Firewall.");
+            } else restorePairing();
         });
     }
 
@@ -84,6 +92,8 @@ final class DesktopSession implements AutoCloseable {
         if (closed) return;
         try {
             var prefs = settings;
+            if (prefs.pairEnabled && ticks % 15 == 0 && (pairing.running() ||
+                List.of("allowed", "unavailable", "unknown").contains(firewallState))) networkJobs.execute(this::restorePairing);
             if (ticks % 50 == 0) networkJobs.execute(power::sampleNetwork);
             String rule = power.rule(prefs, automation.sample(power.metered()));
             var complete = engine.maintain(rule);
@@ -168,8 +178,15 @@ final class DesktopSession implements AutoCloseable {
             case "magnetQr" -> qr(engine.magnet(id,true));
             case "exportTorrent" -> { saveNew(s(request, "path"), ".torrent", engine.export(id)); yield true; }
             case "create" -> create(request);
-            case "search" -> online.search(s(request, "query"), s(request, "source"));
+            case "search" -> search.search(s(request, "query"), s(request, "source"), s(request, "videoId"), settings);
+            case "searchView" -> { saveSearchView(b(request, "grid")); yield true; }
             case "discoverItems" -> collection(request);
+            case "artwork" -> {
+                artworkSlots.acquire();
+                try {
+                    yield "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(online.artwork(s(request, "url")));
+                } finally { artworkSlots.release(); }
+            }
             case "catalogSearch" -> online.catalogSearch(settings.tmdbKey, s(request, "query"), Math.max(1, n(request, "page")));
             case "watchlist" -> watchlist();
             case "watch" -> watch(title(request));
@@ -182,17 +199,29 @@ final class DesktopSession implements AutoCloseable {
             case "play" -> play(request, null);
             case "subtitles" -> subtitleResults(request);
             case "playSubtitle" -> play(request, downloadSubtitle(request));
-            case "pairStatus" -> pairingState();
-            case "pairQr" -> { startPair(s(request, "ip")); yield Map.of("qr", qr(pairing.payload()), "address", pairing.address()); }
+            case "pairStatus" -> pairingState(b(request, "refreshFirewall"));
+            case "pairQr" -> {
+                startPair(s(request, "ip"));
+                String payload = pairing.payload();
+                yield Map.of("qr", qr(payload), "payload", payload, "address", pairing.address());
+            }
             case "pairManual" -> { startPair(s(request, "ip")); yield pairing.manualCredentials(s(request, "name")); }
-            case "pairRevoke" -> { pairing.revoke(id); yield pairingState(); }
-            case "pairStop" -> { pairing.close(); settings.pairEnabled = false; saveSettings(); yield pairingState(); }
+            case "pairFirewall" -> {
+                firewallState = pairingFirewall.allow();
+                if (firewallState.equals("allowed")) restorePairing();
+                yield pairingState(false);
+            }
+            case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); yield true; }
+            case "pairRevoke" -> { pairing.revoke(id); yield pairingState(false); }
+            case "pairStop" -> { stopPairing(); yield pairingState(false); }
             case "storage" -> storage();
             case "cleanupList" -> cleaning();
             case "cleanup" -> clean(request);
             case "analytics" -> automation.csv();
             case "analyticsExport" -> { saveNew(s(request, "path"), ".csv", automation.csv().getBytes(java.nio.charset.StandardCharsets.UTF_8)); yield true; }
             case "rss" -> List.copyOf(settings.feeds);
+            case "rssPresets" -> DesktopFeedCatalog.PRESETS;
+            case "rssToggle" -> toggleFeed(s(request,"url"), b(request,"enabled"));
             case "rssSave" -> saveFeed(feed(request));
             case "rssPreview" -> automation.feed(feed(request), false);
             case "rssRemove" -> { settings.feeds = settings.feeds.stream().filter(f -> !f.url().equals(s(request,"url"))).toList(); saveSettings(); yield settings.feeds; }
@@ -203,11 +232,12 @@ final class DesktopSession implements AutoCloseable {
             case "backup" -> backup(s(request, "path"));
             case "restore" -> restore(request);
             case "updates" -> updates.check(VERSION);
-            case "updateDownload" -> downloadUpdate(s(request, "version"));
-            case "updateInstall" -> installUpdate(s(request, "version"));
+            case "updateStatus" -> updateProgress;
+            case "updateApply" -> applyUpdate(s(request, "version"));
             case "registerMagnet" -> { registerMagnet(); yield true; }
             case "openFolder" -> { Desktop.getDesktop().open(Path.of(engine.saved(id).folder).toFile()); yield true; }
             case "openTrailer" -> { openTrailer(s(request, "key")); yield true; }
+            case "trailer" -> player.trailer(s(request, "key")).toString();
             case "decodeQrFile" -> decodeQr(s(request, "path"));
             default -> throw new IllegalArgumentException("Unknown Droplet action");
         };
@@ -219,6 +249,9 @@ final class DesktopSession implements AutoCloseable {
             "living", prefs.livingTheme, "scene", prefs.livingScene, "compact", prefs.compact,
             "discover", prefs.discover, "direct", prefs.directDownloads, "mediaView", prefs.mediaView,
             "options", Map.of("subtitles", prefs.subtitles, "categories", prefs.categories.keySet(),
+                "downloadLocations", prefs.downloadLocations,
+                "searchProviders", DesktopSearch.providers(prefs),
+                "searchGrid", prefs.searchGrid,
                 "tmdb", !prefs.tmdbKey.isBlank(), "clipboard", prefs.magnetClipboard,
                 "systemLight", systemLight.equals("0x1"),
                 "windowsAccent", prefs.dynamicColor ? accent(prefs.theme.equals("Light")
@@ -290,9 +323,13 @@ final class DesktopSession implements AutoCloseable {
 
     private synchronized Object detail(String id) {
         var item = engine.saved(id);
-        return Map.of("folder", item.folder, "category", item.category, "sequential", item.sequential, "forced", item.forced,
-            "firstLast", item.firstLast, "superSeed", item.superSeed, "down", item.downKiB, "up", item.upKiB,
-            "seeding", List.of(item.ratio, item.seedMinutes), "history", List.copyOf(history.getOrDefault(id, new ArrayDeque<>())));
+        return Map.ofEntries(Map.entry("folder", item.folder), Map.entry("category", item.category),
+            Map.entry("categoryFolder", settings.downloadPath(item.category).toString()),
+            Map.entry("sequential", item.sequential), Map.entry("forced", item.forced),
+            Map.entry("firstLast", item.firstLast), Map.entry("superSeed", item.superSeed),
+            Map.entry("down", item.downKiB), Map.entry("up", item.upKiB),
+            Map.entry("seeding", List.of(item.ratio, item.seedMinutes)),
+            Map.entry("history", List.copyOf(history.getOrDefault(id, new ArrayDeque<>()))));
     }
 
     private Object create(JsonObject input) throws Exception {
@@ -397,17 +434,50 @@ final class DesktopSession implements AutoCloseable {
         return online.subtitle(sub, sub.subdl() ? settings.subdlKey : settings.opensubtitlesKey);
     }
 
-    private Object pairingState() throws Exception {
+    private String pairingFirewallStatus() {
+        firewallState = pairingFirewall.status();
+        return firewallState;
+    }
+    private Object pairingState(boolean refreshFirewall) throws Exception {
         var devices = pairing.devices().stream().map(d -> Map.of("id", d.id(), "name", d.name(), "pairedAt", d.pairedAt())).toList();
-        return Map.of("addresses", MobilePairing.addresses().stream().map(InetAddress::getHostAddress).toList(),
-            "active", pairing.running(), "address", pairing.running() ? pairing.address() : "", "preferred", settings.pairAddress, "devices", devices);
+        var adapters = MobilePairing.adapters();
+        String ip = pairing.boundIp();
+        if (refreshFirewall || firewallState.equals("checking")) pairingFirewallStatus();
+        return Map.of("addresses", adapters.stream().map(MobilePairing.Adapter::ip).toList(), "adapters", adapters,
+            "active", !ip.isBlank(), "boundIp", ip, "preferred", settings.pairAddress, "devices", devices,
+            "firewall", firewallState, "problem", pairingProblem);
     }
     private synchronized void startPair(String ip) throws Exception {
-        var selected = MobilePairing.addresses().stream().filter(item -> item.getHostAddress().equals(ip)).findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("Choose the PC’s local network address"));
-        if (!pairing.running() || !settings.pairAddress.equals(ip)) pairing.start(selected, MobilePairing.PORT);
+        if (MobilePairing.adapters().stream().noneMatch(item -> item.ip().equals(ip))) {
+            throw new IllegalArgumentException("Choose the PC’s current local network address");
+        }
+        pairing.start(InetAddress.getByName(ip), MobilePairing.PORT);
+        pairingProblem = "";
         settings.pairEnabled = true;
         settings.pairAddress = ip;
+        saveSettings();
+    }
+    private synchronized void restorePairing() {
+        if (closed || !settings.pairEnabled) return;
+        try {
+            var adapters = MobilePairing.adapters();
+            if (adapters.stream().anyMatch(item -> item.ip().equals(pairing.boundIp()))) return;
+            if (adapters.isEmpty()) {
+                pairing.close();
+                pairingProblem = "The PC is waiting for a local Wi-Fi or Ethernet connection.";
+                return;
+            }
+            String selected = adapters.stream().map(MobilePairing.Adapter::ip)
+                .filter(ip -> ip.equals(settings.pairAddress)).findFirst().orElse(adapters.getFirst().ip());
+            startPair(selected);
+        } catch (Exception failure) {
+            pairingProblem = "Could not start pairing on TCP " + MobilePairing.PORT + ". " + TransferEngine.friendly(failure);
+        }
+    }
+    private synchronized void stopPairing() throws IOException {
+        pairing.close();
+        pairingProblem = "";
+        settings.pairEnabled = false;
         saveSettings();
     }
     private static String qr(String value) throws Exception {
@@ -417,7 +487,9 @@ final class DesktopSession implements AutoCloseable {
     }
 
     private Object storage() throws IOException {
-        Set<String> folders = new TreeSet<>(settings.categories.values());
+        Set<String> folders = new TreeSet<>();
+        for (String category : settings.categories.keySet()) folders.add(settings.downloadPath(category).toString());
+        folders.addAll(settings.downloadLocations.values());
         folders.add(settings.downloadFolder);
         folders.add(settings.incompleteFolder);
         var tasks = engine.queue();
@@ -459,7 +531,8 @@ final class DesktopSession implements AutoCloseable {
         String url = DesktopOnline.requireWeb(s(request,"url")).toString();
         String expression = s(request,"expression");
         if (!expression.isBlank()) java.util.regex.Pattern.compile(expression);
-        return new DesktopSettings.FeedRule(url, expression, b(request, "automatic"));
+        return new DesktopSettings.FeedRule(url, expression, b(request, "automatic"),
+            !request.has("enabled") || b(request, "enabled"));
     }
     private synchronized Object saveFeed(DesktopSettings.FeedRule feed) throws IOException {
         var feeds = new ArrayList<>(settings.feeds);
@@ -469,10 +542,19 @@ final class DesktopSession implements AutoCloseable {
         saveSettings();
         return feeds;
     }
+    private synchronized Object toggleFeed(String url, boolean enabled) throws IOException {
+        var previous = settings.feeds.stream().filter(item -> item.url().equals(url)).findFirst().orElse(null);
+        if (previous == null && DesktopFeedCatalog.PRESETS.stream().noneMatch(item -> item.url().equals(url))) {
+            throw new IllegalArgumentException("Unknown feed");
+        }
+        return saveFeed(new DesktopSettings.FeedRule(url, previous == null ? "" : previous.expression(),
+            previous != null && previous.automatic(), enabled));
+    }
 
     private Object backup(String path) throws IOException {
         var copy = DesktopFiles.JSON.fromJson(DesktopFiles.JSON.toJson(settings), DesktopSettings.class);
         copy.proxyPassword = ""; copy.tmdbKey = ""; copy.opensubtitlesKey = ""; copy.subdlKey = "";
+        copy.torznabKey = ""; copy.stremioManifest = "";
         copy.pairEnabled = false; copy.pairAddress = "";
         saveNew(path, ".json", DesktopFiles.JSON.toJson(new DesktopAutomation.Backup(copy, engine.queue()))
             .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -491,26 +573,23 @@ final class DesktopSession implements AutoCloseable {
         return snapshot();
     }
 
-    private Object downloadUpdate(String version) throws Exception {
-        var release = updates.check(VERSION);
-        if (release == null || !release.version().equals(version)) throw new IOException("The GitHub release changed. Check again.");
-        updates.download(data.resolve("updates"), release);
-        return true;
-    }
-    private Object installUpdate(String version) throws Exception {
-        if (!version.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) throw new IllegalArgumentException("Invalid update");
-        var pending = updates.check(VERSION);
-        Path file = data.resolve("updates").resolve(DesktopUpdates.name(version));
-        if (pending == null || !pending.version().equals(version) || !Files.isRegularFile(file) ||
-            Files.size(file) != pending.size()) throw new IOException("The verified installer is unavailable");
-        try (var stream = Files.newInputStream(file)) {
-            var digest = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] buffer = new byte[65536];
-            for (int size; (size = stream.read(buffer)) != -1;) digest.update(buffer, 0, size);
-            if (!HexFormat.of().formatHex(digest.digest()).equals(pending.digest())) throw new IOException("Installer verification failed");
+    private Object applyUpdate(String version) throws Exception {
+        if (!applyingUpdate.compareAndSet(false, true)) throw new IOException("An update is already downloading");
+        updateProgress = new UpdateProgress("connecting", 0, 0);
+        try {
+            var release = updates.check(VERSION);
+            if (release == null || !release.version().equals(version)) throw new IOException("The GitHub release changed. Check again.");
+            var file = updates.download(data.resolve("updates"), release,
+                bytes -> updateProgress = new UpdateProgress("downloading", bytes, release.size()),
+                () -> updateProgress = new UpdateProgress("verifying", release.size(), release.size()));
+            updateProgress = new UpdateProgress("installing", release.size(), release.size());
+            new ProcessBuilder(file.toString()).start();
+            return true;
+        } catch (Exception failure) {
+            updateProgress = new UpdateProgress("failed", 0, 0);
+            applyingUpdate.set(false);
+            throw failure;
         }
-        new ProcessBuilder(file.toString()).start();
-        return true;
     }
 
     private synchronized void savePreferences(DesktopSettings next) throws Exception {
@@ -526,6 +605,25 @@ final class DesktopSession implements AutoCloseable {
             next.activeDownloads, next.activeSeeds, next.activeTotal, next.connections, next.seedMinutes, next.lowSpaceMiB, next.meteredMiB}) {
             if (limit < 0) throw new IllegalArgumentException("Transfer limits must be zero or greater.");
         }
+        if (next.autoCategoryFolders && !next.downloadFolder.equals(settings.downloadFolder) && next.categories.isEmpty()) {
+            next.categories = DesktopSettings.defaultCategories();
+        }
+        var paths = new ArrayList<Path>();
+        paths.add(Path.of(next.downloadFolder));
+        for (String category : next.categories.keySet()) {
+            if (next.autoCategoryFolders && next.categories.get(category).isBlank()) paths.add(next.downloadPath(category));
+        }
+        for (var location : next.downloadLocations.entrySet()) {
+            if (location.getKey().isBlank() || location.getValue().isBlank() || !Path.of(location.getValue()).isAbsolute()) {
+                throw new IllegalArgumentException("Use Name=Full path for each saved download location");
+            }
+        }
+        if (!next.torznabUrl.isBlank()) DesktopSearch.endpoint(next.torznabUrl,false);
+        if (!next.stremioManifest.isBlank()) DesktopSearch.endpoint(next.stremioManifest,true);
+        if (!next.downloadFolder.equals(settings.downloadFolder) || next.autoCategoryFolders != settings.autoCategoryFolders ||
+            !next.categories.equals(settings.categories)) {
+            for (Path folder : paths) Files.createDirectories(folder);
+        }
         if (next.startAtSignIn != settings.startAtSignIn) configureStartup(next.startAtSignIn);
         next.pairEnabled = settings.pairEnabled;
         next.pairAddress = settings.pairAddress;
@@ -535,6 +633,10 @@ final class DesktopSession implements AutoCloseable {
         saveSettings();
     }
     private synchronized void saveSettings() throws IOException { DesktopFiles.write(data.resolve("settings.json"), settings); }
+    private synchronized void saveSearchView(boolean grid) throws IOException {
+        settings.searchGrid = grid;
+        saveSettings();
+    }
     private void applyFilter() throws IOException {
         var ranges = new ArrayList<String>();
         if (!settings.ipFilter.isBlank()) ranges.addAll(Files.readAllLines(Path.of(settings.ipFilter)));
@@ -619,8 +721,8 @@ final class DesktopSession implements AutoCloseable {
         try (var input = DesktopSession.class.getResourceAsStream("/desktop.properties")) {
             Properties props = new Properties();
             if (input != null) props.load(input);
-            return props.getProperty("version", "1.11.1");
-        } catch (IOException failure) { return "1.11.1"; }
+            return props.getProperty("version", "1.11.2");
+        } catch (IOException failure) { return "1.11.2"; }
     }
 
     @Override public synchronized void close() {

@@ -4,16 +4,20 @@ Droplet for Android can pair to a desktop or NAS over HTTPS, send a torrent with
 
 ## Droplet for Windows QR pairing
 
-The Windows client listens on the selected private IPv4 adapter over TCP port **46327**. Android scans a URI of the form:
+Droplet PC listens on the selected private IPv4 adapter over TCP port **46327**. Select **Allow local network** in Mobile pairing and approve the Windows administrator prompt. Droplet creates a rule for its executable and the local subnet on that port. Opening the same app from a different installation path may require permission again. An administrator-managed policy or an explicit firewall block takes precedence.
+
+Android scans or pastes a URI of the form:
 
 ```text
-droplet://desktop?v=2&url=<URL-encoded-HTTPS-base>&ticket=<one-use-ticket>&pin=<base64url-SHA256-SPKI>
+droplet://desktop?v=3&data=<base64url-payload>
 ```
 
-- The PC creates a new ticket when the user shows a QR. The ticket is single-use and expires after three minutes. The TLS identity is stable across app restarts.
+- The payload is 70 bytes. It contains a 4-byte IPv4 address, a 2-byte unsigned network-order port, a 32-byte ticket, and a 32-byte SHA-256 digest of the PC’s public key. Use URL-safe Base64 without padding. The Android client also reads earlier QR formats.
+- The PC creates a ticket when the user shows a QR. The ticket is single-use and expires after three minutes. The TLS identity is stable across app restarts.
 - Android checks the certificate validity and TLS public key against the scanned pin before sending a ticket or a bearer token. The pin applies only to the paired PC.
 - Android sends `POST /api/v1/pair` with JSON `{"ticket":"…","name":"Phone model"}`. The server returns HTTP 201 and `{"token":"…" }`. Each phone gets a different token. Replayed or expired tickets return 401.
-- Windows stores token digests and revokes devices individually. Use a fresh QR for each phone. Keep the PC address stable for continued use, or pair again after an address change.
+- Windows stores token digests and revokes devices individually. Use a fresh QR for each phone. If the PC gets a new address, choose **Update PC address** on Android. The existing token and TLS pin remain in use.
+- A pinned HTTPS request to `GET /api/v1/health` checks reachability without enrollments or access tokens. A successful response contains `{"service":"droplet-desktop"}`.
 
 ## Manual pairing
 

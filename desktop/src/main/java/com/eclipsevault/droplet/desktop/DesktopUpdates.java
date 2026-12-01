@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.function.LongConsumer;
 
 final class DesktopUpdates {
     private static final String REPOSITORY = "solah438-hub/droplet";
@@ -51,7 +52,7 @@ final class DesktopUpdates {
         return null;
     }
 
-    Path download(Path directory, Release release) throws Exception {
+    Path download(Path directory, Release release, LongConsumer progress, Runnable verifying) throws Exception {
         Files.createDirectories(directory);
         Path pending = Files.createTempFile(directory, "droplet-update-", ".pending");
         try {
@@ -70,8 +71,10 @@ final class DesktopUpdates {
                     if (bytes > release.size()) throw new IOException("Installer exceeds the release size");
                     digest.update(buffer, 0, size);
                     output.write(buffer, 0, size);
+                    progress.accept(bytes);
                 }
             }
+            verifying.run();
             if (bytes != release.size() || !MessageDigest.isEqual(digest.digest(), HexFormat.of().parseHex(release.digest()))) {
                 throw new IOException("Installer did not match the GitHub release digest");
             }

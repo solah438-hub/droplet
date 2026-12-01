@@ -1,6 +1,7 @@
+const previewArt='https://image.tmdb.org/t/p/w342/Fixture.jpg';
 const previewTitles=[
   {kind:'movie',id:1,name:'Spring',year:'2019',poster:'',backdrop:'',synopsis:'A young shepherd discovers the guardians who keep the seasons in motion.'},
-  {kind:'movie',id:2,name:'Sintel',year:'2010',poster:'',backdrop:'',synopsis:'A young traveler searches for a lost companion.'},
+  {kind:'movie',id:2,name:'Sintel',year:'2010',poster:previewArt,backdrop:'',synopsis:'A young traveler searches for a lost companion.'},
   {kind:'movie',id:3,name:'Big Buck Bunny',year:'2008',poster:'',backdrop:'',synopsis:'A gentle rabbit crosses paths with an unruly forest trio.'},
   {kind:'tv',id:4,name:'Open Movie Collection',year:'2024',poster:'',backdrop:'',synopsis:'Independent short films and behind-the-scenes stories.'},
   {kind:'movie',id:5,name:'Tears of Steel',year:'2012',poster:'',backdrop:'',synopsis:'A group makes one last attempt to save their city.'}
@@ -12,6 +13,12 @@ function previewPayload(action,input) {
     case 'recommendations': return previewTitles.slice(1,4);
     case 'catalogSearch': return previewTitles;
     case 'watchlist': return previewTitles.slice(1,3);
+    case 'artwork': {
+      const canvas=document.createElement('canvas');
+      canvas.width=10; canvas.height=18;
+      canvas.getContext('2d').fillRect(0,0,canvas.width,canvas.height);
+      return canvas.toDataURL('image/jpeg');
+    }
     case 'title': return {saved:false,related:previewTitles.slice(2),details:{overview:input.title.synopsis,
       vote_average:7.8, status:'Released',genres:[{name:'Animation'}],seasons:[{season_number:1,name:'Season 1'}],
       credits:{cast:[],crew:[]},videos:{results:[]}}};
@@ -49,16 +56,49 @@ async function runUiSmoke() {
     navigate('search',{query:'Fedora'},true);
     const inspect=await settle('[data-action=searchInspect]');
     inspect.click();
-    if((await settle('.dialog h2')).textContent!=='Fedora Workstation')stop('Wrong preview');
     await settle('[data-priority]');
+    if((await settle('.dialog h2')).textContent!=='Fedora Workstation')stop('Wrong preview');
     dismiss();
+  });
+  await check('Living Theme and independent transfer states',async()=>{
+    navigate('transfers',{},true);
+    await settle('.queue-item[data-state=Downloading]');
+    await settle('.queue-item[data-state=Seeding]');
+    await new Promise(resolve=>setTimeout(resolve,400));
+    const downloading=getComputedStyle($('.queue-item[data-state=Downloading]'),'::after').animationName;
+    const seeding=getComputedStyle($('.queue-item[data-state=Seeding]'),'::after').animationName;
+    const row=$('.queue-item[data-state=Downloading]').getBoundingClientRect();
+    const area=screen.getBoundingClientRect();
+    const inside=livingBrush.getImageData(Math.floor(row.x-area.x+28),Math.floor(row.y-area.y+22),1,1).data[3];
+    const outside=livingBrush.getImageData(2,2,1,1).data[3];
+    if(downloading!=='state-download' || seeding!=='state-seed' || inside===0 || outside!==0) {
+      stop('Living Theme must render inside a queue row, leave the background clear, and animate states separately');
+    }
+  });
+  await check('List and grid results, aligned actions, and themed menus',async()=>{
+    navigate('search',{query:'Fedora'},true);
+    const card=await settle('.result-card');
+    const cards=Array.from(document.querySelectorAll('.result-card'));
+    if(Math.abs($('.actions',cards[0]).getBoundingClientRect().x-$('.actions',cards[1]).getBoundingClientRect().x)>1) stop('Misaligned list actions');
+    card.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:430,clientY:280}));
+    const menu=await settle('.context-menu');
+    if(!menu.textContent.includes('Inspect files') || menu.textContent.includes('Pause'))stop('Wrong search context actions');
+    closeContextMenu();
+    $('#public-source').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    await settle('.select-menu [role=option]');
+    closeSelectMenu();
+    $('[data-action=searchView][data-value=grid]').click();
+    await settle('.results-grid .result-card');
+    $('[data-action=searchView][data-value=list]').click();
   });
   await check('Discover feature and in-window title navigation', async()=>{
     navigate('discover',{},true);
     const button=await settle('#discover-hero [data-action=openTitle]');
     await settle('.shelf-track .poster');
+    await settle('.shelf-track .poster img:not([hidden])');
     button.click();
     await settle('.detail-hero');await settle('.detail-overview');
+    await settle('.detail-facts');
     if(ui.current.name!=='title' || !overlay.hidden)stop('Title navigated outside the page');
     goBack();
     await settle('#discover-hero .hero');

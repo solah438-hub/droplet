@@ -6,10 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.Camera
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -18,6 +21,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +34,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ContentCopy
@@ -69,6 +75,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.eclipsevault.droplet.core.qr.QrCodeCodec
 import com.eclipsevault.droplet.core.qr.QrFrameDecoder
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
@@ -165,6 +172,7 @@ fun QrScannerDialog(
         )
     }
     var statusText by remember(instruction) { mutableStateOf(instruction) }
+    var zoomed by remember { mutableStateOf(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val decodedOnce = remember { AtomicBoolean(false) }
     val camera = remember { QrCameraUseCases() }
@@ -223,7 +231,7 @@ fun QrScannerDialog(
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -231,7 +239,7 @@ fun QrScannerDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(250.dp)
+                            .height(280.dp)
                             .clip(RoundedCornerShape(16.dp))
                     ) {
                         AndroidView(
@@ -288,21 +296,39 @@ fun QrScannerDialog(
                                         }
                                     }
                                     runCatching {
-                                        provider.bindToLifecycle(
+                                        val bound = provider.bindToLifecycle(
                                             lifecycleOwner,
                                             CameraSelector.DEFAULT_BACK_CAMERA,
                                             preview,
                                             analyzer
                                         )
+                                        camera.bound = bound
                                         camera.provider = provider
                                         camera.preview = preview
                                         camera.analysis = analyzer
+                                        previewView.setOnTouchListener { view, event ->
+                                            if (event.action == MotionEvent.ACTION_UP) {
+                                                camera.focus(previewView, event.x, event.y)
+                                                view.performClick()
+                                            }
+                                            true
+                                        }
+                                        previewView.post {
+                                            camera.focus(previewView, previewView.width / 2f, previewView.height / 2f)
+                                        }
                                     }.onFailure { statusText = "Could not start the camera. You can still choose a QR image." }
                                 }, ContextCompat.getMainExecutor(ctx))
                                 previewView
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        Box(
+                            Modifier.align(Alignment.Center).size(170.dp)
+                                .border(1.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
+                        )
+                    }
+                    TextButton(onClick = { if (camera.zoom(!zoomed)) zoomed = !zoomed }) {
+                        Text(if (zoomed) "Use 1× camera" else "Zoom to 2×")
                     }
                 } else {
                     Surface(
@@ -360,14 +386,34 @@ fun QrScannerDialog(
 }
 
 private class QrCameraUseCases {
+    var bound: Camera? = null
     var provider: ProcessCameraProvider? = null
     var preview: Preview? = null
     var analysis: ImageAnalysis? = null
     var closed = false
         private set
 
+    fun focus(view: PreviewView, x: Float, y: Float) {
+        val camera = bound ?: return
+        if (closed || view.width == 0 || view.height == 0) return
+        val point = view.meteringPointFactory.createPoint(x, y)
+        val action = FocusMeteringAction.Builder(point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+            .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+        if (camera.cameraInfo.isFocusMeteringSupported(action)) camera.cameraControl.startFocusAndMetering(action)
+    }
+
+    fun zoom(zoomIn: Boolean): Boolean {
+        val camera = bound ?: return false
+        val state = camera.cameraInfo.zoomState.value ?: return false
+        if (state.maxZoomRatio < 2f && zoomIn) return false
+        camera.cameraControl.setZoomRatio(if (zoomIn) 2f else 1f)
+        return true
+    }
+
     fun close() {
         closed = true
+        bound = null
         analysis?.clearAnalyzer()
         val useCases = listOfNotNull(preview, analysis)
         if (useCases.isNotEmpty()) provider?.unbind(*useCases.toTypedArray())

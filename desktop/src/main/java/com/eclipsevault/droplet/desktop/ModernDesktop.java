@@ -50,6 +50,7 @@ public final class ModernDesktop {
         private List<String> incoming = List.of();
         private String previewPage = "transfers";
         private boolean closing;
+        private WindowsFrame.Palette frame;
 
         @Override public void start(Stage stage) {
             window = stage;
@@ -78,11 +79,12 @@ public final class ModernDesktop {
                 }
                 Platform.setImplicitExit(false);
                 configureWebView();
-                stage.setTitle("Droplet");
+                stage.setTitle("Droplet PC");
                 stage.getIcons().add(new Image(Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png"))));
                 stage.setScene(new Scene(view, capture == null ? 1310 : 1336, capture == null ? 810 : 812));
                 stage.setMinWidth(820);
                 stage.setMinHeight(590);
+                stage.setOnShown(event -> { if (frame != null) frame.apply(stage.getTitle()); });
                 stage.setOnCloseRequest(event -> {
                     event.consume();
                     if (session.closeToTray() && tray != null && capture == null) stage.hide();
@@ -179,7 +181,7 @@ public final class ModernDesktop {
                 final JsonObject payload;
                 try { payload = JsonParser.parseString(json).getAsJsonObject(); }
                 catch (RuntimeException invalid) { reply(sequence, false, "Invalid Droplet request"); return; }
-                if (Set.of("picker", "copy", "clipboard", "minimize", "quit").contains(action)) {
+                if (Set.of("picker", "copy", "clipboard", "minimize", "quit", "frameTheme").contains(action)) {
                     dispatchWindow(sequence, action, payload);
                     return;
                 }
@@ -188,7 +190,7 @@ public final class ModernDesktop {
                         var result = session.command(action, payload);
                         Platform.runLater(() -> {
                             reply(sequence, true, result);
-                            if (action.equals("updateInstall")) shutdown();
+                            if (action.equals("updateApply")) shutdown();
                         });
                     } catch (Exception rejected) {
                         Platform.runLater(() -> reply(sequence, false, TransferEngine.friendly(rejected)));
@@ -209,6 +211,12 @@ public final class ModernDesktop {
                             reply(sequence, true, true);
                         }
                         case "clipboard" -> reply(sequence, true, Clipboard.getSystemClipboard().getString());
+                        case "frameTheme" -> {
+                            frame = new WindowsFrame.Palette(DesktopSession.b(input,"dark"),
+                                DesktopSession.s(input,"background"), DesktopSession.s(input,"text"), DesktopSession.s(input,"border"));
+                            if (window.isShowing()) frame.apply(window.getTitle());
+                            reply(sequence, true, true);
+                        }
                         case "minimize" -> { window.setIconified(true); reply(sequence, true, true); }
                         case "quit" -> shutdown();
                     }

@@ -3,6 +3,15 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.11.2] - 2026-12-01 — Vaavu Patch 2
+
+- Added an explicit Windows Firewall permission flow, adapter selection and recovery, and clearer Android LAN errors. Pair with QR, a copied link, or manual HTTPS credentials.
+- Renamed the Windows app Droplet PC. Redesigned the transfer inspector, prompts, actions, dropdowns, and context menus. Added Living Theme overlays, individual transfer-state motion, and animated progress.
+- Added Windows torrent search list and grid layouts, five public providers, Torznab and Stremio support, and file-inspection feedback.
+- Added named download locations, optional category folder creation, and movie, classic TV, and open-source games RSS presets on Windows.
+- Fixed Windows Discover artwork loading and the trailer embed origin. Kept cached artwork and collections on disk and compacted title details.
+- Added in-app Windows update download progress and automatic installer launch after verification. Updates keep the existing Windows profile.
+
 ## [1.11.1] - 2026-12-01 — Vaavu Patch 1
 
 - Improved Android scanning with a standards-based QR decoder and a larger Windows pairing code.

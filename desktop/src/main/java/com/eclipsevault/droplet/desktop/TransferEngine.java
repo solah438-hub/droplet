@@ -771,8 +771,7 @@ final class TransferEngine implements AutoCloseable {
 
     private Path resumePath(String id) { return data.resolve("resume").resolve(id + ".dat"); }
     private Path completedDirectory(String category) {
-        String path = settings.categories.get(category);
-        return Path.of(path == null || path.isBlank() ? settings.downloadFolder : path);
+        return settings.downloadPath(category);
     }
     private Path initialDirectory(String category) {
         return settings.incompleteFolder.isBlank() ? completedDirectory(category) : Path.of(settings.incompleteFolder);

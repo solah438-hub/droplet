@@ -83,9 +83,39 @@ final class DesktopSettings {
     boolean rssAutoAdd;
     java.util.List<FeedRule> feeds = new java.util.ArrayList<>();
     boolean dailyUpdates = true;
-    Map<String, String> categories = new LinkedHashMap<>();
+    Map<String, String> categories = defaultCategories();
+    Map<String, String> downloadLocations = new LinkedHashMap<>();
+    boolean autoCategoryFolders = true;
+    String torznabUrl = "";
+    String torznabKey = "";
+    String stremioManifest = "";
+    boolean searchGrid;
+
+    static Map<String, String> defaultCategories() {
+        var result = new LinkedHashMap<String, String>();
+        for (String name : java.util.List.of("Movies", "TV Shows", "Music", "Games", "Software", "Books")) {
+            result.put(name, "");
+        }
+        return result;
+    }
+
+    Path downloadPath(String category) {
+        Path root = Path.of(downloadFolder);
+        String custom = categories.get(category);
+        if (custom == null) return root;
+        if (!custom.isBlank()) return Path.of(custom);
+        if (!autoCategoryFolders) return root;
+        if (category.isBlank() || category.equals(".") || category.endsWith(".") || category.endsWith(" ") ||
+            category.matches(".*[<>:\\\"/\\\\|?*\\p{Cntrl}].*") ||
+            category.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(\\..*)?")) {
+            throw new IllegalArgumentException("Enter a valid folder name for category " + category);
+        }
+        return root.resolve(category);
+    }
     Map<String, String> episodeLinks = new LinkedHashMap<>();
-    record FeedRule(String url, String expression, boolean automatic) {
+    record FeedRule(String url, String expression, boolean automatic, Boolean enabled) {
+        FeedRule(String url, String expression, boolean automatic) { this(url, expression, automatic, true); }
+        boolean active() { return !Boolean.FALSE.equals(enabled); }
         @Override public String toString() { return url + (automatic ? "  ·  auto-add" : ""); }
     }
 }

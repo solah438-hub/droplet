@@ -27,7 +27,34 @@ final class DesktopPlayer implements AutoCloseable {
         server = next;
         server.setExecutor(workers);
         server.createContext("/play/", this::request);
+        server.createContext("/trailer/", this::trailerPage);
         server.start();
+    }
+
+    URI trailer(String key) {
+        if (!key.matches("[a-zA-Z0-9_-]{11}")) throw new IllegalArgumentException("No playable trailer was supplied");
+        return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/trailer/" + key);
+    }
+
+    private void trailerPage(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            String id = exchange.getRequestURI().getRawPath().substring("/trailer/".length());
+            if (!exchange.getRequestMethod().equals("GET") || !id.matches("[a-zA-Z0-9_-]{11}")) {
+                exchange.sendResponseHeaders(404, -1);
+                return;
+            }
+            exchange.getResponseHeaders().set("Referrer-Policy", "strict-origin-when-cross-origin");
+            exchange.getResponseHeaders().set("Content-Security-Policy",
+                "default-src 'none'; frame-src https://www.youtube-nocookie.com; style-src 'unsafe-inline'");
+            String page = """
+                <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+                <style>html,body,iframe{margin:0;width:100%%;height:100%%;border:0;background:#080c10;display:block}</style>
+                <iframe title="YouTube trailer" allow="autoplay; encrypted-media; picture-in-picture"
+                  referrerpolicy="strict-origin-when-cross-origin" allowfullscreen
+                  src="https://www.youtube-nocookie.com/embed/%s?autoplay=1&amp;controls=1&amp;rel=0"></iframe>
+                """.formatted(id);
+            send(exchange, "text/html; charset=utf-8", page.getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     URI open(String job, Path folder, List<TransferEngine.TransferFile> files, byte[] subtitle) {

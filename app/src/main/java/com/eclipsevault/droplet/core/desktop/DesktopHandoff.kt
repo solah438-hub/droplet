@@ -19,7 +19,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.Proxy
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.CertificateException
@@ -30,6 +36,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
 import javax.net.ssl.X509TrustManager
 
 @Serializable
@@ -77,6 +84,7 @@ class DesktopHandoff(context: Context) {
     }
     val address: String get() = prefs.getString("endpoint", "").orEmpty()
     val isPaired: Boolean get() = address.isNotBlank() && prefs.contains("token")
+    val canUpdateAddress: Boolean get() = isPaired && prefs.contains("pin")
 
     suspend fun pairFromQr(payload: String): List<DesktopJob> {
         val uri = Uri.parse(payload.trim())
@@ -84,6 +92,14 @@ class DesktopHandoff(context: Context) {
             "Scan the pairing QR code shown in Droplet for Windows"
         }
         val version = uri.getQueryParameter("v")
+        if (version == "3") {
+            require(uri.path.isNullOrEmpty() && uri.fragment == null &&
+                uri.queryParameterNames == setOf("v", "data") &&
+                uri.queryParameterNames.all { uri.getQueryParameters(it).size == 1 }
+            ) { "Scan the pairing QR code shown in Droplet for Windows" }
+            val pairing = decodeCompactDesktopPairing(uri.getQueryParameter("data").orEmpty())
+            return enroll(pairing.address, pairing.ticket, pairing.pin)
+        }
         val secretField = if (version == "2") "ticket" else "token"
         require(uri.scheme == "droplet" && uri.authority == "desktop" &&
             (uri.path.isNullOrEmpty() || uri.path == "/") && uri.fragment == null &&
@@ -95,13 +111,17 @@ class DesktopHandoff(context: Context) {
         val secret = uri.getQueryParameter(secretField).orEmpty()
         val pin = uri.getQueryParameter("pin").orEmpty()
         if (version == "1") return pair(url, secret, pin)
+        return enroll(url, secret, pin)
+    }
+
+    private suspend fun enroll(url: String, secret: String, pin: String): List<DesktopJob> {
         require(secret.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid desktop pairing ticket" }
         val token = withContext(Dispatchers.IO) {
             val endpoint = parseAddress(url)
             val body = json.encodeToString(DesktopEnrollment(secret, Build.MODEL.orEmpty().take(80)))
             val request = Request.Builder().url(endpoint.newBuilder().addPathSegments("api/v1/pair").build())
                 .header("Accept", "application/json").post(body.toRequestBody(JSON_TYPE)).build()
-            json.decodeFromString<DesktopEnrollmentResult>(execute(request, transport(endpoint, pin))).token
+            json.decodeFromString<DesktopEnrollmentResult>(execute(request, transport(endpoint, pin), 10)).token
         }
         return pair(url, token, pin)
     }
@@ -112,7 +132,7 @@ class DesktopHandoff(context: Context) {
         require(accessToken.length in 16..512 && accessToken.all { it.code in 33..126 }) {
             "Enter the access token from your desktop app"
         }
-        val jobs = listJobs(endpoint, accessToken, identity)
+        val jobs = listJobs(endpoint, accessToken, identity, 10)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
         val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(accessToken.toByteArray()), Base64.NO_WRAP)
@@ -127,6 +147,11 @@ class DesktopHandoff(context: Context) {
     fun unpair() {
         prefs.edit().clear().apply()
         _connected.value = false
+    }
+
+    suspend fun reconnectAt(server: String): List<DesktopJob> = withContext(Dispatchers.IO) {
+        val pin = requireNotNull(prefs.getString("pin", null)) { "Pair again to change this server’s address" }
+        pair(server, readToken(), pin)
     }
 
     suspend fun jobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
@@ -148,8 +173,10 @@ class DesktopHandoff(context: Context) {
         json.decodeFromString<DesktopJob>(execute(request, transport(endpoint, prefs.getString("pin", null))))
     }
 
-    private fun listJobs(endpoint: HttpUrl, token: String, pin: String?): List<DesktopJob> =
-        json.decodeFromString<DesktopJobList>(execute(request(endpoint, token).build(), transport(endpoint, pin), 4)).jobs
+    private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5): List<DesktopJob> =
+        json.decodeFromString<DesktopJobList>(
+            execute(request(endpoint, token).build(), transport(endpoint, pin), timeoutSeconds)
+        ).jobs
 
     private fun request(endpoint: HttpUrl, token: String): Request.Builder =
         Request.Builder().url(endpoint.newBuilder().addPathSegments("api/v1/jobs").build())
@@ -159,12 +186,28 @@ class DesktopHandoff(context: Context) {
     private fun execute(request: Request, transport: OkHttpClient, timeoutSeconds: Long = 20): String {
         val call = transport.newCall(request)
         call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
-        call.execute().use { response ->
-            if (response.code == 401) throw IOException("Desktop access was revoked. Pair again to reconnect.")
-            if (!response.isSuccessful) throw IOException("Desktop returned HTTP ${response.code}")
-            val source = response.body?.source() ?: throw IOException("Missing desktop response")
-            if (source.request(256 * 1024L + 1)) throw IOException("Desktop response is too large")
-            return source.readUtf8()
+        try {
+            call.execute().use { response ->
+                if (response.code == 401) {
+                    val message = if (request.url.encodedPath.endsWith("/pair"))
+                        "This QR code has expired or was used. Show a new code on the PC."
+                    else "The desktop rejected this token. Pair again or generate a fresh token."
+                    throw IOException(message)
+                }
+                if (!response.isSuccessful) throw IOException("Desktop returned HTTP ${response.code}")
+                val source = response.body?.source() ?: throw IOException("Missing desktop response")
+                if (source.request(256 * 1024L + 1)) throw IOException("Desktop response is too large")
+                return source.readUtf8()
+            }
+        } catch (failure: IOException) {
+            val endpoint = "${request.url.host}:${request.url.port}"
+            val message = when (failure) {
+                is InterruptedIOException, is ConnectException, is NoRouteToHostException ->
+                    "Can’t reach $endpoint. Check that both devices are on the same local network and use Allow local network in Droplet for Windows. Guest Wi-Fi and VPNs can block this connection."
+                is SSLException -> "Could not verify the desktop’s HTTPS identity. Use a fresh QR or access token from the PC."
+                else -> throw failure
+            }
+            throw IOException(message, failure)
         }
     }
 
@@ -188,10 +231,11 @@ class DesktopHandoff(context: Context) {
             }
         }
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-        return client.newBuilder().sslSocketFactory(tls.socketFactory, trust)
+        val builder = client.newBuilder().sslSocketFactory(tls.socketFactory, trust)
             // The scanned public key identifies this PC even when its LAN address changes.
             .hostnameVerifier { host, _ -> host == endpoint.host }
-            .build().also { pinnedClient = key to it }
+        if (isPrivateDesktopIpv4(endpoint.host)) builder.proxy(Proxy.NO_PROXY)
+        return builder.build().also { pinnedClient = key to it }
     }
 
     private fun readToken(): String {
@@ -229,6 +273,27 @@ class DesktopHandoff(context: Context) {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val KEY_ALIAS = "droplet_desktop_token"
     }
+}
+
+internal data class CompactDesktopPairing(val address: String, val ticket: String, val pin: String)
+
+internal fun decodeCompactDesktopPairing(encoded: String): CompactDesktopPairing {
+    require(encoded.matches(Regex("[A-Za-z0-9_-]{94}"))) { "Invalid desktop pairing code" }
+    val bytes = requireNotNull(encoded.decodeBase64()?.toByteArray()) { "Invalid desktop pairing code" }
+    require(bytes.size == 70) { "Invalid desktop pairing code" }
+    val ip = bytes.take(4).joinToString(".") { (it.toInt() and 255).toString() }
+    val port = ((bytes[4].toInt() and 255) shl 8) or (bytes[5].toInt() and 255)
+    require(port > 0 && isPrivateDesktopIpv4(ip)) { "This pairing code does not contain a local IPv4 address" }
+    return CompactDesktopPairing("https://$ip:$port/",
+        bytes.toByteString(6, 32).base64Url().trimEnd('='),
+        bytes.toByteString(38, 32).base64Url().trimEnd('='))
+}
+
+private fun isPrivateDesktopIpv4(host: String): Boolean {
+    val bytes = host.split('.').map { it.toIntOrNull() ?: return false }
+    if (bytes.size != 4 || bytes.any { it !in 0..255 }) return false
+    val (first, second) = bytes
+    return first == 10 || first == 172 && second in 16..31 || first == 192 && second == 168
 }
 
 internal fun parseManualDesktopCredential(value: String): Pair<String, String?> {

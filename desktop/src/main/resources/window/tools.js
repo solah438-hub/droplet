@@ -1,4 +1,4 @@
-const pair = {status:null, ip:'', qr:'', manual:null, expires:0, timer:0};
+const pair = {status:null, ip:'', qr:'', payload:'', manual:null, expires:0, timer:0};
 function showPairing() {
   top('Mobile pairing','Connect Droplet on Android',btn('Refresh devices','refreshPairing','ghost','refresh'));
   page('<div id="pair-status" class="panel pad section">' + wait('Finding local network adapters…') + '</div>' +
@@ -23,15 +23,34 @@ function showPairing() {
 }
 async function updatePairing(quiet = false) {
   try {
-    const status = await api('pairStatus'), band = $('#pair-status');
+    const status = await api('pairStatus',{refreshFirewall:!quiet}), band = $('#pair-status');
     if (!band) return;
+    const changed=JSON.stringify([status.adapters,status.active,status.firewall,status.problem]) !==
+      JSON.stringify([pair.status?.adapters,pair.status?.active,pair.status?.firewall,pair.status?.problem]);
     pair.status = status;
-    if (!status.addresses.includes(pair.ip)) pair.ip = status.addresses.includes(status.preferred) ? status.preferred : status.addresses[0] || '';
-    if (!quiet || !$('#pair-ip')) {
-      band.innerHTML = '<div class="row between"><div><h2>Desktop on your network</h2><p class="pair-note">Connect the phone and PC to the same local network.</p></div>' +
-        '<div class="actions"><label for="pair-ip" class="small muted">PC address</label><select id="pair-ip">' +
-        options(status.addresses,pair.ip) + '</select>' + (status.active ? btn('Stop service','pairStop','ghost') : '') + '</div></div>';
-      $('#pair-ip').onchange = event => { pair.ip=event.target.value; pair.qr=''; pair.manual=null; showPairCredentials(); };
+    if (!status.addresses.includes(pair.ip)) {
+      pair.ip = status.addresses.includes(status.preferred) ? status.preferred : status.addresses[0] || '';
+      pair.qr=''; pair.payload=''; pair.manual=null;
+      showPairCredentials();
+    }
+    if (!quiet || changed || !$('#pair-ip')) {
+      const messages = {
+        allowed:'Local network access is configured for Droplet.',
+        needsPermission:'Allow Droplet through Windows Firewall before pairing. This opens only TCP 46327 for this app on the local subnet.',
+        blocked:'A Windows Firewall block rule for Droplet still takes priority. In Windows Firewall Advanced Settings, review inbound block rules for DropletDesktop.exe.',
+        unknown:'Firewall status is unavailable. You can still allow access or check Windows Firewall.',
+        unavailable:'The installed Windows app can request firewall access.'
+      };
+      band.innerHTML = '<div class="row between"><div><h2>Desktop on your network</h2><p class="pair-note">Keep both devices on the same local network.</p></div>' +
+        '<div class="actions"><label for="pair-ip" class="small muted">Network adapter</label><select id="pair-ip">' +
+        (status.adapters || []).map(item => '<option value="' + e(item.ip) + '"' + (item.ip===pair.ip?' selected':'') +
+          '>' + e(item.label+' · '+item.ip) + '</option>').join('') + '</select>' +
+        (status.active ? btn('Stop service','pairStop','ghost') : '') + '</div></div><div class="network-status row between">' +
+        '<span class="' + (status.firewall==='allowed'?'small muted':'pair-note') + '">' + e(messages[status.firewall] || 'Checking Windows Firewall…') +
+        '</span>' + (!['allowed','unavailable','blocked'].includes(status.firewall) ? btn('Allow local network','allowPairingNetwork','primary','check') : '') +
+        (status.firewall==='blocked' ? btn('Open firewall settings','pairFirewallSettings','ghost','settings') : '') + '</div>' +
+        (status.problem ? '<p role="status" class="semantic-error small">'+e(status.problem)+'</p>' : '');
+      $('#pair-ip').onchange = event => { pair.ip=event.target.value; pair.qr=''; pair.payload=''; pair.manual=null; showPairCredentials(); };
     }
     $('#pair-devices').innerHTML = status.devices.length ? status.devices.map(device => detailsRow(device.name,
       'Paired ' + String(device.pairedAt || '').slice(0,10),btn('Revoke','pairRevoke','danger','',device.id))).join('')
@@ -46,8 +65,8 @@ function showPairAddress() {
 function showPairCredentials() {
   const code = $('#pair-qr'), fields = $('#pair-manual');
   if (!code || !fields) return;
-  code.innerHTML = pair.qr ? '<img class="pair-code" alt="Desktop pairing QR code" src="' + e(pair.qr) +
-    '"><p class="small muted" id="qr-expiry"></p>' : '';
+  code.innerHTML = pair.qr ? '<img class="pair-code" alt="Desktop pairing QR code" src="'+e(pair.qr)+
+    '"><div class="row between"><p class="small muted" id="qr-expiry"></p>'+btn('Copy pairing link','copyPairLink','ghost','copy')+'</div>' : '';
   fields.innerHTML = pair.manual ? '<div class="section" style="margin-top:13px"><label class="small muted" for="manual-token">Access token</label>' +
     '<input id="manual-token" class="secret-field" type="password" readonly value="' + e(pair.manual.accessToken) + '">' +
     '<div class="actions" style="margin-top:8px">' + btn('Copy token','copyPairToken','ghost','copy') +
@@ -61,6 +80,28 @@ function tickQr() {
   const left=Math.max(0,Math.ceil((pair.expires-Date.now())/1000));
   time.textContent=left ? 'One use · expires in ' + Math.floor(left/60) + ':' + String(left%60).padStart(2,'0') :
     'This code expired. Generate a new one.';
+}
+
+function withPairingPermission(proceed) {
+  if (!['needsPermission','unknown'].includes(pair.status?.firewall)) return proceed();
+  const body=dialog('Allow local network pairing',
+    '<p class="muted">Windows Firewall can block your phone from reaching Droplet PC. Allow the app on TCP 46327 for devices on your local subnet.</p>'+
+    '<p class="semantic-error small" id="firewall-error" role="status"></p><footer>'+
+    '<button type="button" class="button ghost" id="skip-firewall">Already allowed</button>'+
+    '<button type="button" class="button primary" id="approve-firewall">Allow local network</button></footer>',{icon:'phone'});
+  $('#skip-firewall',body).onclick=()=>{dismiss();perform(proceed);};
+  $('#approve-firewall',body).onclick=event=>perform(async()=>{
+    try {
+      const result=await api('pairFirewall');
+      await updatePairing(true);
+      if(result.firewall!=='allowed') throw new Error('An existing firewall block must be reviewed in Windows Firewall before pairing.');
+      if(!body.isConnected) return;
+      dismiss(); await proceed();
+    } catch(error) {
+      if(body.isConnected) $('#firewall-error',body).textContent=error.message;
+      else throw error;
+    }
+  },event.currentTarget);
 }
 
 function showStorage() {
@@ -121,18 +162,30 @@ async function loadFeeds() {
   const panel=$('#rss-feeds');
   if (!panel) return;
   try {
-    const list=await api('rss');
+    const [list,presets]=await Promise.all([api('rss'),api('rssPresets')]);
     if (!panel.isConnected) return;
     feedState.list=list;
-    panel.innerHTML='<div class="panel-heading"><h2>Subscriptions</h2></div>'+
-      (list.map((feed,index)=>detailsRow(feed.url,feed.automatic ? 'Auto-add · '+(feed.expression || 'All entries') : 'Preview only',
-        btn('Preview','rssPreview','ghost','',index)+btn('Edit','editFeed','ghost','settings',index))).join('')
-        || '<p class="muted">No feeds yet.</p>');
+    const toggle=(url,enabled)=>btn(enabled?'Turn off':'Turn on','toggleFeed',enabled?'ghost':'primary',
+      enabled?'pause':'play',url);
+    panel.innerHTML='<div class="panel-heading"><h2>Featured feeds</h2></div>'+
+      (presets || []).map(preset=>{
+        const index=list.findIndex(feed=>feed.url===preset.url);
+        const active=index>=0 && list[index].enabled!==false;
+        return detailsRow(preset.name,preset.description,toggle(preset.url,active)+(active?btn('Preview','rssPreview','ghost','',index):''));
+      }).join('')+'<div class="panel-heading" style="margin-top:16px"><h2>Subscriptions</h2></div>'+
+      (list.map((feed,index)=>{
+        const preset=(presets || []).find(item=>item.url===feed.url);
+        if(preset && feed.enabled===false) return '';
+        return detailsRow(preset?.name || feed.url,feed.enabled===false?'Off':feed.automatic?'Auto-add · '+(feed.expression || 'All entries'):'Preview only',
+          (feed.enabled===false?'':btn('Preview','rssPreview','ghost','',index))+btn('Edit','editFeed','ghost','settings',index)+
+          (preset?'':toggle(feed.url,feed.enabled!==false)));
+      }).join('') || '<p class="muted">No subscriptions yet.</p>');
   } catch (error) { if (panel.isConnected) panel.innerHTML=empty('Feeds unavailable',error.message,'rss'); }
 }
 function editFeed(original) {
   promptForm(original ? 'Edit RSS subscription' : 'Add RSS subscription',
     input('url','RSS address',original?.url || '','url','required')+input('expression','Title regex (optional)',original?.expression || '')+
+    checkbox('enabled','Enable this feed',original?.enabled!==false)+
     checkbox('automatic','Automatically add matching releases',original?.automatic || false)+
     (original ? btn('Remove this feed','removeFeed','danger','',original.url) : ''),'Save subscription',async values=>{
       await api('rssSave',values);
@@ -186,7 +239,8 @@ const settingsGroups = {
     ['notifyErrors','Transfer error notifications','bool']],
   'Storage':[
     ['downloadFolder','Default download folder','folder'],['incompleteFolder','Incomplete folder','folder'],
-    ['lowSpaceMiB','Pause below available space (MiB)','number'],['categories','Category folders','categories']],
+    ['lowSpaceMiB','Pause below available space (MiB)','number'],['autoCategoryFolders','Create folders from category names','bool'],
+    ['categories','Category folders','categories'],['downloadLocations','Saved download locations','locations']],
   'Transfers':[
     ['downKiB','Global download limit (KiB/s)','number'],['upKiB','Global upload limit (KiB/s)','number'],
     ['activeDownloads','Active downloads','number'],['activeSeeds','Active seeds','number'],['activeTotal','Total active torrents','number'],
@@ -221,6 +275,9 @@ const settingsGroups = {
   'Automation':[
     ['watchFolder','Watch folder','folder'],['removeImported','Remove watch-folder files after import','bool'],
     ['directDownloads','Show the direct download queue','bool']],
+  'Torrent search':[
+    ['torznabUrl','Prowlarr or Jackett Torznab API address','text'],['torznabKey','Torznab API key','password'],
+    ['stremioManifest','Stremio or Torrentio manifest URL','password']],
   'Updates':[['dailyUpdates','Daily GitHub update reminders','bool']]
 };
 let settingsView={data:null,group:'Appearance',query:''};
@@ -259,7 +316,7 @@ function drawSettings() {
     const update=()=>{
       const key=control.dataset.key;
       if (control.type==='checkbox') data[key]=control.checked;
-      else if (control.dataset.kind==='categories') data[key]=Object.fromEntries(control.value.split('\n')
+      else if (['categories','locations'].includes(control.dataset.kind)) data[key]=Object.fromEntries(control.value.split('\n')
         .map(line=>line.trim()).filter(Boolean).map(line=>{
           const cut=line.indexOf('=');
           return cut<0 ? [line,''] : [line.slice(0,cut).trim(),line.slice(cut+1).trim()];
@@ -281,8 +338,11 @@ function settingField(key,label,type,choices,value) {
       (value?' checked':'')+'><i></i></label>';
   else if (type==='select') content='<select'+attr+'>'+options(choices,value)+'</select>';
   else if (type==='textarea') content='<textarea'+attr+'>'+e(value)+'</textarea>';
-  else if (type==='categories') content='<textarea'+attr+' data-kind="categories" placeholder="Movies=C:\\Downloads\\Movies">'+
-    e(Object.entries(value || {}).map(([name,path])=>name+'='+path).join('\n'))+'</textarea>';
+  else if (type==='categories' || type==='locations') content='<textarea'+attr+' data-kind="'+type+'" placeholder="'+
+    e(type==='categories'?'Movies or Movies=D:\\Media\\Movies':'Jellyfin movies=\\\\server\\media\\Movies')+'">'+
+    e(Object.entries(value || {}).map(([name,path])=>name+(path?'='+path:'')).join('\n'))+'</textarea><small class="muted">'+
+    (type==='categories'?'Enter one category per line. Add = followed by a full path to override its location.':
+      'Enter one name and full path per line. Saved locations use the exact folder, including network shares.')+'</small>';
   else if (type==='folder' || type==='filter') content='<div class="row" style="flex-wrap:nowrap"><input'+attr+
     ' value="'+e(value)+'">'+btn('Browse','pickSettingFile','ghost','storage',key+':'+type)+'</div>';
   else {
@@ -319,26 +379,36 @@ async function checkUpdates(_value,control) {
     if (!release) { notice('You have the latest Windows version.'); return; }
     const body=dialog('Droplet '+release.version,
       '<p class="muted">The installer will be verified against the GitHub release before it opens.</p><pre class="muted" style="white-space:pre-wrap">'+
-      e(release.notes || '')+'</pre><div class="actions">'+btn('Download verified installer','getUpdate','primary','queue',release.version)+'</div>');
+      e(release.notes || '')+'</pre><div class="actions">'+btn('Download and install','getUpdate','primary','queue',release.version)+'</div>');
     body.dataset.version=release.version;
   },control);
 }
 Object.assign(actionHandlers,{
   reloadPage:renderRoute,
   refreshPairing:() => updatePairing(false),
-  showPairQr:(_key,control) => perform(async()=>{
+  allowPairingNetwork:(_key,control) => perform(async()=>{
+    const result=await api('pairFirewall');
+    await updatePairing(true);
+    if(result.firewall==='allowed') notice('Windows Firewall now allows local pairing.');
+  },control),
+  pairFirewallSettings:()=>api('pairFirewallSettings'),
+  showPairQr:(_key,control) => withPairingPermission(()=>perform(async()=>{
     if (!pair.ip) throw new Error('Choose a local network address first.');
     const ready=await api('pairQr',{ip:pair.ip});
-    pair.qr=ready.qr; pair.expires=Date.now()+180000;
-    showPairCredentials(); await updatePairing(false);
-  },control),
-  pairManualDialog:()=> {
+    pair.qr=ready.qr; pair.payload=ready.payload; pair.expires=Date.now()+180000;
+    showPairCredentials(); await updatePairing(true);
+  },control)),
+  copyPairLink:async()=>{
+    if(!pair.payload || pair.expires<=Date.now()) { notice('Show a fresh QR code first.',true); return; }
+    await api('copy',{text:pair.payload}); notice('Pairing link copied. It expires after three minutes.');
+  },
+  pairManualDialog:()=> withPairingPermission(()=> {
     if (!pair.ip) { notice('Choose a local network address first.',true); return; }
     promptForm('Manual pairing token',input('name','Name for this device','Android phone'),'Generate',async values=>{
       pair.manual=await api('pairManual',{ip:pair.ip,name:values.name});
-      showPairCredentials(); await updatePairing(false);
+      showPairCredentials(); await updatePairing(true);
     },'Create a separate token for each phone so you can revoke access individually.');
-  },
+  }),
   copyPairAddress:async()=> {
     const value=$('#manual-address')?.value;
     if (value) { await api('copy',{text:value});notice('Address copied'); }
@@ -354,12 +424,16 @@ Object.assign(actionHandlers,{
     await api('pairRevoke',{id});
     pair.manual=null; showPairCredentials(); await updatePairing(false); notice('Device revoked');
   },'This phone will need a new QR or access token to connect again.'),
-  pairStop:async()=>{await api('pairStop');pair.qr='';pair.manual=null;showPairCredentials();await updatePairing(false);},
+  pairStop:async()=>{await api('pairStop');pair.qr='';pair.payload='';pair.manual=null;showPairCredentials();await updatePairing(true);},
   cleanupStorage:cleaningDialog,
   exportAnalytics:async()=>{const path=await api('picker',{kind:'saveCsv',name:'Droplet analytics.csv'});if(path){
     await api('analyticsExport',{path});notice('Analytics exported');
   }},
   newFeed:()=>editFeed(null),editFeed:index=>editFeed(feedState.list[Number(index)]),rssPreview:previewFeed,
+  toggleFeed:async(url,control)=>{
+    const item=feedState.list.find(feed=>feed.url===url);
+    await api('rssToggle',{url,enabled:!item || item.enabled===false}); await loadFeeds();
+  },
   removeFeed:async url=>{await api('rssRemove',{url});dismiss();await loadFeeds();notice('RSS subscription removed');},
   addFeedItem:index=>{const item=feedState.preview[Number(index)];if(item)inspectInput(item.source,item.title,false);},
   directAdd:()=>promptForm('Add direct download',input('url','HTTP or HTTPS URL','','url','required'),'Add to queue',
@@ -391,9 +465,37 @@ Object.assign(actionHandlers,{
   },
   checkUpdates,
   getUpdate:(version,control)=>perform(async()=>{
-    await api('updateDownload',{version});
-    dialog('Installer verified','<p class="muted">Open the installer and close Droplet?</p><div class="actions">'+
-      btn('Open installer','installUpdate','primary','play',version)+'</div>');
-  },control),
-  installUpdate:(version,control)=>perform(()=>api('updateInstall',{version}),control)
+    const body=dialog('Updating Droplet',
+      '<p id="update-phase" role="status" class="muted">Connecting to GitHub…</p>'+
+      '<div class="progress update-progress indeterminate" role="progressbar" aria-label="Installer download"><i></i></div>'+
+      '<p id="update-bytes" class="mono small muted"></p><p class="muted small">The installer opens after verification. Your Droplet settings stay in your Windows profile.</p>');
+    let complete=false;
+    async function monitor() {
+      if (complete || !body.isConnected) return;
+      try {
+        const progress=await api('updateStatus');
+        if (!body.isConnected || complete) return;
+        const labels={idle:'Connecting to GitHub…',connecting:'Connecting to GitHub…',downloading:'Downloading from GitHub…',
+          verifying:'Verifying the installer…',installing:'Opening the installer…'};
+        $('#update-phase',body).textContent=labels[progress.phase] || 'Updating…';
+        const node=$('.update-progress',body);
+        node.classList.toggle('indeterminate',!progress.total);
+        node.classList.toggle('moving',progress.phase==='downloading');
+        if(progress.total) {
+          const value=percent(progress.bytes/progress.total);
+          node.setAttribute('aria-valuenow',value);
+          $('i',node).style.width=value+'%';
+          $('#update-bytes',body).textContent=size(progress.bytes)+' / '+size(progress.total)+' · '+value+'%';
+        }
+      } catch (_) {}
+      if (!complete) setTimeout(monitor,240);
+    }
+    monitor();
+    try { await api('updateApply',{version}); }
+    catch(error) {
+      if(body.isConnected) body.innerHTML='<p class="semantic-error">'+e(error.message)+'</p>'+
+        '<div class="actions">'+btn('Try again','getUpdate','primary','refresh',version)+'</div>';
+      else throw error;
+    } finally { complete=true; }
+  },control)
 });

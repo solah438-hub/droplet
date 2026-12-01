@@ -14,7 +14,7 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 final class DesktopOnline {
-    record Result(String title, String magnet, long size, int seeds, int peers, String source) {}
+    record Result(String title, String magnet, long size, int seeds, int peers, String source, String hash) {}
     record Title(int id, String kind, String name, String year, String poster, String backdrop, String synopsis) {
         @Override public String toString() { return name + (year.isBlank() ? "" : " (" + year + ")"); }
     }
@@ -57,46 +57,6 @@ final class DesktopOnline {
         Arrays.setAll(locks, i -> new Object());
     }
 
-    List<Result> search(String query, String source) throws Exception {
-        if (query.isBlank()) return List.of();
-        List<Result> results = new ArrayList<>();
-        List<Exception> errors = new ArrayList<>();
-        for (String provider : List.of("Knaben", "Bitsearch")) {
-            if (!source.equals("All sources") && !source.equals(provider)) continue;
-            try {
-                boolean first = provider.equals("Knaben");
-                JsonObject payload = first ? json(post("https://api.knaben.org/v1", Map.of(), Map.of(
-                    "query", query, "search_field", "title", "search_type", "100%", "size", 45, "hide_unsafe", true, "hide_xxx", true)))
-                    : json(request("https://bitsearch.eu/api/v1/search?q=" + encode(query) + "&sort=seeders&limit=45").build());
-                for (var value : array(payload, first ? "hits" : "results")) {
-                    if (!value.isJsonObject()) continue;
-                    var row = value.getAsJsonObject();
-                    String category = string(row, "category").toLowerCase(Locale.ROOT);
-                    String title = string(row, "title");
-                    String hash = string(row, first ? "hash" : "infohash");
-                    String supplied = string(row, "magnetUrl");
-                    var matcher = java.util.regex.Pattern.compile("(?i)(?:[?&])xt=urn:btih:([a-f0-9]{40})(?:&|$)").matcher(supplied);
-                    String embeddedHash = matcher.find() ? matcher.group(1) : "";
-                    if (!hash.matches("(?i)[a-f0-9]{40}")) hash = embeddedHash;
-                    if (title.isBlank() || !hash.matches("(?i)[a-f0-9]{40}") || category.contains("adult") || category.contains("xxx")) continue;
-                    String magnet = "magnet:?xt=urn:btih:" + hash.toLowerCase(Locale.ROOT);
-                    if (hash.equalsIgnoreCase(embeddedHash)) {
-                        for (String parameter : supplied.split("&")) {
-                            if (parameter.startsWith("tr=") && parameter.length() < 600 && magnet.length() < 10_000) magnet += "&" + parameter;
-                        }
-                    }
-                    results.add(new Result(title, magnet, number(row, first ? "bytes" : "size"), (int) number(row, "seeders"),
-                        (int) number(row, first ? "peers" : "leechers"), provider));
-                }
-            } catch (Exception error) { errors.add(error); }
-        }
-        if (results.isEmpty() && !errors.isEmpty()) throw errors.getFirst();
-        Map<String, Result> unique = new LinkedHashMap<>();
-        results.stream().sorted(Comparator.comparingInt(Result::seeds).reversed())
-            .forEach(result -> unique.putIfAbsent(result.magnet.split("&", 2)[0], result));
-        return List.copyOf(unique.values());
-    }
-
     List<Title> collection(String key, Collection collection, int page, boolean refresh) throws Exception {
         List<Title> movies = collection.movie.isBlank() ? List.of() : titles(cached(key, paged(collection.movie, page), refresh),
             collection.movie.startsWith("trending") ? "" : "movie");
@@ -126,7 +86,7 @@ final class DesktopOnline {
     }
 
     JsonObject details(String key, Title title, boolean refresh) throws Exception {
-        return cached(key, title.kind + "/" + title.id + "?append_to_response=credits,videos,keywords", refresh);
+        return cached(key, title.kind + "/" + title.id + "?append_to_response=credits,videos,keywords,external_ids", refresh);
     }
 
     List<Title> related(String key, Title title, boolean refresh) throws Exception {
@@ -154,7 +114,7 @@ final class DesktopOnline {
             JsonObject value;
             try { value = json(request.build()); }
             catch (Exception failed) {
-                if (Files.isRegularFile(file)) return JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+                if (!refresh && Files.isRegularFile(file)) return JsonParser.parseString(Files.readString(file)).getAsJsonObject();
                 throw failed;
             }
             DesktopFiles.write(file, value);
@@ -179,20 +139,34 @@ final class DesktopOnline {
     }
 
     List<FeedItem> feed(String url) throws Exception {
-        byte[] bytes = body(request(requireWeb(url).toString()).build(), 4 * 1024 * 1024);
-        var factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        var xml = factory.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
-        var rows = xml.getElementsByTagName("item");
-        if (rows.getLength() == 0) rows = xml.getElementsByTagName("entry");
+        Set<String> games = null;
+        if (url.equals(DesktopFeedCatalog.GAMES)) {
+            games = new HashSet<>();
+            var releases = rssEntries(url);
+            for (int i = 0; i < releases.getLength(); i++) {
+                var link = xmlField((org.w3c.dom.Element) releases.item(i), "link");
+                var match = java.util.regex.Pattern.compile("https://fosstorrents\\.com/games/([a-z0-9-]+)/.*").matcher(link);
+                if (match.matches()) games.add(match.group(1));
+            }
+            url = DesktopFeedCatalog.GAME_TORRENTS;
+        }
+        var rows = rssEntries(url);
+        boolean archive = DesktopFeedCatalog.archivePreset(url);
         List<FeedItem> result = new ArrayList<>();
-        for (int i = 0; i < Math.min(200, rows.getLength()); i++) {
+        for (int i = 0; i < Math.min(2500, rows.getLength()) && result.size() < 200; i++) {
             var item = (org.w3c.dom.Element) rows.item(i);
-            var labels = item.getElementsByTagName("title");
-            String title = labels.getLength() == 0 ? "Untitled" : labels.item(0).getTextContent().strip();
+            String title = TransferEngine.text(xmlField(item, "title"), "Untitled");
+            if (archive) {
+                String source = DesktopFeedCatalog.archiveTorrent(xmlField(item, "link"),
+                    xmlField(item, "creativeCommons:license"), xmlField(item, "description"));
+                if (!source.isBlank()) result.add(new FeedItem(title, source));
+                continue;
+            }
+            if (games != null) {
+                var release = java.util.regex.Pattern.compile("Torrent for ([a-z0-9-]+) - .*",
+                    java.util.regex.Pattern.CASE_INSENSITIVE).matcher(xmlField(item, "description"));
+                if (!release.matches() || !games.contains(release.group(1).toLowerCase(Locale.ROOT))) continue;
+            }
             String source = "";
             for (String field : List.of("enclosure", "torrent:magnetURI", "link")) {
                 var candidates = item.getElementsByTagName(field);
@@ -204,6 +178,26 @@ final class DesktopOnline {
             if (source.startsWith("magnet:?") || source.matches("(?i)https?://.+")) result.add(new FeedItem(title, source));
         }
         return result;
+    }
+
+    private org.w3c.dom.NodeList rssEntries(String url) throws Exception {
+        return xmlEntries(body(request(requireWeb(url).toString()).build(), 4 * 1024 * 1024));
+    }
+
+    static org.w3c.dom.NodeList xmlEntries(byte[] bytes) throws Exception {
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        var xml = factory.newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
+        var rows = xml.getElementsByTagName("item");
+        return rows.getLength() > 0 ? rows : xml.getElementsByTagName("entry");
+    }
+
+    static String xmlField(org.w3c.dom.Element element, String name) {
+        var fields = element.getElementsByTagName(name);
+        return fields.getLength() == 0 ? "" : fields.item(0).getTextContent().strip();
     }
 
     List<Subtitle> subtitles(String title, String language, String key, boolean subdl) throws Exception {
@@ -266,13 +260,24 @@ final class DesktopOnline {
     }
 
     byte[] artwork(String url) throws Exception {
-        if (!url.startsWith("https://image.tmdb.org/")) throw new IOException("Invalid poster URL");
-        Path file = directory.resolve("image-" + HexFormat.of().formatHex(TransferEngine.digest("SHA-256",
-            url.getBytes(StandardCharsets.UTF_8))) + ".bin");
-        if (Files.isRegularFile(file)) return Files.readAllBytes(file);
-        byte[] data = body(request(url).build(), 8 * 1024 * 1024);
-        DesktopFiles.atomicWrite(file, data);
-        return data;
+        if (!url.matches("https://image\\.tmdb\\.org/t/p/w(?:342|780)/[A-Za-z0-9_-]+\\.jpe?g")) {
+            throw new IOException("Invalid TMDB artwork address");
+        }
+        String fingerprint = HexFormat.of().formatHex(TransferEngine.digest("SHA-256", url.getBytes(StandardCharsets.UTF_8)));
+        Path file = directory.resolve("image-" + fingerprint + ".bin");
+        synchronized (locks[(fingerprint.hashCode() & Integer.MAX_VALUE) % locks.length]) {
+            if (Files.isRegularFile(file) && Files.size(file) <= 4 * 1024 * 1024) {
+                byte[] cached = Files.readAllBytes(file);
+                if (isJpeg(cached)) return cached;
+            }
+            byte[] data = body(request(url).header("Accept", "image/jpeg").build(), 4 * 1024 * 1024);
+            if (!isJpeg(data)) throw new IOException("TMDB did not return a JPEG image");
+            DesktopFiles.atomicWrite(file, data);
+            return data;
+        }
+    }
+    private static boolean isJpeg(byte[] data) {
+        return data.length > 4 && data[0] == (byte) 0xff && data[1] == (byte) 0xd8 && data[2] == (byte) 0xff;
     }
 
     private HttpRequest.Builder request(String url) {

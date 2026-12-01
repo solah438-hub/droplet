@@ -4,7 +4,9 @@ let inspectorGeneration = 0;
 const job = () => ui.jobs.find(item => item.id === ui.selected);
 const badge = state => '<span class="status ' + (state === 'Downloading' || state === 'Fetching metadata' ? 'live'
   : state === 'Complete' || state === 'Seeding' ? 'done' : state === 'Error' ? 'error' : '') + '">' + e(state) + '</span>';
-const bar = amount => '<div class="progress"><i style="width:' + percent(amount) + '%"></i></div>';
+const bar = (amount, active = false) =>
+  '<div class="progress' + (active?' moving':'') + '" role="progressbar" aria-label="Download progress" aria-valuenow="' +
+  percent(amount) + '"><i style="width:' + percent(amount) + '%"></i></div>';
 const metric = (name,value,arrow = '') => '<div class="metric"><label>' + e(name) +
   '</label><strong>' + (arrow ? '<em>' + e(arrow) + '</em>' : '') + e(value) + '</strong></div>';
 
@@ -67,15 +69,8 @@ function updateQueue(refreshInspector = true) {
   const find = query.trim().toLowerCase();
   const visible = ui.jobs.filter(item => (!find || (item.name + ' ' + item.id).toLowerCase().includes(find)) &&
     (state === 'All states' || item.state === state) && (category === 'All categories' || item.category === category));
-  rows.innerHTML = visible.length ? visible.map(item =>
-    '<button type="button" class="queue-item" data-action="selectTransfer" data-value="' + e(item.id) +
-    '" aria-selected="' + String(item.id === ui.selected || ui.checked.has(item.id)) + '" title="' + e(item.name) + '">' +
-    '<span><span class="queue-name">' + e(item.name) + '</span>' +
-    (ui.prefs.compact ? '' : '<span class="queue-caption">' + e(item.category ? item.category + ' · ' : '') + size(item.sizeBytes) + '</span>') +
-    '</span><span>' + badge(item.state) + '</span><span class="queue-progress mono">' + percent(item.progress) + '%' + bar(item.progress) +
-    '</span><span class="queue-rate mono queue-progress">↓ ' + size(item.downloadBytesPerSecond) + '/s<br>↑ ' +
-    size(item.uploadBytesPerSecond) + '/s</span></button>').join('')
-    : empty(ui.jobs.length ? 'No matching torrents' : 'Your queue is empty',
+  if(visible.length) renderQueueRows(rows,visible);
+  else rows.innerHTML = empty(ui.jobs.length ? 'No matching torrents' : 'Your queue is empty',
       ui.jobs.length ? 'Try clearing a search or filter.' : 'Drop a .torrent file here or paste in a magnet link.',
       'queue', ui.jobs.length ? '' : btn('Add torrent','addDialog','primary','plus'));
   const tools = $('#selection-tools');
@@ -91,6 +86,41 @@ function updateQueue(refreshInspector = true) {
   }
 }
 
+function renderQueueRows(rows,visible) {
+  $('.empty',rows)?.remove();
+  const existing=new Map(Array.from(rows.children,row=>[row.dataset.value,row]));
+  visible.forEach((item,index)=>{
+    let row=existing.get(item.id);
+    if(!row) {
+      row=document.createElement('button');
+      row.type='button'; row.className='queue-item';
+      row.dataset.action='selectTransfer'; row.dataset.value=item.id;
+      row.innerHTML='<span><span class="queue-name"></span><span class="queue-caption"></span></span>'+
+        '<span class="queue-state"></span><span class="queue-progress mono"><span class="queue-percent"></span>'+
+        bar(item.progress)+'</span><span class="queue-rate mono queue-progress"></span>';
+    }
+    existing.delete(item.id);
+    row.setAttribute('aria-selected',String(item.id===ui.selected || ui.checked.has(item.id)));
+    row.title=item.name;
+    $('.queue-name',row).textContent=item.name;
+    const caption=$('.queue-caption',row);
+    caption.hidden=Boolean(ui.prefs.compact);
+    caption.textContent=(item.category ? item.category+' · ' : '')+size(item.sizeBytes);
+    if(row.dataset.state!==item.state) {
+      row.dataset.state=item.state;
+      $('.queue-state',row).innerHTML=badge(item.state);
+    }
+    const value=percent(item.progress), meter=$('.progress',row);
+    $('.queue-percent',row).textContent=value+'%';
+    meter.setAttribute('aria-valuenow',value);
+    meter.classList.toggle('moving',item.state==='Downloading');
+    $('i',meter).style.width=value+'%';
+    $('.queue-rate',row).innerHTML='↓ '+size(item.downloadBytesPerSecond)+'/s<br>↑ '+size(item.uploadBytesPerSecond)+'/s';
+    if(rows.children[index]!==row) rows.insertBefore(row,rows.children[index] || null);
+  });
+  existing.forEach(row=>row.remove());
+}
+
 function renderInspector() {
   const selected = job(), inspector = $('#inspector');
   if (!selected || !inspector) return;
@@ -100,9 +130,10 @@ function renderInspector() {
   if (ui.prefs.mediaView) tabs.push('Episodes','Media');
   tabs.push('Trackers','Peers','Pieces');
   if (!tabs.includes(transferState.tab)) transferState.tab = 'Activity';
-  inspector.innerHTML = '<div class="top"><div class="row between"><h2 id="inspector-title">' + e(selected.name) +
-    '</h2>' + iconBtn('Close details','closeInspector','close') + '</div><div class="muted small" id="inspector-summary">' +
+  inspector.innerHTML = '<div class="top"><div class="inspector-head"><span class="dialog-mark">' + icon('queue') +
+    '</span><div><h2 id="inspector-title">' + e(selected.name) + '</h2><div class="muted small" id="inspector-summary">' +
     badge(selected.state) + ' · ' + percent(selected.progress) + '% · ' + qty(selected.peers) + ' peers</div></div>' +
+    iconBtn('Close details','closeInspector','close') + '</div></div>' +
     '<div class="tabs" role="tablist">' + tabs.map(tab => '<button class="tab" role="tab" aria-selected="' +
       String(tab === transferState.tab) + '" data-action="inspectorTab" data-value="' + e(tab) + '">' + e(tab) + '</button>').join('') +
     '</div><div id="inspector-body" class="inspector-body">' + wait('Loading details…') + '</div>';
@@ -208,15 +239,18 @@ async function queueAction(operation, all = false, ids = selectedIds(), removeFi
   updateQueue();
 }
 function transferMenu() {
-  dialog('Torrent actions','<div class="actions">' + [
-    ['Retry','retry'],['Recheck','recheck'],['Force start','force'],['Earlier in queue','up'],['Later in queue','down'],
-    ['Queue first','top'],['Queue last','bottom'],['Sequential','sequential'],['First and last pieces','firstLast'],
-    ['Super-seeding','superSeed'],['Boost peers','boost']
-  ].map(([label,operation]) => btn(label,'transferAction','ghost','',operation)).join('') + '</div><div class="line section" style="margin-top:13px"></div>' +
-    '<div class="actions">' + btn('Limits and category','torrentOptions','ghost') + btn('Move storage','moveTorrent','ghost') +
-    btn('Relink files','relinkTorrent','ghost') + btn('Copy magnet','copyMagnet','ghost','copy') + btn('Share QR','magnetQr','ghost','qr') +
-    btn('Save .torrent','exportTorrent','ghost') + btn('Related search','relatedSearch','ghost','search') +
-    btn('Merge swarm','mergeSwarm','ghost') + btn('Remove torrent','removeSelected','danger') + '</div>');
+  const op=(label,value,symbol)=>btn(label,'transferAction','ghost',symbol,value);
+  const group=(title,actions)=>'<section class="action-group"><h3>'+e(title)+'</h3>'+actions+'</section>';
+  dialog('Torrent actions','<p class="muted torrent-action-name">'+e(job()?.name || '')+'</p><div class="action-groups">'+
+    group('Transfer',op('Retry','retry','refresh')+op('Recheck','recheck','check')+op('Force start','force','play')+
+      btn('Limits and category','torrentOptions','ghost','settings'))+
+    group('Queue',op('Move earlier','up','next')+op('Move later','down','next')+op('Move to first','top','queue')+op('Move to last','bottom','queue'))+
+    group('Files and sharing',btn('Move storage','moveTorrent','ghost','storage')+btn('Relink files','relinkTorrent','ghost','storage')+
+      btn('Copy magnet','copyMagnet','ghost','copy')+btn('Share QR','magnetQr','ghost','qr')+btn('Save .torrent','exportTorrent','ghost','queue'))+
+    group('Swarm',op('Sequential download','sequential','list')+op('First and last pieces','firstLast','list')+
+      op('Super-seeding','superSeed','radio')+op('Boost peers','boost','radio')+btn('Related search','relatedSearch','ghost','search')+
+      btn('Merge swarm','mergeSwarm','ghost','radio'))+'</div><footer>'+
+    btn('Remove torrent','removeSelected','danger','close')+'</footer>',{large:true,icon:'settings'});
 }
 
 function addDialog(initial = '') {
@@ -237,7 +271,18 @@ function addDialog(initial = '') {
 }
 
 async function inspectInput(source, name, resolve) {
-  const result = await api('inspect',{source,name,resolve});
+  const pending = resolve ? dialog('Inspecting torrent files',
+    '<p class="muted">' + e(name || 'Connecting to the swarm') + '</p><div class="progress indeterminate" role="progressbar" aria-label="Fetching torrent metadata"><i></i></div>' +
+    '<p class="small muted">Waiting for a peer to send the torrent’s file list.</p>') : null;
+  let result;
+  try { result = await api('inspect',{source,name,resolve}); }
+  catch (error) {
+    if (!pending) throw error;
+    if (pending.isConnected) pending.innerHTML='<div class="stack"><p class="semantic-error">'+e(error.message)+
+      '</p><div class="actions">'+btn('Close','closeDialog','ghost','close')+'</div></div>';
+    return;
+  }
+  if (pending && !pending.isConnected) return;
   inspectedInput = {source,name,result};
   const categories = ['',...(ui.prefs.options.categories || [])];
   const fileRows = result.files || [];
@@ -248,7 +293,7 @@ async function inspectInput(source, name, resolve) {
     (!fileRows.length ? '<div class="row between"><span class="muted">File metadata is available after contacting peers.</span>' +
       btn('Inspect files','resolveMetadata','ghost','search') + '</div>'
       : '<div style="max-height:235px;overflow:auto">' + list + '</div>') +
-    input('destination','Download folder (optional)') + btn('Choose folder','pickDestination','ghost','storage') +
+    savedDestinationField() + input('destination','Download folder (optional)') + btn('Choose folder','pickDestination','ghost','storage') +
     '<label>Category<select name="category">' + options(categories,'') + '</select></label>' +
     checkbox('paused','Add paused') + checkbox('sequential','Sequential download') + checkbox('seedMode','Seed existing files'),
     'Add torrent',async (form, body) => {
@@ -257,7 +302,8 @@ async function inspectInput(source, name, resolve) {
         const key = Number(box.dataset.index);
         priorities[key] = box.checked ? Number(body.querySelector('[data-priority="' + key + '"]').value) : 0;
       });
-      ui.jobs = await api('add',{...form,source,name,priorities});
+      const destination=destinationFrom(form);
+      ui.jobs = await api('add',{...form,destination,source,name,priorities});
       navigate('transfers',{},true); notice('Torrent added');
     });
 }
@@ -280,16 +326,23 @@ async function chooseInto(kind,selector,name = '') {
 function inspectSearch(data) {
   return inspectInput(data.magnet,data.title,false);
 }
-const searchState = {results:[], query:'',source:'All sources',min:0,sort:'Seeders'};
+const searchState = {results:[], query:'',source:'All sources',videoId:'',prefilledQuery:'',min:0,sort:'Seeders'};
 function showSearch(args = {}) {
-  top('Torrent search','Find releases from Knaben and Bitsearch',ui.history.length ? backButton() : '');
-  if (args.query != null) searchState.query = args.query;
+  top('Torrent search','Search public and configured torrent sources',ui.history.length ? backButton() : '');
+  if (args.query != null) {
+    searchState.query=args.query; searchState.prefilledQuery=args.query; searchState.videoId=args.videoId || '';
+  }
+  const providers=['All sources',...(ui.prefs.options.searchProviders || ['Knaben','Bitsearch'])];
+  if(!providers.includes(searchState.source)) searchState.source='All sources';
   page('<form id="search-form" class="panel search-shell">' + fieldSearch('public-query','Search by title',searchState.query) +
     '<button class="button primary" type="submit">' + icon('search') + 'Search</button></form>' +
-    '<div class="toolbar"><select id="public-source" aria-label="Provider">' + options(['All sources','Knaben','Bitsearch'],searchState.source) +
+    '<div class="toolbar"><select id="public-source" aria-label="Provider">' + options(providers,searchState.source) +
     '</select><label class="row small muted">Minimum MiB <input id="public-size" type="number" min="0" value="' + searchState.min +
     '" style="width:76px"></label><select id="public-sort" aria-label="Sort results">' + options(['Seeders','Size','Title'],searchState.sort) +
-    '</select><span id="result-count" class="muted small"></span></div><div id="search-results" class="stack"></div>');
+    '</select><span id="result-count" class="muted small"></span><div class="view-switch" aria-label="Result layout">'+
+    '<button class="chip" data-action="searchView" data-value="list" aria-pressed="'+String(!ui.prefs.options.searchGrid)+'">List</button>'+
+    '<button class="chip" data-action="searchView" data-value="grid" aria-pressed="'+String(Boolean(ui.prefs.options.searchGrid))+'">Grid</button>'+
+    '</div></div><div id="search-results" class="stack"></div>');
   $('#search-form').onsubmit = event => { event.preventDefault(); perform(runSearch); };
   $('#public-sort').onchange = event => { searchState.sort = event.target.value; drawSearchResults(); };
   $('#public-size').oninput = event => { searchState.min = Math.max(0,Number(event.target.value)||0); drawSearchResults(); };
@@ -304,7 +357,8 @@ async function runSearch() {
   const seq = ++searchSequence, target = $('#search-results');
   target.innerHTML = wait('Searching available sources…');
   try {
-    const result = await api('search',{query:searchState.query,source:searchState.source});
+    const result = await api('search',{query:searchState.query,source:searchState.source,
+      videoId:searchState.query===searchState.prefilledQuery ? searchState.videoId : ''});
     if (seq !== searchSequence || !target.isConnected) return;
     searchState.results = result; drawSearchResults();
   } catch (failure) { if (target.isConnected && seq === searchSequence) target.innerHTML = empty('Search unavailable',failure.message,'search'); }
@@ -315,8 +369,9 @@ function drawSearchResults() {
   const sorters = {Size:(a,b) => b.size-a.size,Title:(a,b) => a.title.localeCompare(b.title),Seeders:(a,b) => b.seeds-a.seeds};
   const result = searchState.results.map((row,index) => ({...row,index})).filter(row => row.size >= searchState.min*1048576).sort(sorters[searchState.sort]);
   $('#result-count').textContent = result.length ? qty(result.length) + ' results' : '';
-  node.innerHTML = result.length ? result.map(row => '<article class="panel result-card"><div>' + badge(row.source) +
-    '<h2>' + e(row.title) + '</h2><div class="meta">' + size(row.size) + ' · ' + qty(row.seeds) + ' seeders · ' + qty(row.peers) +
+  node.classList.toggle('results-grid',Boolean(result.length && ui.prefs.options.searchGrid));
+  node.innerHTML = result.length ? result.map(row => '<article tabindex="0" class="panel result-card" data-result-index="'+row.index+'"><div class="result-info">' + badge(row.source) +
+    '<h2 title="'+e(row.title)+'">' + e(row.title) + '</h2><div class="meta">' + size(row.size) + ' · ' + qty(row.seeds) + ' seeders · ' + qty(row.peers) +
     ' peers</div></div><div class="actions">' + btn('Inspect files','searchInspect','ghost','list',row.index) +
     btn('Download','searchDownload','primary','queue',row.index) + '</div></article>').join('')
     : empty(searchState.query ? 'No matching torrents' : 'Search the public indexes',
@@ -325,6 +380,14 @@ function drawSearchResults() {
 
 Object.assign(actionHandlers,{
   addDialog:() => addDialog(),createDialog,
+  searchView:async view=>{
+    const grid=view==='grid';
+    if(!ui.demo) await api('searchView',{grid});
+    ui.prefs.options.searchGrid=grid;
+    document.querySelectorAll('[data-action=searchView]').forEach(button=>
+      button.setAttribute('aria-pressed',String(button.dataset.value===view)));
+    drawSearchResults();
+  },
   inspectClipboard:() => { const magnet = ui.clipboardPrompt; ui.clipboardPrompt=''; updateQueue(false); addDialog(magnet); },
   dismissClipboard:() => { ui.clipboardPrompt=''; updateQueue(false); },
   chooseTorrentInput:() => chooseInto('torrent','[data-source-input]'),
@@ -417,13 +480,31 @@ Object.assign(actionHandlers,{
   },control)
 });
 
-function transferFolder(relink) {
-  return perform(async () => {
-    const destination = await api('picker',{kind:'folder'});
-    if (!destination) return;
-    await api('storageMove',{id:ui.selected,destination,relink});
-    dismiss(); notice('Storage operation started');
-  });
+function savedDestinationField(categoryPath = '') {
+  const names=Object.keys(ui.prefs.options.downloadLocations || {});
+  if (!names.length && !categoryPath) return '';
+  return '<label>Saved download location<select name="savedDestination"><option value="">Use the folder below</option>' +
+    (categoryPath ? '<option value="category">Current category folder</option>' : '') +
+    names.map(name=>'<option value="' + e('saved:'+name) + '">' + e(name) + '</option>').join('') +
+    '</select></label>';
+}
+function destinationFrom(values, categoryPath = '') {
+  const saved=values.savedDestination || '';
+  if(saved==='category') return categoryPath;
+  if(saved.startsWith('saved:')) return pick(ui.prefs.options.downloadLocations || {},saved.slice(6));
+  return values.destination || '';
+}
+async function transferFolder(relink) {
+  const id=ui.selected, details=await api('detail',{id});
+  const categoryPath=details.category ? details.categoryFolder : '';
+  promptForm(relink?'Relink existing files':'Move download',
+    savedDestinationField(categoryPath)+input('destination','Folder')+
+    btn('Browse','pickDestination','ghost','storage'),relink?'Relink':'Move',async fields=>{
+      const destination=destinationFrom(fields,categoryPath);
+      if(!destination) throw new Error('Choose a download location.');
+      await api('storageMove',{id,destination,relink});
+      notice('Storage operation started');
+    },'Current folder: '+details.folder);
 }
 async function openMatch(query) {
   const id = ui.selected;

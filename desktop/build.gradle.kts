@@ -44,16 +44,18 @@ tasks.register<Exec>("packageWindows") {
     val packageVersion = project.version.toString()
     val association = layout.projectDirectory.file("packaging/torrent.properties").asFile
     val icon = layout.projectDirectory.file("packaging/droplet.ico").asFile
+    val legacyLauncher = layout.projectDirectory.file("packaging/legacy-launcher.properties").asFile
     inputs.file(association)
     inputs.file(icon)
+    inputs.file(legacyLauncher)
     executable = tools.get().metadata.installationPath.file("bin/jpackage.exe").asFile.absolutePath
     args(
-        "--type", "exe", "--name", "DropletDesktop", "--app-version", packageVersion,
+        "--type", "exe", "--name", "Droplet PC", "--install-dir", "DropletDesktop", "--app-version", packageVersion,
         "--input", installDir.get().asFile.absolutePath, "--dest", outputDir.get().asFile.absolutePath,
         "--main-jar", tasks.jar.get().archiveFileName.get(),
         "--main-class", application.mainClass.get(), "--vendor", "Ahmed Solah",
         "--add-modules", "java.desktop,java.net.http,jdk.httpserver,java.logging,jdk.crypto.ec,java.xml,jdk.unsupported,jdk.jsobject,java.management,java.scripting,java.naming,jdk.xml.dom",
-        "--icon", icon.absolutePath,
+        "--icon", icon.absolutePath, "--add-launcher", "DropletDesktop=${legacyLauncher.absolutePath}",
         "--win-per-user-install", "--win-menu", "--win-shortcut",
         "--file-associations", association.absolutePath,
         "--win-upgrade-uuid", "ef591570-b50d-4674-b283-c531a19c925f"

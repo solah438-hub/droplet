@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,15 +62,23 @@ class DesktopHandoffActivity : ComponentActivity() {
             var error by remember { mutableStateOf<String?>(null) }
             var busy by remember { mutableStateOf(false) }
             var scanPairingCode by remember { mutableStateOf(false) }
+            var editConnection by remember { mutableStateOf(false) }
+            var pastePairingLink by remember { mutableStateOf(false) }
+            var pairingLink by remember { mutableStateOf("") }
             val connect: (String?) -> Unit = { qr ->
                 busy = true
                 error = null
                 lifecycleScope.launch {
                     try {
-                        jobs = if (qr == null) desktop.pair(address, token) else desktop.pairFromQr(qr)
+                        jobs = when {
+                            qr != null -> desktop.pairFromQr(qr)
+                            paired -> desktop.reconnectAt(address)
+                            else -> desktop.pair(address, token)
+                        }
                         address = desktop.address
                         token = ""
                         paired = true
+                        editConnection = false
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -78,8 +88,8 @@ class DesktopHandoffActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(paired) {
-                if (!paired) return@LaunchedEffect
+            LaunchedEffect(paired, busy, editConnection) {
+                if (!paired || busy || editConnection) return@LaunchedEffect
                 while (true) {
                     try {
                         jobs = desktop.jobs()
@@ -107,12 +117,26 @@ class DesktopHandoffActivity : ComponentActivity() {
                         if (paired) {
                             Text("Paired desktop", style = MaterialTheme.typography.titleLarge)
                             Text(desktop.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (editConnection) {
+                                OutlinedTextField(
+                                    address, { address = it }, label = { Text("Updated desktop HTTPS address") },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(onClick = { connect(null) }, enabled = !busy && address.isNotBlank()) {
+                                    Text(if (busy) "Connecting…" else "Reconnect")
+                                }
+                            } else if (desktop.canUpdateAddress) {
+                                OutlinedButton(onClick = { editConnection = true }, enabled = !busy) {
+                                    Text("Update PC address")
+                                }
+                            }
                             OutlinedButton(onClick = {
                                 desktop.unpair()
                                 paired = false
+                                editConnection = false
                                 jobs = emptyList()
                                 error = null
-                            }) { Text("Disconnect") }
+                            }, enabled = !busy) { Text("Disconnect") }
                             Text("Desktop transfers", style = MaterialTheme.typography.titleMedium)
                             if (jobs.isEmpty()) Text("No desktop transfers yet.")
                             jobs.forEach { job ->
@@ -136,8 +160,9 @@ class DesktopHandoffActivity : ComponentActivity() {
                             }
                         } else {
                             Text("Connect a desktop or NAS", style = MaterialTheme.typography.headlineSmall)
-                            Text("Open Mobile pairing in Droplet for Windows, then scan its QR code on the same network.")
+                            Text("Open Mobile pairing in Droplet for Windows and allow local network access there. Keep both devices on the same network.")
                             Button(onClick = { scanPairingCode = true }, enabled = !busy) { Text("Scan desktop QR") }
+                            TextButton(onClick = { pastePairingLink = true }, enabled = !busy) { Text("Paste pairing link") }
                             Text("For manual pairing, copy the desktop HTTPS address and the full access token from the PC.")
                             OutlinedTextField(
                                 address, { address = it }, label = { Text("Desktop HTTPS address") },
@@ -161,8 +186,31 @@ class DesktopHandoffActivity : ComponentActivity() {
                         onQrDecoded = { payload -> scanPairingCode = false; connect(payload) },
                         onDismiss = { scanPairingCode = false },
                         title = "Scan desktop pairing code",
-                        instruction = "Fill the camera preview with the QR code in Droplet for Windows.",
+                        instruction = "Center the full QR code in the frame. Tap the code to focus or use 2× zoom.",
                         accepts = { it.startsWith("droplet://desktop?", ignoreCase = false) }
+                    )
+                }
+                if (pastePairingLink) {
+                    AlertDialog(
+                        onDismissRequest = { pastePairingLink = false; pairingLink = "" },
+                        title = { Text("Paste pairing link") },
+                        text = {
+                            OutlinedTextField(
+                                pairingLink, { pairingLink = it }, label = { Text("Pairing link from Windows") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth()
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                val link = pairingLink.trim()
+                                pastePairingLink = false
+                                pairingLink = ""
+                                connect(link)
+                            }, enabled = pairingLink.trim().startsWith("droplet://desktop?")) { Text("Connect") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pastePairingLink = false; pairingLink = "" }) { Text("Cancel") }
+                        }
                     )
                 }
             }

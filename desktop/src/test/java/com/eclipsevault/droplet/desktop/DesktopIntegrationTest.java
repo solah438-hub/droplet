@@ -115,11 +115,45 @@ public final class DesktopIntegrationTest {
             assertEquals(qr(payload).get("pin"), parts[1]);
             assertEquals(qr(payload).get("url"), credentials.address());
             var phone = new Phone(Map.of("pin", parts[1], "url", credentials.address()));
+            assertEquals("droplet-desktop", phone.call("health", null, null).json.get("service").getAsString());
             assertEquals(200, phone.call("jobs", parts[2], null).code);
             assertEquals("Manual phone", pairing.devices().getFirst().name());
             pairing.revoke(pairing.devices().getFirst().id());
             assertEquals(401, phone.call("jobs", parts[2], null).code);
         }
+    }
+
+    @Test public void normalizesTorznabHashesAndKeepsTheBestSeedCount() throws Exception {
+        String hash = "ab".repeat(20);
+        String xml = """
+            <rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><item>
+              <title>Sample open movie</title><enclosure url="https://example.org/movie.torrent" length="2500"/>
+              <torznab:attr name="seeders" value="12"/><torznab:attr name="infohash" value="%s"/>
+            </item></channel></rss>
+            """.formatted(hash.toUpperCase(java.util.Locale.ROOT));
+        var first = DesktopSearch.xmlRows(xml.getBytes(StandardCharsets.UTF_8), "Torznab", true).getFirst();
+        assertEquals(hash, first.hash());
+        assertEquals("https://example.org/movie.torrent", first.magnet());
+        var second = new DesktopOnline.Result(first.title(), "magnet:?xt=urn:btih:" + hash, 2500, 3, 0, "Other", hash);
+        assertEquals(List.of(first), DesktopSearch.merge(List.of(second, first)));
+        assertEquals("00".repeat(20), DesktopSearch.hash("A".repeat(32)));
+    }
+
+    @Test public void categoryFoldersAreOptionalAndExplicitLocationsRemainExact() throws Exception {
+        var settings = config(files.newFolder().toPath());
+        var root = Path.of(settings.downloadFolder);
+        assertEquals(root.resolve("Movies"), settings.downloadPath("Movies"));
+        settings.autoCategoryFolders = false;
+        assertEquals(root, settings.downloadPath("Movies"));
+        var exact = files.newFolder().toPath();
+        settings.categories.put("Movies", exact.toString());
+        assertEquals(exact, settings.downloadPath("Movies"));
+        settings.autoCategoryFolders = true;
+        settings.categories.put("../outside", "");
+        assertThrows(IllegalArgumentException.class, () -> settings.downloadPath("../outside"));
+        assertEquals("https://archive.org/download/test-film/test-film_archive.torrent", DesktopFeedCatalog.archiveTorrent(
+            "https://archive.org/details/test-film","https://creativecommons.org/publicdomain/mark/1.0/","Archive BitTorrent"));
+        assertEquals("", DesktopFeedCatalog.archiveTorrent("https://archive.org/details/test-film","","Archive BitTorrent"));
     }
 
     @Test public void updaterAcceptsOnlyANewerMatchingAssetAndScheduleWrapsMidnight() {
@@ -229,7 +263,15 @@ public final class DesktopIntegrationTest {
             var pair = part.split("=", 2);
             fields.put(pair[0], URLDecoder.decode(pair[1], StandardCharsets.UTF_8));
         }
-        return fields;
+        if (!"3".equals(fields.get("v"))) return fields;
+        var data = java.nio.ByteBuffer.wrap(java.util.Base64.getUrlDecoder().decode(fields.get("data")));
+        byte[] ip = new byte[4], ticket = new byte[32], pin = new byte[32];
+        data.get(ip);
+        int port = Short.toUnsignedInt(data.getShort());
+        data.get(ticket).get(pin);
+        var encoder = java.util.Base64.getUrlEncoder().withoutPadding();
+        return Map.of("url", "https://%d.%d.%d.%d:%d/".formatted(ip[0]&255,ip[1]&255,ip[2]&255,ip[3]&255,port),
+            "ticket",encoder.encodeToString(ticket),"pin",encoder.encodeToString(pin));
     }
 
     private record Reply(int code, JsonObject json) {}

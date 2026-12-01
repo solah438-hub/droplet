@@ -92,6 +92,7 @@ final class DesktopAutomation implements AutoCloseable {
     }
 
     List<DesktopOnline.FeedItem> feed(DesktopSettings.FeedRule feed, boolean auto) throws Exception {
+        if (!feed.active()) return List.of();
         Pattern pattern = feed.expression().isBlank() ? null : Pattern.compile(feed.expression(), Pattern.CASE_INSENSITIVE);
         var entries = online.feed(feed.url()).stream()
             .filter(entry -> pattern == null || pattern.matcher(entry.title()).find()).toList();

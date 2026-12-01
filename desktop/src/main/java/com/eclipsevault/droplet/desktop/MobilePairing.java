@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.*;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,6 +55,7 @@ final class MobilePairing implements AutoCloseable {
         @Override public String toString() { return name + "  ·  " + pairedAt.substring(0, 10); }
     }
     record ManualCredentials(String address, String accessToken) {}
+    record Adapter(String ip, String label) {}
 
     MobilePairing(Path data, TransferEngine engine) throws IOException {
         this.data = data;
@@ -64,12 +66,21 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized void start(InetAddress address, int port) throws Exception {
+        if (server != null && server.getAddress().getAddress().equals(address)) return;
         close();
         SSLContext context = identity();
         HttpsServer next = HttpsServer.create(new InetSocketAddress(address, port), 12);
         next.setHttpsConfigurator(new HttpsConfigurator(context));
         next.createContext(JOBS, this::request);
         next.createContext(PAIR, this::enroll);
+        next.createContext("/api/v1/health", exchange -> {
+            try (exchange) {
+                if ("GET".equals(exchange.getRequestMethod()) &&
+                    "/api/v1/health".equals(exchange.getRequestURI().getRawPath())) {
+                    respond(exchange, 200, Map.of("service", "droplet-desktop"));
+                } else respond(exchange, 404, Map.of("error", "Unknown route"));
+            }
+        });
         workers = Executors.newFixedThreadPool(4);
         next.setExecutor(workers);
         next.start();
@@ -77,11 +88,16 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized String payload() {
-        tickets.clear();
         String ticket = randomSecret();
+        var now = Instant.now();
+        tickets.values().removeIf(expires -> expires.isBefore(now));
+        if (tickets.size() >= 16) tickets.clear();
         tickets.put(secretHash(ticket), Instant.now().plusSeconds(180));
-        return "droplet://desktop?v=2&url=" + URLEncoder.encode(address(), StandardCharsets.UTF_8) +
-            "&ticket=" + ticket + "&pin=" + pin;
+        var bound = server.getAddress();
+        var decoder = Base64.getUrlDecoder();
+        var data = ByteBuffer.allocate(70).put(bound.getAddress().getAddress()).putShort((short) bound.getPort())
+            .put(decoder.decode(ticket)).put(decoder.decode(pin));
+        return "droplet://desktop?v=3&data=" + BASE64.encodeToString(data.array());
     }
 
     synchronized String address() {
@@ -97,6 +113,7 @@ final class MobilePairing implements AutoCloseable {
 
     synchronized List<Device> devices() { return List.copyOf(devices.values()); }
     synchronized boolean running() { return server != null; }
+    synchronized String boundIp() { return server == null ? "" : server.getAddress().getAddress().getHostAddress(); }
 
     synchronized void revoke(String id) throws IOException {
         Device removed = devices.remove(id);
@@ -280,15 +297,33 @@ final class MobilePairing implements AutoCloseable {
         exchange.getResponseBody().write(body);
     }
 
-    static List<InetAddress> addresses() throws SocketException {
-        List<InetAddress> result = new ArrayList<>();
+    static List<Adapter> adapters() throws SocketException {
+        List<Adapter> result = new ArrayList<>();
         for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
             if (!network.isUp() || network.isLoopback()) continue;
             for (InetAddress address : Collections.list(network.getInetAddresses())) {
-                if (address instanceof Inet4Address && address.isSiteLocalAddress()) result.add(address);
+                if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
+                    String name = network.getDisplayName();
+                    result.add(new Adapter(address.getHostAddress(), name == null ? network.getName() : name));
+                }
             }
         }
+        String routed = "";
+        // A connected UDP socket tells us which adapter Windows would use. It sends no packets.
+        try (var route = new DatagramSocket()) {
+            route.connect(InetAddress.getByAddress(new byte[]{(byte)192, 0, 2, 1}), 9);
+            routed = route.getLocalAddress().getHostAddress();
+        } catch (IOException | SecurityException ignored) { }
+        String preferred = routed;
+        result.sort(Comparator.<Adapter>comparingInt(adapter -> adapterPriority(adapter, preferred))
+            .thenComparing(Adapter::label, String.CASE_INSENSITIVE_ORDER).thenComparing(Adapter::ip));
         return result;
+    }
+
+    private static int adapterPriority(Adapter adapter, String routed) {
+        String label = adapter.label.toLowerCase(Locale.ROOT);
+        if (label.matches(".*(virtual|hyper-v|vmware|virtualbox|wsl|vpn|wireguard|tailscale|tunnel|hamachi).*")) return 2;
+        return adapter.ip.equals(routed) ? 0 : 1;
     }
 
     static BufferedImage qr(String payload) throws Exception {

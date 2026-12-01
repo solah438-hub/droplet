@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 1"
+    const val VERSION_CODENAME = "Vaavu Patch 2"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,15 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.1", versionCode = 27, releaseDate = "2026-12-01", codename = "Vaavu Patch 1", isCurrent = true,
+            versionName = "1.11.2", versionCode = 28, releaseDate = "2026-12-01", codename = "Vaavu Patch 2", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Improved Windows pairing with a more compact QR payload, tap-to-focus, and camera zoom.",
+                "Added local network setup on Windows and clearer connection errors on Android.",
+                "Reconnect with the existing credential when the PC’s address changes."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.1", versionCode = 27, releaseDate = "2026-12-01", codename = "Vaavu Patch 1", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Improved QR scanning for pairing with the Windows app.",
                 "Added manual pairing using the Windows HTTPS address and full access token."

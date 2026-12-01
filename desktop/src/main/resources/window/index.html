@@ -3,18 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https://image.tmdb.org; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src http://127.0.0.1:* https://www.youtube-nocookie.com">
-  <title>Droplet</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src http://127.0.0.1:* https://www.youtube-nocookie.com">
+  <title>Droplet PC</title>
   <style>/*DROPLET_STYLE*/</style>
 </head>
 <body>
   <div id="app">
     <aside class="rail">
-      <button class="brand" data-route="transfers" aria-label="Droplet transfer queue"><img src="@DROPLET_ICON@" alt=""><span>Droplet</span></button>
+      <button class="brand" data-route="transfers" aria-label="Droplet PC transfer queue"><img src="@DROPLET_ICON@" alt=""><span>Droplet PC</span></button>
       <nav id="nav" aria-label="Main navigation"></nav>
       <div class="rail-bottom"><span class="status-dot"></span><span id="engine-state">Starting Droplet</span><small id="version"></small></div>
     </aside>
     <div class="workspace">
+      <canvas class="living-backdrop" aria-hidden="true"></canvas>
       <header class="topbar" id="topbar"></header>
       <main id="screen" tabindex="-1" aria-label="Current page"></main>
     </div>

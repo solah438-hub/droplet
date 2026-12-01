@@ -1,6 +1,7 @@
 package com.eclipsevault.droplet
 
 import com.eclipsevault.droplet.core.desktop.parseManualDesktopCredential
+import com.eclipsevault.droplet.core.desktop.decodeCompactDesktopPairing
 import com.eclipsevault.droplet.core.qr.QrFrameDecoder
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -10,6 +11,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.util.Base64
 
 class DesktopQrTest {
     private val pin = "p".repeat(43)
@@ -36,5 +39,29 @@ class DesktopQrTest {
         assertEquals("existing-compatible-token" to null, parseManualDesktopCredential(" existing-compatible-token "))
         assertThrows(IllegalArgumentException::class.java) { parseManualDesktopCredential("droplet-pc.$pin.partial") }
         assertNull(QrFrameDecoder().decode(ByteArray(20), 24, 24))
+    }
+
+    @Test fun decodesCompactWindowsCodeAndPreservesItsCryptographicFields() {
+        val seed = ByteArray(32) { it.toByte() }
+        val identity = ByteArray(32) { (127 + it).toByte() }
+        val encode = Base64.getUrlEncoder().withoutPadding()
+        val packed = ByteBuffer.allocate(70).put(byteArrayOf(192.toByte(), 168.toByte(), 31, 20))
+            .putShort(46327.toShort()).put(seed).put(identity).array()
+        val data = encode.encodeToString(packed)
+        val qr = "droplet://desktop?v=3&data=$data"
+        val matrix = QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 236, 236,
+            mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 5))
+        val image = ByteArray(640 * 480) { 220.toByte() }
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            image[(y + 114) * 640 + x + 201] = if (matrix[y, 235 - x]) 32 else 245.toByte()
+        }
+        val decoded = QrFrameDecoder().decode(image, 640, 480)
+        assertEquals(qr, decoded)
+        val pairing = decodeCompactDesktopPairing(decoded!!.substringAfter("data="))
+        assertEquals("https://192.168.31.20:46327/", pairing.address)
+        assertEquals(encode.encodeToString(seed), pairing.ticket)
+        assertEquals(encode.encodeToString(identity), pairing.pin)
+        packed[0] = 8
+        assertThrows(IllegalArgumentException::class.java) { decodeCompactDesktopPairing(encode.encodeToString(packed)) }
     }
 }
