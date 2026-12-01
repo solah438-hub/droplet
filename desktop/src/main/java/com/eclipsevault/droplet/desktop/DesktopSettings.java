@@ -53,6 +53,8 @@ final class DesktopSettings {
     boolean mediaView = true;
     boolean livingTheme;
     String livingScene = "Tide";
+    static final java.util.Set<String> LIVING_SCENES = java.util.Set.of(
+        "Tide", "Aurora", "Dusk", "Ember Bloom", "Polar Glass", "Solar Eclipse");
     boolean motion = true;
     String tmdbKey = "";
     boolean discover = true;
@@ -63,7 +65,7 @@ final class DesktopSettings {
     boolean pairEnabled;
     String pairAddress = "";
     boolean startAtSignIn;
-    boolean closeToTray = true;
+    boolean closeToTray;
     boolean idleStop;
     boolean vpnOnly;
     boolean wifiOnly;

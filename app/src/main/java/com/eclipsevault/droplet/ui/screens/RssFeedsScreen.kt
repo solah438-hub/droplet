@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,12 +118,12 @@ fun RssFeedsScreen(
     val semantic = DropletThemeTokens.semantic
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         topBar = {
             TopAppBar(
                 title = { Text("RSS Feeds", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = livingScreenColor(),
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 navigationIcon = {

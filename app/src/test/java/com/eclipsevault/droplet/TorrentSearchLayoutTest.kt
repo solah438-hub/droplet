@@ -59,8 +59,18 @@ class TorrentSearchLayoutTest {
         assertEquals(listOf(false, true), actions)
     }
 
+    @Test fun sendToPcInvokesOnlyTheRemoteAction() {
+        val remote = mutableListOf<String>()
+        var localActions = 0
+        showSearch(onSendToPc = { remote.add(it.id) }, onAddResult = { _, _ -> localActions++ })
+        compose.onAllNodesWithText("Send to PC")[0].assertIsDisplayed().performClick()
+        assertEquals(listOf("long"), remote)
+        assertEquals(0, localActions)
+    }
+
     private fun showSearch(
         fontScale: Float = 1f,
+        onSendToPc: ((SearchResultUi) -> Unit)? = null,
         onAddResult: (SearchResultUi, Boolean) -> Unit = { _, _ -> }
     ) {
         compose.setContent {
@@ -79,6 +89,7 @@ class TorrentSearchLayoutTest {
                         onSourceChange = {},
                         onSearch = {},
                         onAddResult = onAddResult,
+                        onSendToPc = onSendToPc,
                         onBack = {}
                     )
                 }

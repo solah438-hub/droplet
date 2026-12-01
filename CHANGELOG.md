@@ -3,6 +3,16 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.11.3] - 2026-12-01 — Vaavu Patch 3
+
+- Added direct **Send to PC** from Android Torrent Search and Pause, Resume, and Stop controls in Desktop handoff.
+- Restricted paired phones to their own PC transfers by default. Added optional full-queue permission per phone.
+- Fixed native right-click menus and added Escape, Backspace, and Delete shortcuts on Windows.
+- Opened torrent media and playlists in installed VLC and redesigned the Windows Add torrent button.
+- Opened Discover trailers in the default browser. Added a tray button and made close-to-tray opt-in.
+- Reduced Windows artwork and queue rendering work, kept Discover rows in place, and extended icon motion.
+- Added theme previews and the Ember Bloom, Polar Glass, and Solar Eclipse scenes on both clients. Fresh profiles open with Dusk.
+
 ## [1.11.2] - 2026-12-01 — Vaavu Patch 2
 
 - Added an explicit Windows Firewall permission flow, adapter selection and recovery, and clearer Android LAN errors. Pair with QR, a copied link, or manual HTTPS credentials.

@@ -30,7 +30,7 @@ final class DesktopSession implements AutoCloseable {
     private final DesktopPower power = new DesktopPower();
     private final MobilePairing pairing;
     private final WindowsPairingFirewall pairingFirewall = new WindowsPairingFirewall();
-    private final DesktopPlayer player;
+    private final LocalMedia media;
     private final DesktopUpdates updates = new DesktopUpdates();
     private final AtomicBoolean applyingUpdate = new AtomicBoolean();
     private record UpdateProgress(String phase, long bytes, long total) {}
@@ -38,7 +38,6 @@ final class DesktopSession implements AutoCloseable {
     private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
     private final ExecutorService networkJobs = Executors.newVirtualThreadPerTaskExecutor();
     private final Semaphore catalogs = new Semaphore(4);
-    private final Semaphore artworkSlots = new Semaphore(5);
     private final BiConsumer<String,String> alert;
     private final Map<String, ArrayDeque<Long>> history = new HashMap<>();
     private final Set<String> seenErrors = new HashSet<>();
@@ -57,17 +56,23 @@ final class DesktopSession implements AutoCloseable {
     DesktopSession(Path data, BiConsumer<String,String> alert) throws Exception {
         this.data = data;
         this.alert = alert;
+        boolean freshProfile = Files.notExists(data.resolve("instance.lock")) && Files.notExists(data.resolve("settings.json"));
         Files.createDirectories(data);
         lockFile = FileChannel.open(data.resolve("instance.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         lock = lockFile.tryLock();
         if (lock == null) { lockFile.close(); throw new IOException("Droplet is already running. Open it from the system tray."); }
         NativeTorrent.prepare(data.resolve("native"));
         settings = DesktopFiles.read(data.resolve("settings.json"), DesktopSettings.class, new DesktopSettings());
+        if (freshProfile) {
+            settings.livingTheme = true;
+            settings.livingScene = "Dusk";
+            saveSettings();
+        }
         engine = new TransferEngine(data, settings);
         online = new DesktopOnline(data.resolve("media"));
         automation = new DesktopAutomation(data, engine, online);
         pairing = new MobilePairing(data, engine);
-        player = new DesktopPlayer(engine);
+        media = new LocalMedia(online);
         applyFilter();
         snapshot();
         clock.scheduleWithFixedDelay(this::tick, 1, 1, TimeUnit.SECONDS);
@@ -154,6 +159,7 @@ final class DesktopSession implements AutoCloseable {
             case "state" -> state();
             case "preferences" -> DesktopFiles.JSON.toJsonTree(settings);
             case "savePreferences" -> { savePreferences(DesktopFiles.JSON.fromJson(request, DesktopSettings.class)); yield state(); }
+            case "applyLivingTheme" -> { applyLivingTheme(s(request, "scene")); yield state(); }
             case "queue" -> jobs;
             case "inspect" -> inspect(s(request, "source"), s(request, "name"), b(request, "resolve"));
             case "add" -> add(request);
@@ -181,12 +187,6 @@ final class DesktopSession implements AutoCloseable {
             case "search" -> search.search(s(request, "query"), s(request, "source"), s(request, "videoId"), settings);
             case "searchView" -> { saveSearchView(b(request, "grid")); yield true; }
             case "discoverItems" -> collection(request);
-            case "artwork" -> {
-                artworkSlots.acquire();
-                try {
-                    yield "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(online.artwork(s(request, "url")));
-                } finally { artworkSlots.release(); }
-            }
             case "catalogSearch" -> online.catalogSearch(settings.tmdbKey, s(request, "query"), Math.max(1, n(request, "page")));
             case "watchlist" -> watchlist();
             case "watch" -> watch(title(request));
@@ -213,6 +213,7 @@ final class DesktopSession implements AutoCloseable {
             }
             case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); yield true; }
             case "pairRevoke" -> { pairing.revoke(id); yield pairingState(false); }
+            case "pairPermissions" -> { pairing.setFullQueue(id, b(request, "fullQueue")); yield pairingState(false); }
             case "pairStop" -> { stopPairing(); yield pairingState(false); }
             case "storage" -> storage();
             case "cleanupList" -> cleaning();
@@ -237,7 +238,6 @@ final class DesktopSession implements AutoCloseable {
             case "registerMagnet" -> { registerMagnet(); yield true; }
             case "openFolder" -> { Desktop.getDesktop().open(Path.of(engine.saved(id).folder).toFile()); yield true; }
             case "openTrailer" -> { openTrailer(s(request, "key")); yield true; }
-            case "trailer" -> player.trailer(s(request, "key")).toString();
             case "decodeQrFile" -> decodeQr(s(request, "path"));
             default -> throw new IllegalArgumentException("Unknown Droplet action");
         };
@@ -251,7 +251,7 @@ final class DesktopSession implements AutoCloseable {
             "options", Map.of("subtitles", prefs.subtitles, "categories", prefs.categories.keySet(),
                 "downloadLocations", prefs.downloadLocations,
                 "searchProviders", DesktopSearch.providers(prefs),
-                "searchGrid", prefs.searchGrid,
+                "searchGrid", prefs.searchGrid, "artworkBase", media.artworkBase(),
                 "tmdb", !prefs.tmdbKey.isBlank(), "clipboard", prefs.magnetClipboard,
                 "systemLight", systemLight.equals("0x1"),
                 "windowsAccent", prefs.dynamicColor ? accent(prefs.theme.equals("Light")
@@ -410,15 +410,30 @@ final class DesktopSession implements AutoCloseable {
         return value;
     }
 
-    private Object play(JsonObject request, byte[] subtitle) {
+    private Object play(JsonObject request, byte[] subtitle) throws IOException {
         String id = s(request, "id");
-        var index = new HashSet<Integer>();
-        var order = new ArrayList<Integer>();
-        for (JsonElement value : DesktopOnline.array(request, "files")) { index.add(value.getAsInt()); order.add(value.getAsInt()); }
-        var rows = engine.files(id).stream().filter(file -> (index.isEmpty() || index.contains(file.index()))
-            && DesktopPlayer.canPlay(file.path())).toList();
-        if (!order.isEmpty()) rows = rows.stream().sorted(Comparator.comparingInt(file -> order.indexOf(file.index()))).toList();
-        return player.open(id, Path.of(engine.saved(id).folder), rows, subtitle).toString();
+        var indexes = new LinkedHashSet<Integer>();
+        for (JsonElement value : DesktopOnline.array(request, "files")) indexes.add(value.getAsInt());
+        var files = new LinkedHashMap<Integer, Path>();
+        Path folder = Path.of(engine.saved(id).folder);
+        for (var file : engine.files(id)) {
+            if ((!indexes.isEmpty() && !indexes.contains(file.index())) || !VlcPlayback.canPlay(file.path()) ||
+                file.downloaded() <= 0) continue;
+            Path path = TransferEngine.safeFile(folder, file.path());
+            if (Files.isRegularFile(path)) files.put(file.index(), path);
+        }
+        List<Path> playlist = indexes.isEmpty() ? List.copyOf(files.values()) :
+            indexes.stream().map(files::get).filter(Objects::nonNull).toList();
+        if (playlist.isEmpty()) throw new IOException("Download some media before opening it in VLC");
+        Path subtitleFile = null;
+        if (subtitle != null) {
+            String hash = HexFormat.of().formatHex(TransferEngine.digest("SHA-256", subtitle));
+            boolean vtt = new String(subtitle, 0, Math.min(subtitle.length, 12), java.nio.charset.StandardCharsets.UTF_8).contains("WEBVTT");
+            subtitleFile = data.resolve("vlc-subtitles").resolve(hash + (vtt ? ".vtt" : ".srt"));
+            DesktopFiles.atomicWrite(subtitleFile, subtitle);
+        }
+        VlcPlayback.open(playlist, subtitleFile);
+        return true;
     }
 
     private Object subtitleResults(JsonObject request) throws Exception {
@@ -439,7 +454,9 @@ final class DesktopSession implements AutoCloseable {
         return firewallState;
     }
     private Object pairingState(boolean refreshFirewall) throws Exception {
-        var devices = pairing.devices().stream().map(d -> Map.of("id", d.id(), "name", d.name(), "pairedAt", d.pairedAt())).toList();
+        var devices = pairing.devices().stream().map(d -> Map.of(
+            "id", d.id(), "name", d.name(), "pairedAt", d.pairedAt(), "fullQueue", d.fullQueue()
+        )).toList();
         var adapters = MobilePairing.adapters();
         String ip = pairing.boundIp();
         if (refreshFirewall || firewallState.equals("checking")) pairingFirewallStatus();
@@ -633,6 +650,19 @@ final class DesktopSession implements AutoCloseable {
         saveSettings();
     }
     private synchronized void saveSettings() throws IOException { DesktopFiles.write(data.resolve("settings.json"), settings); }
+    private synchronized void applyLivingTheme(String scene) throws IOException {
+        if (!DesktopSettings.LIVING_SCENES.contains(scene)) throw new IllegalArgumentException("Choose a Living Theme scene");
+        boolean oldEnabled = settings.livingTheme;
+        String oldScene = settings.livingScene;
+        settings.livingTheme = true;
+        settings.livingScene = scene;
+        try { saveSettings(); }
+        catch (IOException failure) {
+            settings.livingTheme = oldEnabled;
+            settings.livingScene = oldScene;
+            throw failure;
+        }
+    }
     private synchronized void saveSearchView(boolean grid) throws IOException {
         settings.searchGrid = grid;
         saveSettings();
@@ -721,8 +751,8 @@ final class DesktopSession implements AutoCloseable {
         try (var input = DesktopSession.class.getResourceAsStream("/desktop.properties")) {
             Properties props = new Properties();
             if (input != null) props.load(input);
-            return props.getProperty("version", "1.11.2");
-        } catch (IOException failure) { return "1.11.2"; }
+            return props.getProperty("version", "1.11.3");
+        } catch (IOException failure) { return "1.11.3"; }
     }
 
     @Override public synchronized void close() {
@@ -731,7 +761,7 @@ final class DesktopSession implements AutoCloseable {
         clock.shutdownNow();
         networkJobs.shutdownNow();
         pairing.close();
-        player.close();
+        media.close();
         automation.close();
         engine.close();
         try { lock.release(); lockFile.close(); }

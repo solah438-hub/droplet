@@ -27,6 +27,9 @@ const glyphs = {
   play:'m9 5 11 7-11 7Z',
   back:'m14 5-7 7 7 7',
   next:'m10 5 7 7-7 7',
+  chevron:'m5 9 7 7 7-7',
+  minimize:'M5 16h14',
+  tray:'M4 13v6h16v-6m-16 0h4l2 3h4l2-3h4M12 4v7m-3-3 3 3 3-3',
   close:'m6 6 12 12M18 6 6 18',
   refresh:'M20 8v5h-5M4 16v-5h5m-4 0a7 7 0 0 1 12-4l3 3M4 14l3 3a7 7 0 0 0 12-4',
   movie:'M4 4h16v16H4ZM4 9h16M9 4v5m6-5v5',
@@ -58,72 +61,115 @@ const livingCanvas=$('.living-backdrop');
 const livingBrush=livingCanvas.getContext('2d');
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const livingColors={Tide:['48,168,220','110,92,245'],Aurora:['48,201,148','52,124,219'],
-  Dusk:['218,118,164','155,89,224']};
-let livingBounds=[], livingFrame=0, livingAnimation=0, livingLastPaint=0;
+  Dusk:['218,118,164','155,89,224'],'Ember Bloom':['255,143,86','200,66,113'],
+  'Polar Glass':['111,217,247','89,141,237'],'Solar Eclipse':['235,174,103','116,102,206']};
+let livingBounds=[], livingFrame=0, livingAnimation=0, livingLastPaint=0, livingPhase=0, livingLastFrame=null;
+let livingScale=1;
+const livingTextures=new Map();
 function layoutLivingSurfaces() {
-  if(document.body.dataset.living!=='true' || livingFrame) return;
+  if(document.body.dataset.living!=='true' || !ui.visible || livingFrame) return;
   livingFrame=requestAnimationFrame(()=>{
     livingFrame=0;
     const area=screen.getBoundingClientRect(), bounds=[];
-    const width=Math.round(area.width), height=Math.round(area.height);
+    livingScale=Math.min(.65,800/Math.max(1,area.width));
+    const width=Math.round(area.width*livingScale), height=Math.round(area.height*livingScale);
     if(livingCanvas.width!==width) livingCanvas.width=width;
     if(livingCanvas.height!==height) livingCanvas.height=height;
-    screen.querySelectorAll('.panel:not(.queue-list),.metric,.poster,.hero,.detail-hero,.detail-overview,.queue-item').forEach(areaNode=>{
+    const add=(areaNode,rail)=>{
       const box=areaNode.getBoundingClientRect();
       if(!box.width || !box.height || box.bottom<=area.top || box.top>=area.bottom ||
         box.right<=area.left || box.left>=area.right) return;
-      const rail=areaNode.closest('.shelf-track')?.getBoundingClientRect();
       const left=rail?Math.max(box.left,rail.left):box.left;
       const right=rail?Math.min(box.right,rail.right):box.right;
       if(right<=left) return;
       bounds.push([left-area.left,box.top-area.top,right-left,box.height,
         parseFloat(getComputedStyle(areaNode).borderTopLeftRadius) || 0]);
+    };
+    screen.querySelectorAll('.panel:not(.queue-list),.metric,.poster-grid .poster,.hero,.detail-hero,.detail-overview,.queue-item')
+      .forEach(node=>add(node,null));
+    screen.querySelectorAll('.shelf-track').forEach(rail=>{
+      const box=rail.getBoundingClientRect();
+      if(box.bottom>area.top && box.top<area.bottom) rail.querySelectorAll('.poster').forEach(node=>add(node,box));
     });
     livingBounds=bounds;
     if(!livingAnimation) livingAnimation=requestAnimationFrame(paintLivingTheme);
   });
 }
+function livingTexture(color) {
+  if(livingTextures.has(color)) return livingTextures.get(color);
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=128;
+  const brush=tile.getContext('2d'), paint=brush.createRadialGradient(64,64,0,64,64,64);
+  paint.addColorStop(0,'rgba('+color+',.16)');
+  paint.addColorStop(1,'rgba('+color+',0)');
+  brush.fillStyle=paint;
+  brush.fillRect(0,0,128,128);
+  livingTextures.set(color,tile);
+  return tile;
+}
+function drawLivingScene(brush,width,height,scene,time) {
+  const colors=livingColors[scene] || livingColors.Tide;
+  const phase=time/1000;
+  const orbits=colors.map((color,index)=>{
+    if(scene==='Tide') return [.32+index*.35+Math.sin(phase*.26+index*Math.PI)*.31,
+      .41+index*.25+Math.sin(phase*.16+index)*.07,.52];
+    if(scene==='Aurora') return [.23+index*.49+Math.sin(phase*.21+index)*.12,
+      .35+index*.25+Math.cos(phase*.32+index*Math.PI)*.27,.40];
+    if(scene==='Dusk') return [.32+index*.35+Math.sin(phase*.13+index*Math.PI)*.24,
+      .28+index*.36+Math.sin(phase*.13+index*Math.PI)*.19,.53];
+    if(scene==='Ember Bloom') {
+      const rise=(1-Math.cos(phase*.54+index*1.9))/2;
+      return [.26+index*.47+Math.sin(phase*.35+index)*.09,.96-rise*.65,.36+rise*.13];
+    }
+    if(scene==='Polar Glass') return [.42+Math.sin(phase*.44+index*2.1)*.46,.24+index*.49,.38];
+    if(scene==='Solar Eclipse') {
+      const angle=phase*.34+index*Math.PI;
+      return [.50+Math.cos(angle)*.32,.51+Math.sin(angle)*.33,.38];
+    }
+    return [.26+index*.48+Math.sin(phase/(index?12:9)+index)*.21,
+      .42+index*.23+Math.cos(phase/(index?12:9)+index)*.17,index ? .49 : .55];
+  });
+  orbits.forEach(([x,y,spread],index)=>{
+    const radius=Math.max(width,height)*spread;
+    brush.drawImage(livingTexture(colors[index]),width*x-radius,height*y-radius,radius*2,radius*2);
+  });
+}
 function paintLivingTheme(time) {
   livingAnimation=0;
-  if(document.body.dataset.living!=='true' || document.hidden) return;
-  const moving=document.body.dataset.motion!=='false' && !reducedMotion.matches;
+  if(document.body.dataset.living!=='true' || document.hidden || !ui.visible) return;
+  const moving=ui.focused && document.body.dataset.motion!=='false' && !reducedMotion.matches;
   if(moving) livingAnimation=requestAnimationFrame(paintLivingTheme);
-  if(moving && livingLastPaint && time-livingLastPaint<29) return;
+  if(moving && livingLastPaint && time-livingLastPaint<40) return;
+  if(moving && livingLastFrame!=null) livingPhase+=Math.min(90,time-livingLastFrame);
+  livingLastFrame=moving?time:null;
   livingLastPaint=time;
   const width=livingCanvas.width, height=livingCanvas.height;
   livingBrush.clearRect(0,0,width,height);
   if(!width || !height || !livingBounds.length) return;
   livingBrush.save();
+  livingBrush.scale(livingScale,livingScale);
   livingBrush.beginPath();
   livingBounds.forEach(([x,y,w,h,r])=>{
     if(livingBrush.roundRect) livingBrush.roundRect(x,y,w,h,Math.min(r,w/2,h/2));
     else livingBrush.rect(x,y,w,h);
   });
   livingBrush.clip();
-  const phase=moving?time:0;
-  const colors=livingColors[document.body.dataset.scene] || livingColors.Tide;
-  [[.26,.42,.55,9000],[.74,.65,.49,12000]].forEach(([x,y,r,period],index)=>{
-    const cx=width*(x+Math.sin(phase/period+index)*.21);
-    const cy=height*(y+Math.cos(phase/period+index)*.17);
-    const gradient=livingBrush.createRadialGradient(cx,cy,0,cx,cy,Math.max(width,height)*r);
-    gradient.addColorStop(0,'rgba('+colors[index]+',.16)');
-    gradient.addColorStop(1,'rgba('+colors[index]+',0)');
-    livingBrush.fillStyle=gradient;
-    livingBrush.fillRect(0,0,width,height);
-  });
+  drawLivingScene(livingBrush,width/livingScale,height/livingScale,document.body.dataset.scene,livingPhase);
   livingBrush.restore();
 }
-new MutationObserver(layoutLivingSurfaces).observe(screen,{childList:true,subtree:true});
+new MutationObserver(records=>{
+  if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1))) layoutLivingSurfaces();
+}).observe(screen,{childList:true,subtree:true});
 screen.addEventListener('scroll',layoutLivingSurfaces,true);
 window.addEventListener('resize',layoutLivingSurfaces);
-screen.addEventListener('animationend',layoutLivingSurfaces);
+screen.addEventListener('animationend',event=>{if(event.target.classList.contains('page')) layoutLivingSurfaces();});
 document.addEventListener('visibilitychange',layoutLivingSurfaces);
 if(typeof ResizeObserver==='function') new ResizeObserver(layoutLivingSurfaces).observe(screen);
 const listeners = new Map();
 let sequence = 0;
 const ui = {
   current: {name:'transfers',args:{},serial:0}, history:[], serial:0, jobs:[], selected:'', checked:new Set(),
-  prefs:{theme:'Dark',motion:true,options:{categories:[]}}, demo:false, clipboard:'', clipboardPrompt:''
+  prefs:{theme:'Dark',motion:true,options:{categories:[]}}, demo:false, visible:true, focused:true, clipboard:'', clipboardPrompt:''
 };
 const navigation = [
   ['Workspace',[['transfers','Transfers','queue'],['search','Torrent search','search'],['discover','Discover','discover']]],
@@ -169,7 +215,9 @@ async function perform(task, control) {
 }
 function top(title, subtitle, actions = '') {
   topbar.innerHTML = '<div><h1>' + e(title) + '</h1>' + (subtitle ? '<p>' + e(subtitle) + '</p>' : '') +
-    '</div><div class="top-actions">' + actions + '</div>';
+    '</div><div class="top-actions">' + actions + '<div class="window-controls" role="group" aria-label="Window controls">'+
+    iconBtn('Minimize to taskbar','minimizeWindow','minimize')+
+    iconBtn('Minimize to tray','hideWindow','tray')+'</div></div>';
 }
 function applyPreferences(prefs) {
   ui.prefs = prefs;
@@ -191,7 +239,7 @@ function applyPreferences(prefs) {
   drawNavigation();
 }
 function drawNavigation() {
-  const current = ['title','collection','watchlist','catalogSearch','player'].includes(ui.current.name) ? 'discover' : ui.current.name;
+  const current = ['title','collection','watchlist','catalogSearch'].includes(ui.current.name) ? 'discover' : ui.current.name;
   nav.innerHTML = navigation.map(([group, items]) => (group ? '<div class="nav-group">' + e(group) + '</div>' : '') +
     items.filter(([id]) => (id !== 'discover' || ui.prefs.discover !== false) && (id !== 'direct' || ui.prefs.direct))
       .map(([id,name,mark]) => '<button class="nav-item" data-route="' + id + '"' +
@@ -202,6 +250,7 @@ function navigate(name, args = {}, replace = false) {
   closeContextMenu();
   if (!replace && ui.current.name) ui.history.push({name:ui.current.name,args:ui.current.args,scroll:screen.scrollTop});
   ui.current = {name,args,serial:++ui.serial};
+  document.body.dataset.page=name;
   drawNavigation();
   screen.scrollTop = 0;
   renderRoute();
@@ -215,7 +264,7 @@ function goBack() {
 function renderRoute() {
   const render = pick({
     transfers:showTransfers, search:showSearch, discover:showDiscover, title:showTitle, collection:showCollection,
-    watchlist:showWatchlist, catalogSearch:showCatalogSearch, player:showPlayer, pairing:showPairing, storage:showStorage, analytics:showAnalytics,
+    watchlist:showWatchlist, catalogSearch:showCatalogSearch, pairing:showPairing, storage:showStorage, analytics:showAnalytics,
     rss:showRss, direct:showDirect, settings:showSettings
   },ui.current.name);
   if (render) render(ui.current.args);
@@ -268,6 +317,8 @@ function detailsRow(head, description, action = '') {
 }
 const actionHandlers = {
   goBack, closeDialog:dismiss,
+  minimizeWindow:()=>api('minimize'),
+  hideWindow:()=>api('minimizeToTray'),
   copy: async (value,control) => { await api('copy',{text:value}); notice('Copied'); },
   goSettings: () => navigate('settings',{}),
   routeDesktop: () => navigate('pairing',{})
@@ -315,7 +366,7 @@ function openContextMenu(source,x,y) {
   } else if(file) {
     const index=file.dataset.value;
     entries=[['File actions','list',()=>actionHandlers.fileMenu(index)],['Set priority','settings',()=>actionHandlers.setFilePriority(index)],
-      ['Play file','play',()=>actionHandlers.playFile(index)]];
+      ['Open in VLC','play',()=>actionHandlers.playFile(index)]];
   } else if(source.closest('input,textarea')) {
     const field=source.closest('input,textarea');
     const allowed=['text','search','url','tel','email','password','textarea'].includes(field.type);
@@ -337,6 +388,10 @@ function openContextMenu(source,x,y) {
     if(selected.trim()) entries.push(['Copy selection','copy',()=>api('copy',{text:selected})]);
     if(overlay.hidden) entries.push(['Refresh this page','refresh',renderRoute]);
   }
+  showContextOptions(source,x,y,entries);
+}
+function showContextOptions(source,x,y,entries) {
+  closeSelectMenu(); closeContextMenu();
   if(!entries.length) return;
   const box=document.createElement('div');
   box.className='select-menu context-menu';
@@ -354,10 +409,17 @@ function openContextMenu(source,x,y) {
   };
   $('button',box)?.focus();
 }
-document.addEventListener('contextmenu',event=>{
-  event.preventDefault();
-  openContextMenu(event.target,event.clientX,event.clientY);
-});
+window.dropletContextRequest = (x,y,keyboard) => {
+  const source = keyboard ? document.activeElement : document.elementFromPoint(x,y);
+  if (!(source instanceof Element)) return false;
+  if(keyboard) {
+    const bounds=source.getBoundingClientRect();
+    x=bounds.left+10; y=bounds.bottom;
+  }
+  openContextMenu(source,x,y);
+  return Boolean(contextMenu);
+};
+document.addEventListener('contextmenu',event=>event.preventDefault());
 document.addEventListener('keydown',event=>{
   if(event.key==='ContextMenu' || event.shiftKey && event.key==='F10') {
     event.preventDefault();
@@ -453,10 +515,7 @@ document.addEventListener('click', event => {
   if (handler) perform(() => handler(control.dataset.value,control,event),null);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') {
-    if (!overlay.hidden) { event.preventDefault(); dismiss(); }
-    else if (ui.history.length) { event.preventDefault(); goBack(); }
-  }
+  if (window.dropletShortcut(event.key)) event.preventDefault();
   if (event.key === 'Tab' && !overlay.hidden) {
     const items = Array.from(overlay.querySelectorAll('button:not([disabled]),input:not([disabled]),textarea,select,a[href]'));
     if (items.length && (event.shiftKey && document.activeElement === items[0] ||
@@ -466,6 +525,37 @@ document.addEventListener('keydown', event => {
     }
   }
 });
+window.dropletShortcut = key => {
+  if(key==='ContextMenu') return window.dropletContextRequest(0,0,true);
+  if(key==='Escape') {
+    if (contextMenu) closeContextMenu(true);
+    else if (selectMenu) closeSelectMenu(true);
+    else if (!overlay.hidden) dismiss();
+    else if (ui.current.name==='transfers' && ui.selected) actionHandlers.closeInspector();
+    else if (ui.history.length) goBack();
+    else return false;
+    return true;
+  }
+  if (!['Backspace','Delete'].includes(key)) return false;
+  if (document.activeElement?.closest('input,textarea,select,[contenteditable="true"]') ||
+      !overlay.hidden || contextMenu || selectMenu) return false;
+  if(key==='Backspace' && ui.history.length) { goBack(); return true; }
+  if(key==='Delete' && ui.current.name==='transfers' && selectedIds().length) {
+    actionHandlers.removeSelected(); return true;
+  }
+  return false;
+};
+window.dropletVisibility = visible => { ui.visible=visible; if (visible) layoutLivingSurfaces(); else livingLastFrame=null; };
+window.dropletWindowFocus = focused => {
+  ui.focused=focused;
+  document.body.dataset.windowFocused=String(focused);
+  if(focused) layoutLivingSurfaces();
+  else {
+    livingLastFrame=null;
+    closeContextMenu();
+    closeSelectMenu();
+  }
+};
 const samples = [
   {id:'sample1',name:'Fedora Workstation 43 · x86_64',state:'Downloading',progress:.64,downloadBytesPerSecond:22470000,uploadBytesPerSecond:275000,sizeBytes:3610000000,category:'Linux',peers:18,seeds:32},
   {id:'sample2',name:'Debian 13 · Netinst',state:'Seeding',progress:1,downloadBytesPerSecond:0,uploadBytesPerSecond:1050000,sizeBytes:790000000,category:'Linux',peers:9,seeds:15},
@@ -486,7 +576,7 @@ window.dropletStart = async preview => {
     if (preview==='smoke') runUiSmoke();
     if (!ui.demo) {
       setInterval(async () => {
-        if (document.hidden) return;
+        if (document.hidden || !ui.visible || !['transfers','direct'].includes(ui.current.name)) return;
         try {
           const next = await api('queue');
           if (JSON.stringify(next) !== JSON.stringify(ui.jobs)) {
@@ -497,7 +587,7 @@ window.dropletStart = async preview => {
         } catch (_) { /* periodic refresh will retry */ }
       }, 1700);
       setInterval(async () => {
-        if (document.hidden || !document.hasFocus() || !ui.prefs.options.clipboard) return;
+        if (document.hidden || !ui.visible || !document.hasFocus() || !ui.prefs.options.clipboard) return;
         try {
           const copied = await api('clipboard');
           if (typeof copied === 'string' && /^magnet:\?/i.test(copied) && copied.length < 32000 && copied !== ui.clipboard) {

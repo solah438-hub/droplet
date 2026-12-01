@@ -52,9 +52,14 @@ async function updatePairing(quiet = false) {
         (status.problem ? '<p role="status" class="semantic-error small">'+e(status.problem)+'</p>' : '');
       $('#pair-ip').onchange = event => { pair.ip=event.target.value; pair.qr=''; pair.payload=''; pair.manual=null; showPairCredentials(); };
     }
-    $('#pair-devices').innerHTML = status.devices.length ? status.devices.map(device => detailsRow(device.name,
-      'Paired ' + String(device.pairedAt || '').slice(0,10),btn('Revoke','pairRevoke','danger','',device.id))).join('')
-      : '<p class="muted">No phones are paired yet.</p>';
+    const devices=$('#pair-devices'), key=JSON.stringify(status.devices);
+    if(devices.dataset.rendered!==key) {
+      devices.dataset.rendered=key;
+      devices.innerHTML = status.devices.length ? status.devices.map(device => detailsRow(device.name,
+        (device.fullQueue?'Full PC queue':'Only transfers sent by this phone') + ' · Paired ' +
+        String(device.pairedAt || '').slice(0,10),btn('Permissions','pairPermissions','ghost','settings',device.id)+
+        btn('Revoke','pairRevoke','danger','',device.id))).join('') : '<p class="muted">No phones are paired yet.</p>';
+    }
     showPairAddress();
   } catch (error) { if (!quiet) failed(error); }
 }
@@ -234,8 +239,8 @@ const settingsGroups = {
   'Appearance':[
     ['theme','Color theme','select',['System','Light','Dark','AMOLED']],['dynamicColor','Use Windows accent color','bool'],
     ['compact','Compact torrent rows','bool'],['livingTheme','Living Theme','bool'],
-    ['livingScene','Living Theme scene','select',['Tide','Aurora','Dusk']],['motion','Interface and artwork motion','bool'],
-    ['closeToTray','Keep transfers running when the window closes','bool'],['notifyComplete','Completion notifications','bool'],
+    ['livingScene','Living Theme scene','living'],['motion','Interface and artwork motion','bool'],
+    ['closeToTray','Send Droplet to the tray when closed','bool'],['notifyComplete','Completion notifications','bool'],
     ['notifyErrors','Transfer error notifications','bool']],
   'Storage':[
     ['downloadFolder','Default download folder','folder'],['incompleteFolder','Incomplete folder','folder'],
@@ -337,6 +342,7 @@ function settingField(key,label,type,choices,value) {
   if (type==='bool') content='<label class="switch" aria-label="'+e(label)+'"><input type="checkbox"'+attr+
       (value?' checked':'')+'><i></i></label>';
   else if (type==='select') content='<select'+attr+'>'+options(choices,value)+'</select>';
+  else if (type==='living') content=btn('Preview '+String(value || 'Dusk'),'livingPicker','ghost','discover');
   else if (type==='textarea') content='<textarea'+attr+'>'+e(value)+'</textarea>';
   else if (type==='categories' || type==='locations') content='<textarea'+attr+' data-kind="'+type+'" placeholder="'+
     e(type==='categories'?'Movies or Movies=D:\\Media\\Movies':'Jellyfin movies=\\\\server\\media\\Movies')+'">'+
@@ -372,6 +378,53 @@ async function savePreferences(_key,control) {
     notice('Settings saved');
     showSettings({group:settingsView.group});
   },control);
+}
+function openLivingPicker() {
+  let scene=settingsView.data?.livingScene || ui.prefs.scene || 'Dusk';
+  const body=dialog('Choose a Living Theme',
+    '<div class="living-picker-preview"><canvas width="540" height="125" aria-hidden="true"></canvas><div><strong id="living-preview-label"></strong>'+
+    '<span class="small">Active transfer · 62% complete</span></div></div>'+
+    '<div class="living-picker-grid" aria-label="Living Theme scenes">'+Object.entries(livingColors).map(([name,colors])=>
+      '<button class="living-picker-option" type="button" data-scene-preview="'+e(name)+'"><i style="background:linear-gradient(125deg,#101721,rgb('+
+      colors[1]+'),rgb('+colors[0]+'))"></i>'+e(name)+'</button>').join('')+'</div>'+
+    '<footer>'+btn('Cancel','closeDialog','ghost')+'<button type="button" class="button primary" id="apply-living-scene">Apply theme</button></footer>',{icon:'discover'});
+  const canvas=$('canvas',body), brush=canvas.getContext('2d');
+  const choices=Array.from(body.querySelectorAll('[data-scene-preview]'));
+  function choose(next) {
+    scene=next;
+    $('#living-preview-label',body).textContent=scene+' preview';
+    choices.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.scenePreview===scene)));
+    brush.clearRect(0,0,canvas.width,canvas.height);
+    drawLivingScene(brush,canvas.width,canvas.height,scene,0);
+  }
+  choose(livingColors[scene]?scene:'Dusk');
+  choices.forEach(button=>{button.onclick=()=>choose(button.dataset.scenePreview);});
+  let previous=0, phase=0;
+  function animate(time) {
+    if(!body.isConnected) return;
+    if(!ui.visible || !ui.focused) {
+      previous=0;
+      setTimeout(()=>requestAnimationFrame(animate),200);
+      return;
+    }
+    if(time-previous>=45) {
+      if(previous) phase+=Math.min(90,time-previous);
+      previous=time;
+      brush.clearRect(0,0,canvas.width,canvas.height);
+      drawLivingScene(brush,canvas.width,canvas.height,scene,phase);
+    }
+    requestAnimationFrame(animate);
+  }
+  if(settingsView.data?.motion!==false && !reducedMotion.matches) requestAnimationFrame(animate);
+  $('#apply-living-scene',body).onclick=event=>perform(async()=>{
+    const result=await api('applyLivingTheme',{scene});
+    if(settingsView.data) {
+      settingsView.data.livingScene=scene;
+      settingsView.data.livingTheme=true;
+    }
+    applyPreferences(result);
+    dismiss(); drawSettings(); notice(scene+' applied');
+  },event.currentTarget);
 }
 async function checkUpdates(_value,control) {
   return perform(async()=>{
@@ -424,6 +477,15 @@ Object.assign(actionHandlers,{
     await api('pairRevoke',{id});
     pair.manual=null; showPairCredentials(); await updatePairing(false); notice('Device revoked');
   },'This phone will need a new QR or access token to connect again.'),
+  pairPermissions:id=>{
+    const phone=pair.status?.devices.find(device=>device.id===id);
+    if(!phone) return;
+    promptForm('Permissions for '+phone.name,
+      checkbox('fullQueue','Allow viewing and controlling all PC torrents',phone.fullQueue),
+      'Save permissions',async values=>{
+        await api('pairPermissions',{id,fullQueue:values.fullQueue}); await updatePairing(true);
+      },'With this off, the phone can only see and control transfers it sent. Full access lets it pause, resume, or stop any PC torrent.');
+  },
   pairStop:async()=>{await api('pairStop');pair.qr='';pair.payload='';pair.manual=null;showPairCredentials();await updatePairing(true);},
   cleanupStorage:cleaningDialog,
   exportAnalytics:async()=>{const path=await api('picker',{kind:'saveCsv',name:'Droplet analytics.csv'});if(path){
@@ -441,6 +503,7 @@ Object.assign(actionHandlers,{
   directPause:async id=>{await api('directPause',{id});await updateDirect(true);},
   directResume:async id=>{await api('directResume',{id});await updateDirect(true);},
   settingsGroup:group=>{settingsView.group=group;drawSettings();},savePreferences,
+  livingPicker:openLivingPicker,
   pickSettingFile:async value=>{
     const [key,kind]=value.split(':',2),path=await api('picker',{kind});
     if(path && settingsView.data){settingsView.data[key]=path;drawSettings();}

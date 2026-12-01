@@ -2176,6 +2176,23 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun sendSearchResultToDesktop(result: SearchResultUi) {
+        if (!desktopConnected.value || !result.isMagnet) return
+        viewModelScope.launch {
+            _snackbarMessage.tryEmit("Sending torrent to desktop…")
+            try {
+                val job = app.desktopHandoff.send(DesktopJobRequest(
+                    infoHash = result.id, name = result.title, magnet = result.downloadUrl
+                ))
+                _snackbarMessage.tryEmit("Sent ${job.name} to desktop")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _snackbarMessage.tryEmit("Desktop handoff failed: ${failure.message}")
+            }
+        }
+    }
+
     fun sendToDesktop(infoHash: String) {
         viewModelScope.launch {
             _snackbarMessage.tryEmit("Sending torrent to desktop…")

@@ -38,6 +38,8 @@ import com.eclipsevault.droplet.core.AppIdentity
 import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.data.settings.DropletSettings
 import com.eclipsevault.droplet.ui.theme.DropletTheme
+import com.eclipsevault.droplet.ui.theme.LivingThemeHost
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import kotlinx.coroutines.launch
 
 class UpdatesActivity : ComponentActivity() {
@@ -55,69 +57,71 @@ class UpdatesActivity : ComponentActivity() {
                 if (updates.ui.value.release == null) lifecycleScope.launch { updates.check() }
             }
             DropletTheme(settings.themeMode, settings.dynamicColor, settings.livingAppearance) {
-                Scaffold(topBar = {
-                    TopAppBar(title = { Text("Updates") }, navigationIcon = {
-                        IconButton(onClick = { finish() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    })
-                }) { padding ->
-                    Column(
-                        Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        Text("Droplet ${AppIdentity.VERSION_NAME}", style = MaterialTheme.typography.headlineMedium)
-                        Text("Installed version", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        state.release?.let { release ->
-                            OneUiSectionCard {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("Version ${release.version} is available", style = MaterialTheme.typography.titleLarge)
-                                    Text(Formatters.formatBytes(release.size), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodyMedium)
-                                    if (state.availableApk != null) {
-                                        Button(onClick = {
-                                            runCatching { updates.installIntent()?.let(::startActivity) }.onFailure {
-                                                Toast.makeText(this@UpdatesActivity, "Android couldn't open the installer", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }) { Text("Install update") }
-                                        Text("If Android asks, allow installs from Droplet and then tap Install update again.")
-                                    } else {
-                                        Button(
-                                            onClick = { lifecycleScope.launch { updates.download() } },
-                                            enabled = !state.busy
-                                        ) { Text("Download update") }
+                LivingThemeHost(settings.livingAppearance, wallpaperVisible = true) {
+                    Scaffold(containerColor = livingScreenColor(), topBar = {
+                        TopAppBar(title = { Text("Updates") }, navigationIcon = {
+                            IconButton(onClick = { finish() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
+                        })
+                    }) { padding ->
+                        Column(
+                            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Text("Droplet ${AppIdentity.VERSION_NAME}", style = MaterialTheme.typography.headlineMedium)
+                            Text("Installed version", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            state.release?.let { release ->
+                                OneUiSectionCard {
+                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text("Version ${release.version} is available", style = MaterialTheme.typography.titleLarge)
+                                        Text(Formatters.formatBytes(release.size), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (release.notes.isNotBlank()) Text(release.notes, style = MaterialTheme.typography.bodyMedium)
+                                        if (state.availableApk != null) {
+                                            Button(onClick = {
+                                                runCatching { updates.installIntent()?.let(::startActivity) }.onFailure {
+                                                    Toast.makeText(this@UpdatesActivity, "Android couldn't open the installer", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }) { Text("Install update") }
+                                            Text("If Android asks, allow installs from Droplet and then tap Install update again.")
+                                        } else {
+                                            Button(
+                                                onClick = { lifecycleScope.launch { updates.download() } },
+                                                enabled = !state.busy
+                                            ) { Text("Download update") }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        if (state.busy) {
-                            val progress = state.progress
-                            if (progress == null) {
-                                LinearProgressIndicator(Modifier.fillMaxWidth())
-                                Text("Checking GitHub Releases…")
-                            } else {
-                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                                Text("Downloading and verifying · ${(progress * 100).toInt()}%")
-                            }
-                        }
-                        state.message?.let { Text(it) }
-                        OutlinedButton(onClick = { lifecycleScope.launch { updates.check() } }, enabled = !state.busy) {
-                            Text("Check for updates")
-                        }
-                        OneUiSectionCard {
-                            Row(
-                                Modifier.fillMaxWidth().padding(18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Daily reminders", style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        "Check GitHub roughly every 24 hours and notify when an update is available.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                            if (state.busy) {
+                                val progress = state.progress
+                                if (progress == null) {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    Text("Checking GitHub Releases…")
+                                } else {
+                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                                    Text("Downloading and verifying · ${(progress * 100).toInt()}%")
                                 }
-                                Switch(checked = reminders, onCheckedChange = updates::setReminders)
+                            }
+                            state.message?.let { Text(it) }
+                            OutlinedButton(onClick = { lifecycleScope.launch { updates.check() } }, enabled = !state.busy) {
+                                Text("Check for updates")
+                            }
+                            OneUiSectionCard {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Daily reminders", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            "Check GitHub roughly every 24 hours and notify when an update is available.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    Switch(checked = reminders, onCheckedChange = updates::setReminders)
+                                }
                             }
                         }
                     }

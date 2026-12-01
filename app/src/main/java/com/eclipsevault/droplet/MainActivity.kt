@@ -591,7 +591,7 @@ private fun DropletAppShell(
         val useWideDetailLayout = maxWidth >= 840.dp
 
         LivingThemeHost(settings.livingAppearance,
-            wallpaperVisible = (isTopLevel || isDiscoverDestination) && !showSplash,
+            wallpaperVisible = !showSplash,
             surfacesVisible = !showSplash && activeMoreInfoMedia == null && (isTopLevel || currentDest?.hasRoute<TorrentDetailRoute>() == true),
             modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -951,6 +951,7 @@ private fun DropletAppShell(
                                 onSourceChange = viewModel::setTorrentSearchSource,
                                 onSearch = { q -> viewModel.searchTorrents(q) },
                                 onAddResult = viewModel::addSearchResult,
+                                onSendToPc = (viewModel::sendSearchResultToDesktop).takeIf { desktopConnected },
                                 onBack = { navController.popBackStack() }
                             )
                         }

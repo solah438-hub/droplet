@@ -12,27 +12,26 @@ function cover(url) {
   const src = validImage(url);
   return src ? '<div class="hero-image" data-artwork="' + e(src) + '"></div>' : '';
 }
-const artworkRequests = new Map();
 function artworkImage(url) {
   return '<div class="poster-fallback">' + icon('movie') + '</div>' +
     (url ? '<img alt="" hidden data-artwork="' + e(url) + '">' : '');
 }
+function setArtwork(node, image) {
+  if (!node.isConnected) return;
+  if (node.tagName==='IMG') {
+    node.onload=()=>{node.hidden=false; if(node.previousElementSibling) node.previousElementSibling.hidden=true;};
+    node.src=image;
+  } else node.style.backgroundImage='url("'+image+'")';
+}
 function loadArtwork(node) {
   if (!node.isConnected) return;
-  const url=node.dataset.artwork;
-  let request=artworkRequests.get(url);
-  if (!request) {
-    request=api('artwork',{url}).catch(error=>{artworkRequests.delete(url);throw error;});
-    if (artworkRequests.size>=80) artworkRequests.delete(artworkRequests.keys().next().value);
-    artworkRequests.set(url,request);
+  const url=validImage(node.dataset.artwork), base=ui.prefs.options.artworkBase;
+  if (!url) return;
+  if (ui.demo) {
+    api('artwork',{url}).then(data=>setArtwork(node,data)).catch(()=>{});
+  } else if (/^http:\/\/127\.0\.0\.1:\d+\/art\/[0-9a-f-]{36}\/$/.test(base || '')) {
+    setArtwork(node,base+url.slice('https://image.tmdb.org/t/p/'.length));
   }
-  request.then(image=>{
-    if (!node.isConnected || !/^data:image\/jpeg;base64,[a-z\d+/=]+$/i.test(image)) return;
-    if (node.tagName==='IMG') {
-      node.onload=()=>{node.hidden=false; if(node.previousElementSibling) node.previousElementSibling.hidden=true;};
-      node.src=image;
-    } else node.style.backgroundImage='url("'+image+'")';
-  }).catch(()=>{});
 }
 const artObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(records=>{
   records.forEach(record=>{
@@ -87,7 +86,7 @@ function poster(title) {
 function shelfSection(id,name,titles,more = true) {
   const filtered = filterTitles(titles);
   if (!filtered.length) return '';
-  return '<section class="shelf"><div class="shelf-head"><h2>' + e(name) +
+  return '<section class="shelf" data-shelf-section="' + e(id) + '"><div class="shelf-head"><h2>' + e(name) +
     '</h2><div class="actions">' + (more ? btn('View all','openShelf','ghost','next',id) : '') +
     iconBtn('Scroll row left','railLeft','back',id) + iconBtn('Scroll row right','railRight','next',id) +
     '</div></div><div class="shelf-track" data-shelf="' + e(id) + '">' +
@@ -151,7 +150,7 @@ function drawHero() {
   if (ui.prefs.motion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && heroes.length > 1) {
     const advance=()=>{
       if(ui.current.name!=='discover' || !node.isConnected) return;
-      if(document.visibilityState==='hidden' || node.matches(':hover') || node.contains(document.activeElement)) {
+      if(!ui.focused || !ui.visible || document.visibilityState==='hidden' || node.matches(':hover') || node.contains(document.activeElement)) {
         catalog.timer=setTimeout(advance,2000);
         return;
       }
@@ -163,12 +162,30 @@ function drawHero() {
 function drawDiscoverShelves() {
   const node = $('#discover-shelves');
   if (!node) return;
-  const positions = {};
-  node.querySelectorAll('[data-shelf]').forEach(row => { positions[row.dataset.shelf] = row.scrollLeft; });
-  node.innerHTML = shelfSection('saved','My watchlist',catalog.saved) +
-    shelfSection('recommended','Inspired by your watchlist and downloads',catalog.recommended) +
-    catalog.shelves.map((name,index) => shelfSection(index,name,catalog.entries.get(index)||[])).join('');
-  for (const rail of node.querySelectorAll('[data-shelf]')) rail.scrollLeft = positions[rail.dataset.shelf] || 0;
+  const old=new Map(Array.from(node.children,section=>[section.dataset.shelfSection,section]));
+  const rows=[['saved','My watchlist',catalog.saved],['recommended','Inspired by your watchlist and downloads',catalog.recommended],
+    ...catalog.shelves.map((name,index)=>[String(index),name,catalog.entries.get(index)||[]])];
+  let position=0;
+  for(const [id,name,titles] of rows) {
+    const visible=filterTitles(titles).slice(0,16);
+    if(!visible.length) continue;
+    let section=old.get(id);
+    old.delete(id);
+    const fingerprint=JSON.stringify(visible.map(title=>[titleKey(title),title.name,title.year,title.poster]));
+    if(!section || section.dataset.catalogFingerprint!==fingerprint) {
+      const offset=section ? $('.shelf-track',section).scrollLeft : 0;
+      const template=document.createElement('template');
+      template.innerHTML=shelfSection(id,name,visible);
+      const replacement=template.content.firstElementChild;
+      replacement.dataset.catalogFingerprint=fingerprint;
+      if(section) section.replaceWith(replacement);
+      section=replacement;
+      if(node.children[position]!==section) node.insertBefore(section,node.children[position] || null);
+      $('.shelf-track',section).scrollLeft=offset;
+    } else if(node.children[position]!==section) node.insertBefore(section,node.children[position] || null);
+    position++;
+  }
+  old.forEach(section=>section.remove());
 }
 function reflectRefresh(busy) {
   const control = topbar.querySelector('[data-action=refreshDiscover]');
@@ -260,7 +277,7 @@ function showTitle(args) {
     '<div class="small">' + e([title.kind === 'tv' ? 'Series' : 'Movie',title.year].filter(Boolean).join(' · ')) +
     '</div><h2 class="title">' + e(title.name) + '</h2><div class="actions" id="title-actions" style="margin-top:14px">' +
     btn('Find torrents','findTitleTorrents','primary','search') + btn('Save to watchlist','toggleCurrentWatch','ghost','plus') +
-    (id ? btn('Choose another match','rematchTitle','ghost','search') : '') + '</div></div><div id="trailer-slot"></div>' +
+    (id ? btn('Choose another match','rematchTitle','ghost','search') : '') + '</div></div>' +
     '<div id="title-content">' + wait('Loading TMDB details…') + '</div>');
   const target = $('#title-content');
   api('title',{title}).then(result => {
@@ -269,7 +286,7 @@ function showTitle(args) {
     const meta = result.details || {};
     const media = (meta.videos?.results || []).find(video => video.site==='YouTube' && video.type==='Trailer' && /^[A-Za-z0-9_-]{11}$/.test(video.key));
     const actions = $('#title-actions');
-    actions.innerHTML = (media ? btn('Play trailer','playTrailer','primary','play',media.key) : '') +
+    actions.innerHTML = (media ? btn('Watch trailer in browser','playTrailer','primary','play',media.key) : '') +
       btn('Find torrents','findTitleTorrents',media ? 'ghost' : 'primary','search') +
       btn(result.saved ? 'Remove from watchlist' : 'Save to watchlist','toggleCurrentWatch','ghost',result.saved ? 'check' : 'plus') +
       (id ? btn('Choose another match','rematchTitle','ghost','search') : '');
@@ -323,20 +340,14 @@ async function loadEpisodes(title,id,season) {
     });
     const imdb=catalog.detail?.details?.external_ids?.imdb_id;
     target.innerHTML = episodes.map(({row,file,id},ix) => detailsRow('Episode ' + row.episode_number + ' · ' + row.name,
-      file ? file.path : row.overview || row.air_date || '',(id ? (file ? btn('Play','playEpisode','primary','play',ix) : '') +
+      file ? file.path : row.overview || row.air_date || '',(id ? (file ? btn('Open in VLC','playEpisode','primary','play',ix) : '') +
       btn('Link file','linkEpisode','ghost','',ix) : '')+(imdb ? btn('Find torrents','findEpisodeTorrents','ghost','search',
         imdb+':'+season+':'+row.episode_number) : ''))).join('') || '<p class="muted">This season has no listed episodes.</p>';
   } catch (err) { if (target.isConnected && target.dataset.run === run) target.innerHTML = '<p class="semantic-error">' + e(err.message) + '</p>'; }
 }
 async function beginPlayback(id,files) {
-  const uri = await api('play',{id,files});
-  dismiss(); navigate('player',{uri,name:job()?.name || 'Droplet player'});
-}
-function showPlayer(args) {
-  top(args.name || 'Droplet player','Torrent playback',backButton());
-  const uri = /^http:\/\/127\.0\.0\.1:\d+\/play\/[a-z\d-]+\/$/.test(args.uri || '') ? args.uri : '';
-  page(uri ? '<iframe class="detail-media" allowfullscreen title="Droplet media player" src="' + e(uri) + '"></iframe>' :
-    '<div class="panel">' + empty('Playback unavailable','Choose a playable file in the torrent.','play') + '</div>');
+  await api('play',{id,files});
+  dismiss(); notice('Opened in VLC');
 }
 Object.assign(actionHandlers,{
   refreshDiscover:() => showDiscover({refresh:true,preserve:true}),
@@ -373,21 +384,7 @@ Object.assign(actionHandlers,{
       navigate('title',{title:matched,id},true);
     });
   },
-  playTrailer:async key => {
-    if (!/^[A-Za-z0-9_-]{11}$/.test(key)) return;
-    const slot=$('#trailer-slot');
-    slot.innerHTML=wait('Opening trailer…');
-    const url=await api('trailer',{key});
-    if(!slot.isConnected) return;
-    if(!/^http:\/\/127\.0\.0\.1:\d+\/trailer\/[A-Za-z0-9_-]{11}$/.test(url)) throw new Error('The trailer player is unavailable');
-    slot.innerHTML = '<div class="panel pad trailer-panel" style="margin-top:15px">' +
-      '<iframe class="detail-media" src="' + e(url) +
-      '" title="Movie trailer" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe><div class="actions" style="margin-top:9px">' +
-      btn('Open in YouTube','externalTrailer','ghost','play',key) + btn('Close trailer','closeTrailer','ghost','close') + '</div></div>';
-    $('#trailer-slot').scrollIntoView({behavior:ui.prefs.motion ? 'smooth' : 'auto',block:'start'});
-  },
-  externalTrailer:key => api('openTrailer',{key}),
-  closeTrailer:() => { $('#trailer-slot').innerHTML=''; },
+  playTrailer:key => api('openTrailer',{key}),
   playEpisode:index => {
     const position=Number(index), entry=episodes[position];
     if (entry?.file) beginPlayback(entry.id,episodes.slice(position).filter(item => item.file).map(item => item.file.index));
@@ -412,8 +409,8 @@ Object.assign(actionHandlers,{
       if (!result.length) { notice('No subtitle matches'); return false; }
       promptForm('Choose a subtitle','<label>Match<select name="subtitle">' + result.map((row,i) =>
         '<option value="' + i + '">' + e(row.label) + '</option>').join('') + '</select></label>','Play',async selected => {
-        const uri=await api('playSubtitle',{id:ui.selected,files:[file.index],subtitle:result[Number(selected.subtitle)]});
-        navigate('player',{uri,name:file.path});
+        await api('playSubtitle',{id:ui.selected,files:[file.index],subtitle:result[Number(selected.subtitle)]});
+        notice('Opened in VLC with subtitles');
       });
       return false;
     });

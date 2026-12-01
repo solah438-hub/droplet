@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src http://127.0.0.1:* https://www.youtube-nocookie.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: http://127.0.0.1:*; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
   <title>Droplet PC</title>
   <style>/*DROPLET_STYLE*/</style>
 </head>
@@ -15,6 +15,7 @@
       <div class="rail-bottom"><span class="status-dot"></span><span id="engine-state">Starting Droplet</span><small id="version"></small></div>
     </aside>
     <div class="workspace">
+      <div class="living-home-background" aria-hidden="true"><i></i></div>
       <canvas class="living-backdrop" aria-hidden="true"></canvas>
       <header class="topbar" id="topbar"></header>
       <main id="screen" tabindex="-1" aria-label="Current page"></main>

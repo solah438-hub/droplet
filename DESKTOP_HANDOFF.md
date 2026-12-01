@@ -31,10 +31,11 @@ Requests have `Accept: application/json` and `Authorization: Bearer <token>`. A 
 
 ## List transfers
 
-`GET /api/v1/jobs` returns HTTP 200 with a `jobs` array. The Android handoff screen polls about every 15 seconds while open.
+`GET /api/v1/jobs` returns HTTP 200 with a `jobs` array and a `scope` of `own` or `all`. Only jobs submitted by the authenticated device are visible by default. The PC owner can enable full queue access per device. A `next` cursor indicates another page is available at `GET /api/v1/jobs?after=<next>`.
 
 ```json
 {
+  "scope": "own",
   "jobs": [
     {
       "id": "job-f63a",
@@ -51,6 +52,8 @@ Requests have `Accept: application/json` and `Authorization: Bearer <token>`. A 
 
 Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 0 to 1. The message and speed fields are optional. Keep the complete response below 256 KiB and return only jobs visible to the token. Android polls while the handoff dashboard is open and checks reachability while its main window is in the foreground.
 
+`POST /api/v1/jobs/<id>/action` accepts `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}`. Stop removes a job and preserves its files. Return 404 for a job outside the caller's scope. Older jobs without an owner are visible only to full-queue devices.
+
 ## Accept a torrent
 
 `POST /api/v1/jobs` receives a JSON object and returns a single job object with HTTP 200 or 201.
@@ -66,7 +69,7 @@ Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 
 | `startPaused` | Optional. A true value queues the torrent paused. |
 | `sequential` | Optional. Apply the requested sequential download setting when supplied. |
 
-At least one source is present. When both are supplied, use the validated `.torrent` metadata to preserve ordering and private-tracker rules. Repeated POSTs for the same torrent should return the existing job. Use the supplied hash and the torrent engine's v1/v2 aliases for deduplication.
+At least one source is present. When both are supplied, use the validated `.torrent` metadata to preserve ordering and private-tracker rules. Repeated POSTs for an accessible torrent return the existing job. A duplicate outside the caller’s scope returns 409 without granting access. Use the supplied hash and the torrent engine's v1/v2 aliases for deduplication.
 
 Return 401 for an invalid token, 403 for a token without access, and 400 for invalid torrent metadata or priorities. Android keeps the local torrent queued after handoff so the user can choose when to stop it.
 

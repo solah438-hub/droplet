@@ -1,4 +1,5 @@
 const previewArt='https://image.tmdb.org/t/p/w342/Fixture.jpg';
+let previewTrailer='';
 const previewTitles=[
   {kind:'movie',id:1,name:'Spring',year:'2019',poster:'',backdrop:'',synopsis:'A young shepherd discovers the guardians who keep the seasons in motion.'},
   {kind:'movie',id:2,name:'Sintel',year:'2010',poster:previewArt,backdrop:'',synopsis:'A young traveler searches for a lost companion.'},
@@ -21,7 +22,8 @@ function previewPayload(action,input) {
     }
     case 'title': return {saved:false,related:previewTitles.slice(2),details:{overview:input.title.synopsis,
       vote_average:7.8, status:'Released',genres:[{name:'Animation'}],seasons:[{season_number:1,name:'Season 1'}],
-      credits:{cast:[],crew:[]},videos:{results:[]}}};
+      credits:{cast:[],crew:[]},videos:{results:[{site:'YouTube',type:'Trailer',key:'M7lc1UVf-VE'}]}}};
+    case 'openTrailer': previewTrailer=input.key; return true;
     case 'episodes': return [{episode_number:1,name:'Behind the scenes',overview:'An introduction to the project.'}];
     case 'search': return [
       {title:'Fedora Workstation 43 x86_64',magnet:'magnet:?xt=urn:btih:'+'a'.repeat(40),size:3610000000,seeds:275,peers:18,source:'Knaben'},
@@ -69,18 +71,31 @@ async function runUiSmoke() {
     const seeding=getComputedStyle($('.queue-item[data-state=Seeding]'),'::after').animationName;
     const row=$('.queue-item[data-state=Downloading]').getBoundingClientRect();
     const area=screen.getBoundingClientRect();
-    const inside=livingBrush.getImageData(Math.floor(row.x-area.x+28),Math.floor(row.y-area.y+22),1,1).data[3];
+    const inside=livingBrush.getImageData(Math.floor((row.x-area.x+28)*livingScale),
+      Math.floor((row.y-area.y+22)*livingScale),1,1).data[3];
     const outside=livingBrush.getImageData(2,2,1,1).data[3];
-    if(downloading!=='state-download' || seeding!=='state-seed' || inside===0 || outside!==0) {
+    const base=getComputedStyle($('.living-home-background i'));
+    if(downloading!=='state-download' || seeding!=='state-seed' || base.animationName!=='home-current' ||
+       inside===0 || outside!==0) {
       stop('Living Theme must render inside a queue row, leave the background clear, and animate states separately');
     }
+    window.dropletWindowFocus(false);
+    const phase=livingPhase;
+    await new Promise(resolve=>setTimeout(resolve,120));
+    if(livingPhase!==phase ||
+        getComputedStyle($('.queue-item[data-state=Downloading]'),'::after').animationPlayState!=='paused' ||
+        getComputedStyle($('.living-home-background i')).animationPlayState!=='paused') {
+      stop('Animation continued while the window was out of focus');
+    }
+    window.dropletWindowFocus(true);
   });
   await check('List and grid results, aligned actions, and themed menus',async()=>{
     navigate('search',{query:'Fedora'},true);
     const card=await settle('.result-card');
     const cards=Array.from(document.querySelectorAll('.result-card'));
     if(Math.abs($('.actions',cards[0]).getBoundingClientRect().x-$('.actions',cards[1]).getBoundingClientRect().x)>1) stop('Misaligned list actions');
-    card.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:430,clientY:280}));
+    const point=card.getBoundingClientRect();
+    window.dropletBackend.checkNativeSecondaryClick(point.left+25,point.top+25);
     const menu=await settle('.context-menu');
     if(!menu.textContent.includes('Inspect files') || menu.textContent.includes('Pause'))stop('Wrong search context actions');
     closeContextMenu();
@@ -91,15 +106,43 @@ async function runUiSmoke() {
     await settle('.results-grid .result-card');
     $('[data-action=searchView][data-value=list]').click();
   });
+  await check('Native keyboard shortcuts and Add torrent sources',async()=>{
+    ui.history.length=0;
+    navigate('transfers',{},true);
+    const selected=await settle('.queue-item[aria-selected=true]');
+    selected.focus();
+    window.dropletBackend.checkNativeShortcut('DELETE');
+    if(!(await settle('.dialog h2')).textContent.includes('Remove')) stop('Delete did not ask for confirmation');
+    window.dropletBackend.checkNativeShortcut('ESCAPE');
+    await new Promise(resolve=>setTimeout(resolve,120));
+    if(!overlay.hidden) stop('Escape did not close the dialog');
+    $('[data-action=addSourcesMenu]').click();
+    if(!(await settle('.context-menu')).textContent.includes('Open .torrent file')) stop('Add torrent sources are missing');
+    closeContextMenu();
+    if(await settle('.window-controls [data-action=minimizeWindow] + [data-action=hideWindow]')==null) stop('Missing tray control');
+    navigate('search',{},false);
+    $('#public-source').focus();
+    await new Promise(resolve=>setTimeout(resolve,120));
+    $('.result-card')?.focus();
+    $('#screen').focus();
+    window.dropletBackend.checkNativeShortcut('BACK_SPACE');
+    await settle('#queue-rows');
+  });
   await check('Discover feature and in-window title navigation', async()=>{
     navigate('discover',{},true);
     const button=await settle('#discover-hero [data-action=openTitle]');
     await settle('.shelf-track .poster');
     await settle('.shelf-track .poster img:not([hidden])');
+    const shelf=$('[data-shelf-section=saved]');
+    drawDiscoverShelves();
+    if($('[data-shelf-section=saved]')!==shelf)stop('Unchanged Discover rows were rebuilt');
     button.click();
     await settle('.detail-hero');await settle('.detail-overview');
     await settle('.detail-facts');
     if(ui.current.name!=='title' || !overlay.hidden)stop('Title navigated outside the page');
+    (await settle('[data-action=playTrailer]')).click();
+    await new Promise(resolve=>setTimeout(resolve,60));
+    if(previewTrailer!=='M7lc1UVf-VE' || $('iframe')) stop('Trailer did not use the browser action');
     goBack();
     await settle('#discover-hero .hero');
   });
@@ -111,6 +154,22 @@ async function runUiSmoke() {
     const input=await settle('#settings-search'); input.value='battery';
     input.dispatchEvent(new Event('input',{bubbles:true}));
     await settle('#setting-minimumBattery');
+  });
+  await check('Living Theme preview and apply',async()=>{
+    settingsView.query='';
+    navigate('settings',{group:'Appearance'},true);
+    (await settle('[data-action=livingPicker]')).click();
+    const starter=await api('preferences');
+    if(!starter.livingTheme || starter.livingScene!=='Dusk' || starter.closeToTray) {
+      stop('Fresh Windows defaults are incorrect');
+    }
+    (await settle('[data-scene-preview="Polar Glass"]')).click();
+    if($('#living-preview-label').textContent!=='Polar Glass preview' ||
+       document.body.dataset.scene==='Polar Glass') stop('Preview changed the applied theme');
+    $('#apply-living-scene').click();
+    for(let i=0;i<25 && document.body.dataset.scene!=='Polar Glass';i++) await new Promise(resolve=>setTimeout(resolve,60));
+    if(document.body.dataset.scene!=='Polar Glass') stop('The theme was not applied');
+    applyPreferences({...ui.prefs,scene:'Dusk'});
   });
   settingsView.query='';
   navigate('transfers',{},true);

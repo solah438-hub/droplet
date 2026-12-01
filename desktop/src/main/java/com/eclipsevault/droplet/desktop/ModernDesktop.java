@@ -11,7 +11,11 @@ import javafx.scene.image.Image;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.input.TransferMode;
 import javafx.scene.web.WebView;
 import javafx.stage.DirectoryChooser;
@@ -84,7 +88,10 @@ public final class ModernDesktop {
                 stage.setScene(new Scene(view, capture == null ? 1310 : 1336, capture == null ? 810 : 812));
                 stage.setMinWidth(820);
                 stage.setMinHeight(590);
-                stage.setOnShown(event -> { if (frame != null) frame.apply(stage.getTitle()); });
+                stage.setOnShown(event -> { if (frame != null) frame.apply(stage.getTitle()); publishVisibility(); });
+                stage.setOnHidden(event -> publishVisibility());
+                stage.iconifiedProperty().addListener((value, was, now) -> publishVisibility());
+                stage.focusedProperty().addListener((value, was, now) -> publishVisibility());
                 stage.setOnCloseRequest(event -> {
                     event.consume();
                     if (session.closeToTray() && tray != null && capture == null) stage.hide();
@@ -130,6 +137,7 @@ public final class ModernDesktop {
                         System.err.println("Droplet window could not start: " + failed + " / " +
                             engine.executeScript("String(window.dropletUiError || '')"));
                     }
+                    publishVisibility();
                     if (!incoming.isEmpty()) { openSources(incoming); incoming = List.of(); }
                     if (capture != null && smokeReport == null) {
                         var pause = new javafx.animation.PauseTransition(Duration.seconds(1.6));
@@ -152,12 +160,44 @@ public final class ModernDesktop {
                 event.setDropCompleted(drag.hasFiles() || drag.hasString());
                 event.consume();
             });
-            view.setOnKeyPressed(event -> {
+            view.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+                if (event.getButton() == MouseButton.SECONDARY) {
+                    view.requestFocus();
+                    event.consume();
+                }
+            });
+            view.addEventFilter(MouseEvent.MOUSE_RELEASED, event -> {
+                if (page != null && event.getButton() == MouseButton.SECONDARY) {
+                    page.call("dropletContextRequest", event.getX(), event.getY(), false);
+                    event.consume();
+                }
+            });
+            view.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
+                if (page != null && event.isKeyboardTrigger()) page.call("dropletContextRequest", 0, 0, true);
+                event.consume();
+            });
+            view.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
                 if (page == null) return;
                 if (event.isShortcutDown() && event.getCode() == KeyCode.O) { page.call("dropletOpen"); event.consume(); }
                 if (event.getCode() == KeyCode.F5) { page.call("dropletRefresh"); event.consume(); }
+                String shortcut = switch (event.getCode()) {
+                    case ESCAPE -> "Escape";
+                    case BACK_SPACE -> "Backspace";
+                    case DELETE -> "Delete";
+                    case LEFT -> event.isAltDown() ? "Backspace" : "";
+                    case F10 -> event.isShiftDown() ? "ContextMenu" : "";
+                    case CONTEXT_MENU -> "ContextMenu";
+                    default -> "";
+                };
+                if (!shortcut.isEmpty() && Boolean.TRUE.equals(page.call("dropletShortcut", shortcut))) event.consume();
             });
             engine.loadContent(html);
+        }
+
+        private void publishVisibility() {
+            if (page == null || closing) return;
+            page.call("dropletVisibility", window.isShowing() && !window.isIconified());
+            if (capture == null) page.call("dropletWindowFocus", window.isFocused());
         }
 
         private void openSources(List<String> sources) {
@@ -167,6 +207,17 @@ public final class ModernDesktop {
         }
 
         public final class Bridge {
+            public void checkNativeSecondaryClick(double x, double y) {
+                if (smokeReport == null || closing) return;
+                Platform.runLater(() -> view.fireEvent(new MouseEvent(MouseEvent.MOUSE_RELEASED, x, y, x, y,
+                    MouseButton.SECONDARY, 1, false, false, false, false, false, false, false, false, true, true, null)));
+            }
+            public void checkNativeShortcut(String key) {
+                if (smokeReport == null || closing) return;
+                var code = KeyCode.valueOf(key);
+                Platform.runLater(() -> view.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code,
+                    false, false, false, false)));
+            }
             public void report(String json) {
                 if (smokeReport == null || closing || json == null || json.length() > 65536) return;
                 Platform.runLater(() -> {
@@ -181,7 +232,7 @@ public final class ModernDesktop {
                 final JsonObject payload;
                 try { payload = JsonParser.parseString(json).getAsJsonObject(); }
                 catch (RuntimeException invalid) { reply(sequence, false, "Invalid Droplet request"); return; }
-                if (Set.of("picker", "copy", "clipboard", "minimize", "quit", "frameTheme").contains(action)) {
+                if (Set.of("picker", "copy", "clipboard", "minimize", "minimizeToTray", "quit", "frameTheme").contains(action)) {
                     dispatchWindow(sequence, action, payload);
                     return;
                 }
@@ -218,6 +269,11 @@ public final class ModernDesktop {
                             reply(sequence, true, true);
                         }
                         case "minimize" -> { window.setIconified(true); reply(sequence, true, true); }
+                        case "minimizeToTray" -> {
+                            if (tray == null) { reply(sequence, false, "The Windows notification area is unavailable."); break; }
+                            reply(sequence, true, true);
+                            window.hide();
+                        }
                         case "quit" -> shutdown();
                     }
                 } catch (RuntimeException failure) { reply(sequence, false, TransferEngine.friendly(failure)); }

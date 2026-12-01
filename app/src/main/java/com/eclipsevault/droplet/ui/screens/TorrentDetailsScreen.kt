@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import com.eclipsevault.droplet.ui.theme.LivingRole
 import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
 import com.eclipsevault.droplet.ui.theme.livingSurfaceColor
@@ -224,12 +225,12 @@ fun TorrentDetailsScreen(
     ) { hasDetails ->
         if (!hasDetails || details == null) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = livingScreenColor(),
                 topBar = {
                     TopAppBar(
                         title = { Text("Torrent Details", fontWeight = FontWeight.SemiBold) },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
+                            containerColor = livingScreenColor()
                         ),
                         navigationIcon = {
                             IconButton(onClick = onBack) {
@@ -343,11 +344,11 @@ fun TorrentDetailsContent(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = livingScreenColor(),
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 title = {
@@ -423,7 +424,7 @@ fun TorrentDetailsContent(
             ScrollableTabRow(
                 selectedTabIndex = safeSelectedTab,
                 edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = livingScreenColor(),
                 contentColor = MaterialTheme.colorScheme.primary,
                 indicator = { tabPositions ->
                     if (safeSelectedTab < tabPositions.size) {

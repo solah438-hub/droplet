@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -154,12 +155,12 @@ fun CreateTorrentScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         topBar = {
             TopAppBar(
                 title = { Text("Create Torrent", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = livingScreenColor(),
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 navigationIcon = {

@@ -63,7 +63,18 @@ data class DesktopJob(
 )
 
 @Serializable
-private data class DesktopJobList(val jobs: List<DesktopJob> = emptyList())
+private data class DesktopJobList(
+    val jobs: List<DesktopJob> = emptyList(),
+    val scope: String? = null,
+    val next: String? = null
+)
+
+enum class DesktopJobAction(val wire: String) {
+    Pause("pause"), Resume("resume"), Stop("stop")
+}
+
+@Serializable
+private data class DesktopActionRequest(val action: String)
 
 @Serializable
 private data class DesktopEnrollment(val ticket: String, val name: String)
@@ -78,6 +89,8 @@ class DesktopHandoff(context: Context) {
     private var pinnedClient: Pair<String, OkHttpClient>? = null
     private val _connected = MutableStateFlow(false)
     val connected = _connected.asStateFlow()
+    private val _queueScope = MutableStateFlow<String?>(null)
+    val queueScope = _queueScope.asStateFlow()
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -140,13 +153,13 @@ class DesktopHandoff(context: Context) {
             .putString("pin", identity).commit()) {
             "Could not save the desktop pairing"
         }
-        _connected.value = true
-        jobs
+        scopedJobs(jobs)
     }
 
     fun unpair() {
         prefs.edit().clear().apply()
         _connected.value = false
+        _queueScope.value = null
     }
 
     suspend fun reconnectAt(server: String): List<DesktopJob> = withContext(Dispatchers.IO) {
@@ -157,11 +170,13 @@ class DesktopHandoff(context: Context) {
     suspend fun jobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
         val endpoint = address
         try {
-            listJobs(parseAddress(endpoint), readToken(), prefs.getString("pin", null)).also {
-                if (isPaired && address == endpoint) _connected.value = true
-            }
+            val result = listJobs(parseAddress(endpoint), readToken(), prefs.getString("pin", null))
+            if (isPaired && address == endpoint) scopedJobs(result) else emptyList()
         } catch (failure: Exception) {
-            if (address == endpoint) _connected.value = false
+            if (address == endpoint) {
+                _connected.value = false
+                _queueScope.value = null
+            }
             throw failure
         }
     }
@@ -173,10 +188,42 @@ class DesktopHandoff(context: Context) {
         json.decodeFromString<DesktopJob>(execute(request, transport(endpoint, prefs.getString("pin", null))))
     }
 
-    private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5): List<DesktopJob> =
-        json.decodeFromString<DesktopJobList>(
-            execute(request(endpoint, token).build(), transport(endpoint, pin), timeoutSeconds)
-        ).jobs
+    suspend fun control(id: String, action: DesktopJobAction) = withContext(Dispatchers.IO) {
+        check(_queueScope.value in setOf("own", "all")) { "Update Droplet PC to control transfers" }
+        require(id.matches(Regex("[a-f0-9]{40}|[a-f0-9]{64}"))) { "Invalid desktop transfer ID" }
+        val endpoint = parseAddress(address)
+        val url = endpoint.newBuilder().addPathSegments("api/v1/jobs").addPathSegment(id).addPathSegment("action").build()
+        val body = json.encodeToString(DesktopActionRequest(action.wire)).toRequestBody(JSON_TYPE)
+        execute(request(endpoint, readToken()).url(url).post(body).build(), transport(endpoint, prefs.getString("pin", null)))
+        Unit
+    }
+
+    private fun scopedJobs(result: DesktopJobList): List<DesktopJob> {
+        val scope = result.scope?.takeIf { it == "own" || it == "all" }
+        _queueScope.value = scope
+        _connected.value = true
+        return if (scope == null) emptyList() else result.jobs
+    }
+
+    private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5): DesktopJobList {
+        val network = transport(endpoint, pin)
+        val firstRequest = request(endpoint, token).build()
+        val first = json.decodeFromString<DesktopJobList>(execute(firstRequest, network, timeoutSeconds))
+        if (first.scope !in setOf("own", "all") || first.next == null) return first
+        val jobs = first.jobs.associateByTo(LinkedHashMap()) { it.id }
+        val visited = HashSet<String>()
+        var cursor = first.next
+        while (cursor != null && visited.size < 128 && visited.add(cursor)) {
+            val url = firstRequest.url.newBuilder().addQueryParameter("after", cursor).build()
+            val page = json.decodeFromString<DesktopJobList>(
+                execute(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds)
+            )
+            if (page.scope != first.scope) return page.copy(jobs = emptyList(), next = null)
+            page.jobs.forEach { jobs[it.id] = it }
+            cursor = page.next
+        }
+        return first.copy(jobs = jobs.values.toList(), next = null)
+    }
 
     private fun request(endpoint: HttpUrl, token: String): Request.Builder =
         Request.Builder().url(endpoint.newBuilder().addPathSegments("api/v1/jobs").build())
@@ -194,10 +241,14 @@ class DesktopHandoff(context: Context) {
                     else "The desktop rejected this token. Pair again or generate a fresh token."
                     throw IOException(message)
                 }
-                if (!response.isSuccessful) throw IOException("Desktop returned HTTP ${response.code}")
                 val source = response.body?.source() ?: throw IOException("Missing desktop response")
                 if (source.request(256 * 1024L + 1)) throw IOException("Desktop response is too large")
-                return source.readUtf8()
+                val body = source.readUtf8()
+                if (!response.isSuccessful) {
+                    val message = runCatching { org.json.JSONObject(body).optString("error").take(240) }.getOrNull()
+                    throw IOException(message?.takeIf(String::isNotBlank) ?: "Desktop returned HTTP ${response.code}")
+                }
+                return body
             }
         } catch (failure: IOException) {
             val endpoint = "${request.url.host}:${request.url.port}"

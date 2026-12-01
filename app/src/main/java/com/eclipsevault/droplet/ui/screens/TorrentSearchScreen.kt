@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +84,7 @@ fun TorrentSearchScreen(
     onSourceChange: (TorrentSearchSource) -> Unit,
     onSearch: (String) -> Unit,
     onAddResult: (SearchResultUi, Boolean) -> Unit,
+    onSendToPc: ((SearchResultUi) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
@@ -109,13 +111,13 @@ fun TorrentSearchScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 title = { Text("Torrent Search", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = livingScreenColor()
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("search_screen_back_btn")) {
@@ -254,7 +256,7 @@ fun TorrentSearchScreen(
                             }
                         }
                         else -> items(filtered, key = { it.id }) { item ->
-                            TorrentSearchResultCard(item, onAddResult)
+                            TorrentSearchResultCard(item, onAddResult, onSendToPc)
                         }
                     }
                 }
@@ -275,7 +277,11 @@ private fun SearchStatus(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TorrentSearchResultCard(item: SearchResultUi, onAddResult: (SearchResultUi, Boolean) -> Unit) {
+private fun TorrentSearchResultCard(
+    item: SearchResultUi,
+    onAddResult: (SearchResultUi, Boolean) -> Unit,
+    onSendToPc: ((SearchResultUi) -> Unit)?
+) {
     val scheme = MaterialTheme.colorScheme
     val semantic = DropletThemeTokens.semantic
     Card(
@@ -341,6 +347,9 @@ private fun TorrentSearchResultCard(item: SearchResultUi, onAddResult: (SearchRe
                     }
                     OutlinedButton(onClick = { onAddResult(item, true) }) {
                         Text("Inspect Files")
+                    }
+                    if (onSendToPc != null && item.isMagnet) {
+                        OutlinedButton(onClick = { onSendToPc(item) }) { Text("Send to PC") }
                     }
                 }
             }

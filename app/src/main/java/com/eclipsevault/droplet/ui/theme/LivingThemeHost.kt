@@ -38,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -263,6 +264,21 @@ internal fun livingArtworkPosition(setup: LivingAppearance, seconds: Float): Off
     val motion = setup.sceneMotion
     val intensity = if (setup.noMotion) 0f else setup.travel * motion.intensity
     val phase = seconds * motion.speed
+    when (setup.scene) {
+        LivingScene.MOONRISE -> return Offset(.67f + cos(phase * .43f) * .32f * intensity,
+            .57f + sin(phase * .43f) * .24f * intensity)
+        LivingScene.EMBER -> return Offset(.63f + sin(phase * .63f) * .22f * intensity,
+            .76f - sin(phase * .39f + 1f) * .31f * intensity)
+        LivingScene.DUSK -> return Offset(.62f + sin(phase * .37f) * .39f * intensity,
+            .65f + sin(phase * .37f) * .25f * intensity)
+        LivingScene.EMBER_BLOOM -> return Offset(.5f + sin(phase * .39f) * .28f * intensity,
+            .82f - (1f - cos(phase * .49f)) * .23f * intensity)
+        LivingScene.POLAR_GLASS -> return Offset(.62f + sin(phase * .52f) * .54f * intensity,
+            .55f + sin(phase * .22f) * .1f * intensity)
+        LivingScene.SOLAR_ECLIPSE -> return Offset(.5f + cos(phase * .35f) * .35f * intensity,
+            .60f + sin(phase * .35f) * .31f * intensity)
+        else -> Unit
+    }
     return Offset(.72f + sin(phase * .92f) * .46f * intensity,
         .78f + (sin(phase * .67f + 1f) - sin(1f)) * .33f * intensity)
 }
@@ -279,6 +295,10 @@ private fun sceneGeometry(scene: LivingScene): SceneGeometry {
         LivingScene.LAGOON -> "M0 747 Q103 555 282 684 Q426 786 720 543 L720 1440 L0 1440Z"
         LivingScene.MOONRISE -> "M0 782 L137 566 L235 710 L409 409 L526 710 L623 560 L720 687 L720 1440 L0 1440Z"
         LivingScene.EMBER -> "M0 613 Q170 584 348 757 Q512 819 720 654 L720 1440 L0 1440Z"
+        LivingScene.DUSK -> "M0 730 Q176 627 354 745 Q561 838 720 684 L720 1440 L0 1440Z"
+        LivingScene.EMBER_BLOOM -> "M0 820 L155 700 L306 764 L478 568 L720 699 L720 1440 L0 1440Z"
+        LivingScene.POLAR_GLASS -> "M0 773 L171 647 L280 713 L480 548 L607 710 L720 607 L720 1440 L0 1440Z"
+        LivingScene.SOLAR_ECLIPSE -> "M0 801 Q341 597 720 792 L720 1440 L0 1440Z"
     }
     val water = listOf(
         "M-70 855 Q80 801 251 894 Q464 990 790 838 L790 1038 Q490 1170 229 1012 Q80 962 -70 1040Z",
@@ -309,14 +329,51 @@ private fun LivingWallpaperCanvas(setup: LivingAppearance, dark: Boolean, base: 
             translate((size.width / cover - 720f) * .53f, (size.height / cover - 1440f) * .48f) {
                 drawRect(sky, size = Size(720f, 1440f))
                 val phase = t * motion.speed
-                val light = when (scene) { LivingScene.LAGOON -> Offset(495f, 360f); LivingScene.MOONRISE -> Offset(455f, 312f); LivingScene.EMBER -> Offset(513f, 490f) }
+                val light = when (scene) {
+                    LivingScene.LAGOON -> Offset(495f, 360f)
+                    LivingScene.MOONRISE -> Offset(455f, 312f)
+                    LivingScene.EMBER -> Offset(513f, 490f)
+                    LivingScene.DUSK -> Offset(525f, 535f)
+                    LivingScene.EMBER_BLOOM -> Offset(359f, 574f)
+                    LivingScene.POLAR_GLASS -> Offset(189f, 321f)
+                    LivingScene.SOLAR_ECLIPSE -> Offset(360f, 500f)
+                }
                 val glow = if (motion.highlights) .70f + sin(phase * .29f) * .25f * motion.intensity else .7f
                 drawCircle(scene.tertiary.copy(alpha = glow * .11f), 172f, light)
                 drawCircle(scene.tertiary.copy(alpha = glow * .32f), if (scene == LivingScene.MOONRISE) 68f else 91f, light)
-                if (scene == LivingScene.MOONRISE) {
+                if (scene == LivingScene.EMBER_BLOOM) {
+                    repeat(12) { i ->
+                        val rise = ((i * 47 + phase * 25f * drift) % 420f)
+                        val point = Offset(65f + i * 51f + sin(phase * .4f + i) * 18f * drift, 740f - rise)
+                        drawCircle(scene.tertiary.copy(alpha = .28f * (1f - rise / 450f)), 3f + i % 5, point)
+                    }
+                } else if (scene == LivingScene.POLAR_GLASS) {
+                    repeat(5) { i ->
+                        val shift = sin(phase * .34f + i * .7f) * 109f * drift
+                        drawOval(scene.primary.copy(alpha = .14f), Offset(-80f + shift + i * 50f, 208f + i * 46f),
+                            Size(760f, 23f + i * 5f))
+                    }
+                } else if (scene == LivingScene.SOLAR_ECLIPSE) {
+                    drawCircle(scene.night, 73f, light + Offset(18f, -9f))
+                    val angle = phase * .32f * drift
+                    drawCircle(scene.primary.copy(alpha = .72f), 7f,
+                        light + Offset(cos(angle) * 127f, sin(angle) * 90f))
+                } else if (scene == LivingScene.DUSK) {
+                    repeat(4) { i ->
+                        val slide = sin(phase * .27f + i * .5f) * 58f * drift
+                        drawOval(scene.primary.copy(alpha = .12f), Offset(38f + slide - 21f * i, 425f + i * 67f + slide * .45f),
+                            Size(540f, 24f + i * 7f))
+                    }
+                } else if (scene == LivingScene.MOONRISE) {
                     art.stars.forEachIndexed { i, point ->
                         val shift = if (motion.atmosphere) sin(phase * .24f + i) * 7f * drift else 0f
                         drawCircle(Color.White.copy(alpha = .46f), 1.2f + i % 4, point + Offset(shift, 0f))
+                    }
+                } else if (scene == LivingScene.EMBER) {
+                    repeat(4) { i ->
+                        val rise = (1f - cos(phase * .44f + i)) * 39f * drift
+                        drawOval(scene.primary.copy(alpha = .095f), Offset(91f + i * 133f, 591f - rise - 75f * i),
+                            Size(167f, 69f + i * 8f))
                     }
                 } else {
                     repeat(3) { i ->

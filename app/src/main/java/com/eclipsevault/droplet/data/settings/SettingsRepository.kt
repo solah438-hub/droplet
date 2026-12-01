@@ -3,6 +3,7 @@ package com.eclipsevault.droplet.data.settings
 import android.content.Context
 import android.os.Environment
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -20,7 +21,29 @@ import kotlinx.coroutines.flow.map
 import java.io.File
 import java.io.IOException
 
-private val Context.dropletDataStore: DataStore<Preferences> by preferencesDataStore(name = "droplet_settings")
+private val livingDefaultChecked = booleanPreferencesKey("living_default_checked")
+private val Context.dropletDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "droplet_settings",
+    produceMigrations = { context ->
+        listOf(object : DataMigration<Preferences> {
+            override suspend fun shouldMigrate(currentData: Preferences) = currentData[livingDefaultChecked] != true
+
+            override suspend fun migrate(currentData: Preferences): Preferences {
+                @Suppress("DEPRECATION")
+                val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+                return currentData.toMutablePreferences().apply {
+                    val key = SettingsRepository.KEY_LIVING_APPEARANCE
+                    if (this[key] == null && app != null && app.firstInstallTime > 0 && app.firstInstallTime == app.lastUpdateTime) {
+                        this[key] = LivingAppearance.encode(LivingAppearance.freshInstall())
+                    }
+                    this[livingDefaultChecked] = true
+                }
+            }
+
+            override suspend fun cleanUp() = Unit
+        })
+    }
+)
 
 enum class EncryptionMode(val label: String) {
     ENABLED("Enabled (Prefer encrypted)"),

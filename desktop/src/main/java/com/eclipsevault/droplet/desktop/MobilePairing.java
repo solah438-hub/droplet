@@ -51,7 +51,7 @@ final class MobilePairing implements AutoCloseable {
     private final Map<String, Instant> tickets = new HashMap<>();
     private String pin;
 
-    record Device(String id, String name, String hash, String pairedAt) {
+    record Device(String id, String name, String hash, String pairedAt, boolean fullQueue) {
         @Override public String toString() { return name + "  ·  " + pairedAt.substring(0, 10); }
     }
     record ManualCredentials(String address, String accessToken) {}
@@ -124,6 +124,14 @@ final class MobilePairing implements AutoCloseable {
         }
     }
 
+    synchronized void setFullQueue(String id, boolean fullQueue) throws IOException {
+        Device previous = devices.get(id);
+        if (previous == null) throw new IllegalArgumentException("This phone is no longer paired");
+        devices.put(id, new Device(id, previous.name, previous.hash, previous.pairedAt, fullQueue));
+        try { saveDevices(); }
+        catch (IOException failure) { devices.put(id, previous); throw failure; }
+    }
+
     private String randomSecret() {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
@@ -154,18 +162,18 @@ final class MobilePairing implements AutoCloseable {
         String id = UUID.randomUUID().toString();
         String label = applicant.replaceAll("\\p{Cntrl}", "").strip();
         if (label.isBlank()) label = "Android device";
-        var device = new Device(id, label.substring(0, Math.min(label.length(), 80)), secretHash(token), Instant.now().toString());
+        var device = new Device(id, label.substring(0, Math.min(label.length(), 80)), secretHash(token), Instant.now().toString(), false);
         devices.put(id, device);
         try { saveDevices(); }
         catch (IOException failure) { devices.remove(id); throw failure; }
         return token;
     }
 
-    private synchronized boolean authorized(String offered) {
-        if (offered == null || !offered.matches("Bearer [A-Za-z0-9_-]{43}")) return false;
+    private synchronized Device authenticate(String offered) {
+        if (offered == null || !offered.matches("Bearer [A-Za-z0-9_-]{43}")) return null;
         byte[] actual = secretHash(offered.substring(7)).getBytes(StandardCharsets.UTF_8);
-        return devices.values().stream().anyMatch(device ->
-            MessageDigest.isEqual(actual, device.hash.getBytes(StandardCharsets.UTF_8)));
+        return devices.values().stream().filter(device ->
+            MessageDigest.isEqual(actual, device.hash.getBytes(StandardCharsets.UTF_8))).findFirst().orElse(null);
     }
 
     private void enroll(HttpExchange exchange) throws IOException {
@@ -231,17 +239,28 @@ final class MobilePairing implements AutoCloseable {
 
     private void request(HttpExchange exchange) throws IOException {
         try (exchange) {
-            if (!exchange.getRequestURI().getRawPath().equals(JOBS) || exchange.getRequestURI().getRawQuery() != null) {
+            String path = exchange.getRequestURI().getRawPath();
+            String query = exchange.getRequestURI().getRawQuery();
+            String actionRoute = JOBS + "/(?:[a-f0-9]{40}|[a-f0-9]{64})/action";
+            boolean action = path.matches(actionRoute);
+            boolean pageQuery = path.equals(JOBS) && exchange.getRequestMethod().equals("GET") &&
+                query != null && query.matches("after=(?:[a-f0-9]{40}|[a-f0-9]{64})");
+            if ((!path.equals(JOBS) && !action) || (query != null && !pageQuery)) {
                 respond(exchange, 404, Map.of("error", "Unknown route"));
                 return;
             }
-            if (!authorized(exchange.getRequestHeaders().getFirst("Authorization"))) {
+            Device device = authenticate(exchange.getRequestHeaders().getFirst("Authorization"));
+            if (device == null) {
                 respond(exchange, 401, Map.of("error", "Pair with this PC again"));
                 return;
             }
             try {
+                if (action) {
+                    control(exchange, path.substring(JOBS.length() + 1, path.length() - "/action".length()), device.id);
+                    return;
+                }
                 switch (exchange.getRequestMethod()) {
-                    case "GET" -> list(exchange);
+                    case "GET" -> list(exchange, device.id, pageQuery ? query.substring(6) : "");
                     case "POST" -> {
                         byte[] bytes = exchange.getRequestBody().readNBytes(MAX_REQUEST + 1);
                         if (bytes.length > MAX_REQUEST) {
@@ -256,7 +275,12 @@ final class MobilePairing implements AutoCloseable {
                             (request.category() != null && request.category().length() > 128)) {
                             throw new IllegalArgumentException("Torrent label is too long");
                         }
-                        respond(exchange, 200, engine.add(request, null, false, false));
+                        TransferEngine.Job job;
+                        synchronized (this) {
+                            Device current = requireDevice(device.id);
+                            job = engine.addForDevice(request, current.id, current.fullQueue);
+                        }
+                        respond(exchange, 200, job);
                     }
                     default -> {
                         exchange.getResponseHeaders().set("Allow", "GET, POST");
@@ -265,24 +289,74 @@ final class MobilePairing implements AutoCloseable {
                 }
             } catch (IllegalArgumentException | JsonParseException invalid) {
                 respond(exchange, 400, Map.of("error", TransferEngine.friendly(invalid)));
+            } catch (SecurityException revoked) {
+                respond(exchange, 401, Map.of("error", "Pair with this PC again"));
+            } catch (IllegalStateException conflict) {
+                respond(exchange, 409, Map.of("error", "This torrent is already in the desktop queue or its state changed."));
             } catch (RuntimeException unexpected) {
                 respond(exchange, 500, Map.of("error", "The desktop torrent engine could not complete the request"));
+            } catch (IOException failed) {
+                respond(exchange, 500, Map.of("error", "The desktop could not complete the transfer operation"));
             }
         }
     }
 
-    private void list(HttpExchange exchange) throws IOException {
-        var payload = new StringBuilder("{\"jobs\":[");
-        int size = 12;
-        var jobs = engine.jobs();
-        for (int i = jobs.size() - 1; i >= 0; i--) {
+    private Device requireDevice(String id) {
+        Device current = devices.get(id);
+        if (current == null) throw new SecurityException("This device is no longer paired");
+        return current;
+    }
+
+    private void control(HttpExchange exchange, String jobId, String deviceId) throws IOException {
+        if (!"POST".equals(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            respond(exchange, 405, Map.of("error", "Use POST"));
+            return;
+        }
+        byte[] body = exchange.getRequestBody().readNBytes(513);
+        if (body.length > 512) {
+            respond(exchange, 413, Map.of("error", "Transfer request is too large"));
+            return;
+        }
+        var request = com.google.gson.JsonParser.parseString(new String(body, StandardCharsets.UTF_8));
+        if (!request.isJsonObject()) throw new IllegalArgumentException("Invalid transfer action");
+        String action = DesktopOnline.string(request.getAsJsonObject(), "action");
+        boolean accessible;
+        synchronized (this) {
+            Device device = requireDevice(deviceId);
+            accessible = engine.controlForDevice(jobId, device.id, device.fullQueue, action);
+        }
+        respond(exchange, accessible ? 200 : 404, accessible ? Map.of("ok", true) : Map.of("error", "Transfer is unavailable"));
+    }
+
+    private void list(HttpExchange exchange, String deviceId, String after) throws IOException {
+        List<TransferEngine.Job> jobs;
+        boolean fullQueue;
+        synchronized (this) {
+            Device device = requireDevice(deviceId);
+            fullQueue = device.fullQueue;
+            jobs = engine.jobsForDevice(device.id, fullQueue);
+        }
+        var payload = new StringBuilder("{\"scope\":\"").append(fullQueue ? "all" : "own").append("\",\"jobs\":[");
+        int size = payload.length() + 85;
+        String last = "";
+        boolean more = false;
+        int start = jobs.size() - 1;
+        if (!after.isEmpty()) {
+            while (start >= 0 && !jobs.get(start).id().equals(after)) start--;
+            start--;
+        }
+        for (int i = start; i >= 0; i--) {
             var text = DesktopFiles.JSON.toJson(jobs.get(i));
             size += text.getBytes(StandardCharsets.UTF_8).length + 1;
-            if (size > MAX_RESPONSE) break;
-            if (payload.length() > 9) payload.append(',');
+            if (size > MAX_RESPONSE) { more = true; break; }
+            if (!last.isEmpty()) payload.append(',');
             payload.append(text);
+            last = jobs.get(i).id();
         }
-        send(exchange, 200, payload.append("]}").toString());
+        payload.append(']');
+        if (more && !last.isEmpty()) payload.append(",\"next\":\"").append(last).append('"');
+        send(exchange, 200, payload.append('}').toString());
     }
 
     private static void respond(HttpExchange exchange, int code, Object value) throws IOException {

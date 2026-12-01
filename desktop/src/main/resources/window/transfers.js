@@ -12,7 +12,7 @@ const metric = (name,value,arrow = '') => '<div class="metric"><label>' + e(name
 
 function showTransfers() {
   top('Transfers','Monitor and manage the local queue',btn('Create torrent','createDialog','ghost','plus') +
-    btn('Add torrent','addDialog','primary','plus'));
+    addTorrentButton());
   const filters = transferState.filters;
   const categories = Array.from(new Set([...(ui.prefs.options.categories || []),...ui.jobs.map(item => item.category).filter(Boolean)]));
   page('<div id="transfer-metrics" class="stats"></div><div id="clipboard-banner"></div>' +
@@ -30,6 +30,13 @@ function showTransfers() {
   enableSplitResize();
   updateQueue();
   if (job()) renderInspector();
+}
+function addTorrentButton() {
+  return '<div class="add-torrent-control" role="group" aria-label="Add a torrent">'+
+    '<button type="button" class="add-torrent-main" data-action="addDialog" title="Add torrent (Ctrl+O)">'+
+    '<span class="add-torrent-mark">'+icon('plus')+'</span><span>Add torrent</span></button>'+
+    '<button type="button" class="add-torrent-extra" data-action="addSourcesMenu" aria-label="Choose torrent source" aria-haspopup="menu">'+
+    icon('chevron')+'</button></div>';
 }
 function enableSplitResize() {
   const handle=$('#split-handle'), split=$('#transfer-split');
@@ -60,11 +67,11 @@ function updateQueue(refreshInspector = true) {
   const active = ui.jobs.filter(item => item.state === 'Downloading' || item.state === 'Seeding').length;
   const totalDown = ui.jobs.reduce((acc,item) => acc + item.downloadBytesPerSecond,0);
   const totalUp = ui.jobs.reduce((acc,item) => acc + item.uploadBytesPerSecond,0);
-  $('#transfer-metrics').innerHTML = metric('Download',size(totalDown) + '/s','↓') +
-    metric('Upload',size(totalUp) + '/s','↑') + metric('Active',String(active)) + metric('In queue',String(ui.jobs.length));
-  $('#clipboard-banner').innerHTML = ui.clipboardPrompt ? '<div class="panel pad row between section">' +
+  queueMarkup($('#transfer-metrics'),metric('Download',size(totalDown) + '/s','↓') +
+    metric('Upload',size(totalUp) + '/s','↑') + metric('Active',String(active)) + metric('In queue',String(ui.jobs.length)));
+  queueMarkup($('#clipboard-banner'),ui.clipboardPrompt ? '<div class="panel pad row between section">' +
     '<span>Magnet link copied</span><div class="actions">' + btn('Inspect','inspectClipboard','primary','queue') +
-    btn('Dismiss','dismissClipboard','ghost') + '</div></div>' : '';
+    btn('Dismiss','dismissClipboard','ghost') + '</div></div>' : '');
   const {query,state,category} = transferState.filters;
   const find = query.trim().toLowerCase();
   const visible = ui.jobs.filter(item => (!find || (item.name + ' ' + item.id).toLowerCase().includes(find)) &&
@@ -73,12 +80,11 @@ function updateQueue(refreshInspector = true) {
   else rows.innerHTML = empty(ui.jobs.length ? 'No matching torrents' : 'Your queue is empty',
       ui.jobs.length ? 'Try clearing a search or filter.' : 'Drop a .torrent file here or paste in a magnet link.',
       'queue', ui.jobs.length ? '' : btn('Add torrent','addDialog','primary','plus'));
-  const tools = $('#selection-tools');
-  tools.innerHTML = ui.checked.size ? '<span class="muted small">' + qty(ui.checked.size) + ' selected</span> ' +
-    btn('Pause','pauseSelected','ghost') + btn('Resume','resumeSelected','ghost') + btn('Remove','removeSelected','danger') : '';
+  queueMarkup($('#selection-tools'),ui.checked.size ? '<span class="muted small">' + qty(ui.checked.size) + ' selected</span> ' +
+    btn('Pause','pauseSelected','ghost') + btn('Resume','resumeSelected','ghost') + btn('Remove','removeSelected','danger') : '');
   if (refreshInspector && job() && $('#inspector-title')) {
-    $('#inspector-title').textContent = job().name;
-    $('#inspector-summary').innerHTML = badge(job().state) + ' · ' + percent(job().progress) + '% · ' + qty(job().peers) + ' peers';
+    queueText($('#inspector-title'),job().name);
+    queueMarkup($('#inspector-summary'),badge(job().state) + ' · ' + percent(job().progress) + '% · ' + qty(job().peers) + ' peers');
     const plotArea=$('#speed-chart'), selectedId=ui.selected;
     if (plotArea && !ui.demo) api('detail',{id:selectedId}).then(data=>{
       if(plotArea.isConnected && ui.selected===selectedId) plot(plotArea,data.history || []);
@@ -86,6 +92,12 @@ function updateQueue(refreshInspector = true) {
   }
 }
 
+function queueText(node,value) { if(node.textContent!==value) node.textContent=value; }
+function queueMarkup(node,value) {
+  if(node.queueMarkup===value) return;
+  node.queueMarkup=value;
+  node.innerHTML=value;
+}
 function renderQueueRows(rows,visible) {
   $('.empty',rows)?.remove();
   const existing=new Map(Array.from(rows.children,row=>[row.dataset.value,row]));
@@ -102,20 +114,20 @@ function renderQueueRows(rows,visible) {
     existing.delete(item.id);
     row.setAttribute('aria-selected',String(item.id===ui.selected || ui.checked.has(item.id)));
     row.title=item.name;
-    $('.queue-name',row).textContent=item.name;
+    queueText($('.queue-name',row),item.name);
     const caption=$('.queue-caption',row);
     caption.hidden=Boolean(ui.prefs.compact);
-    caption.textContent=(item.category ? item.category+' · ' : '')+size(item.sizeBytes);
+    queueText(caption,(item.category ? item.category+' · ' : '')+size(item.sizeBytes));
     if(row.dataset.state!==item.state) {
       row.dataset.state=item.state;
       $('.queue-state',row).innerHTML=badge(item.state);
     }
     const value=percent(item.progress), meter=$('.progress',row);
-    $('.queue-percent',row).textContent=value+'%';
-    meter.setAttribute('aria-valuenow',value);
+    queueText($('.queue-percent',row),value+'%');
+    if(meter.getAttribute('aria-valuenow')!==String(value)) meter.setAttribute('aria-valuenow',value);
     meter.classList.toggle('moving',item.state==='Downloading');
     $('i',meter).style.width=value+'%';
-    $('.queue-rate',row).innerHTML='↓ '+size(item.downloadBytesPerSecond)+'/s<br>↑ '+size(item.uploadBytesPerSecond)+'/s';
+    queueMarkup($('.queue-rate',row),'↓ '+size(item.downloadBytesPerSecond)+'/s<br>↑ '+size(item.uploadBytesPerSecond)+'/s');
     if(rows.children[index]!==row) rows.insertBefore(row,rows.children[index] || null);
   });
   existing.forEach(row=>row.remove());
@@ -167,7 +179,7 @@ async function readInspector() {
             btn('Options','fileMenu','ghost','',String(file.index)))).join('') || '<p class="muted">No files match.</p>');
       };
       body.innerHTML = '<div class="toolbar">' + fieldSearch('file-query','Find files') + btn('Open folder','openFolder','ghost','storage') +
-        btn('Playlist','playAll','ghost','play') + '</div><label class="row small muted"><input type="checkbox" id="file-tree">Folder view</label><div id="file-rows"></div>';
+        btn('Playlist in VLC','playAll','ghost','play') + '</div><label class="row small muted"><input type="checkbox" id="file-tree">Folder view</label><div id="file-rows"></div>';
       const changed = () => draw($('#file-query',body).value,$('#file-tree',body).checked);
       $('#file-query',body).oninput = changed;
       $('#file-tree',body).onchange = changed;
@@ -380,6 +392,20 @@ function drawSearchResults() {
 
 Object.assign(actionHandlers,{
   addDialog:() => addDialog(),createDialog,
+  addSourcesMenu:(_key,control)=>{
+    const bounds=control.getBoundingClientRect();
+    showContextOptions(control,bounds.right-200,bounds.bottom+5,[
+      ['Open .torrent file','storage',async()=>{
+        const file=await api('picker',{kind:'torrent'});
+        if(file) await inspectInput(file,'',false);
+      }],
+      ['Paste a magnet or link','copy',async()=>addDialog(await api('clipboard') || '')],
+      ['Read a QR image','qr',async()=>{
+        const path=await api('picker',{kind:'qr'});
+        if(path) addDialog(await api('decodeQrFile',{path}));
+      }]
+    ]);
+  },
   searchView:async view=>{
     const grid=view==='grid';
     if(!ui.demo) await api('searchView',{grid});
@@ -462,7 +488,7 @@ Object.assign(actionHandlers,{
     const file = transferState.files.find(row => row.index === Number(index));
     if (!file) return;
     dialog(file.path,'<div class="actions">' + btn('Priority','setFilePriority','ghost','',index) +
-      btn('Rename','renameFile','ghost','',index) + btn('Play','playFile','primary','play',index) +
+    btn('Open in VLC','playFile','primary','play',index) + btn('Rename','renameFile','ghost','',index) +
       (ui.prefs.options.subtitles ? btn('Find subtitles','subtitleDialog','ghost','search',index) : '') + '</div>');
   },
   setFilePriority:index => promptForm('File priority','<label>Priority<select name="priority">' +

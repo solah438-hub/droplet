@@ -35,6 +35,7 @@ final class TransferEngine implements AutoCloseable {
 
     static final class Saved {
         String id;
+        String ownerDevice;
         Set<String> aliases;
         String name;
         String magnet;
@@ -101,6 +102,14 @@ final class TransferEngine implements AutoCloseable {
     }
 
     synchronized Job add(Request request, Path destination, boolean paused, boolean seedMode) throws IOException {
+        return add(request, destination, paused, seedMode, null, true);
+    }
+
+    synchronized Job addForDevice(Request request, String device, boolean fullQueue) throws IOException {
+        return add(request, null, false, false, device, fullQueue);
+    }
+
+    private Job add(Request request, Path destination, boolean paused, boolean seedMode, String device, boolean fullQueue) throws IOException {
         if (request == null) throw new IllegalArgumentException("Missing transfer request");
         if (request.magnet != null && request.magnet.length() > 32_768) throw new IllegalArgumentException("Magnet is too long");
         List<Integer> priorities = request.filePriorities;
@@ -127,12 +136,15 @@ final class TransferEngine implements AutoCloseable {
         for (String hash : found) {
             Saved existing = transfers.get(aliases.get(hash));
             if (existing != null) {
-                // Duplicate handoffs are idempotent and keep the desktop's current priorities.
-                if (info != null) mergeTrackers(existing.id, torrentParams(request.torrentBase64));
+                if (!fullQueue && !Objects.equals(device, existing.ownerDevice)) {
+                    throw new IllegalStateException("This torrent is already in the desktop queue");
+                }
+                if (device == null && info != null) mergeTrackers(existing.id, torrentParams(request.torrentBase64));
                 return snapshot(existing);
             }
         }
         Saved item = new Saved();
+        item.ownerDevice = device;
         item.id = found.iterator().next();
         item.aliases = found;
         item.name = text(request.name, info != null ? info.name() : magnet.getName(), item.id);
@@ -157,6 +169,23 @@ final class TransferEngine implements AutoCloseable {
             Reference.reachabilityFence(info);
             Reference.reachabilityFence(magnet);
         }
+    }
+
+    synchronized List<Job> jobsForDevice(String device, boolean fullQueue) {
+        return transfers.values().stream().filter(item -> fullQueue || Objects.equals(device, item.ownerDevice))
+            .map(this::snapshot).toList();
+    }
+
+    synchronized boolean controlForDevice(String id, String device, boolean fullQueue, String action) throws IOException {
+        Saved item = transfers.get(id);
+        if (item == null || !fullQueue && !Objects.equals(device, item.ownerDevice)) return false;
+        switch (action) {
+            case "pause" -> pause(id, true);
+            case "resume" -> pause(id, false);
+            case "stop" -> remove(id, false);
+            default -> throw new IllegalArgumentException("Choose pause, resume or stop");
+        }
+        return true;
     }
 
     static TorrentInfo metadata(String encoded) {
@@ -737,33 +766,6 @@ final class TransferEngine implements AutoCloseable {
         if (result == null || result.length == 0) throw new IOException("Peers did not return metadata. Try again or add the magnet.");
         return result;
     }
-    synchronized void preparePlayback(String id, int index, long offset) {
-        var h = handle(id);
-        var info = h.torrentFile();
-        if (info == null || !info.isValid()) return;
-        var storage = info.files();
-        int first = Math.toIntExact((storage.fileOffset(index) + offset) / info.pieceLength());
-        int end = Math.toIntExact((storage.fileOffset(index) + storage.fileSize(index) - 1) / info.pieceLength());
-        for (int piece = first; piece <= Math.min(end, first + 18); piece++) h.setPieceDeadline(piece, (piece - first) * 125);
-        Reference.reachabilityFence(storage);
-        Reference.reachabilityFence(info);
-    }
-    synchronized long verifiedBytes(String id, int index, long offset, long maximum) {
-        var h = handle(id);
-        var info = h.torrentFile();
-        if (info == null || !info.isValid()) return 0;
-        var fs = info.files();
-        long absolute = fs.fileOffset(index) + offset;
-        long available = 0;
-        int pieceLength = info.pieceLength();
-        while (available < maximum && h.havePiece((int) ((absolute + available) / pieceLength))) {
-            available += Math.min(maximum - available, pieceLength - (absolute + available) % pieceLength);
-        }
-        Reference.reachabilityFence(fs);
-        Reference.reachabilityFence(info);
-        return available;
-    }
-
     @Override public void close() {
         checkpoint();
         session.stop();

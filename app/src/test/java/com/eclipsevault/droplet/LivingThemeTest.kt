@@ -46,13 +46,27 @@ class LivingThemeTest {
         assertTrue(phase.advance(2_500f, 2.6f) - firstFasterFrame < .32f)
     }
 
-    @Test fun newInstallationStartsWithLivingThemeAndArtworkOff() {
+    @Test fun missingLegacyAppearanceKeepsTheStandardTheme() {
         val defaults = LivingAppearance.decode("")
         assertFalse(defaults.enabled)
         assertEquals(LivingWallpaper.STATIC, defaults.wallpaper)
         assertEquals(LivingArtwork.OFF, defaults.cards)
         assertFalse(defaults.surfaceCanMove())
         assertFalse(defaults.wallpaperCanMove())
+    }
+
+    @Test fun freshInstallUsesAnimatedDuskAndEverySceneHasADistinctTrajectory() {
+        val starter = LivingAppearance.freshInstall()
+        assertEquals(LivingScene.DUSK, starter.scene)
+        assertEquals(LivingScene.DUSK, starter.palette)
+        assertTrue(starter.wallpaperCanMove())
+        assertTrue(starter.surfaceCanMove())
+        val paths = LivingScene.entries.map { scene ->
+            val setup = starter.copy(sceneId = scene.id)
+            (0..6).map { livingArtworkPosition(setup, it.toFloat()) }
+        }
+        assertEquals(LivingScene.entries.size, paths.distinct().size)
+        assertTrue(paths.all { it.distinct().size > 1 })
     }
 
     @Test fun validatesSceneOverridesAndRetainsIndependentArtworkPreferences() {

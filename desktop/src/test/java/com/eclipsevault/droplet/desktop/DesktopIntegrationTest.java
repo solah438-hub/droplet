@@ -54,16 +54,32 @@ public final class DesktopIntegrationTest {
             assertEquals(2, pairing.devices().size());
             assertEquals(200, firstClient.call("jobs", tokenOne, request).code);
             Reply repeat = secondClient.call("jobs", tokenTwo, request);
-            assertEquals(200, repeat.code);
-            assertEquals(hash, repeat.json.get("id").getAsString());
-            assertEquals("Paused", repeat.json.get("state").getAsString());
+            assertEquals(409, repeat.code);
+            assertFalse(repeat.json.has("id"));
+            assertEquals(200, firstClient.call("jobs", tokenOne, request).code);
+            var secondJobs = secondClient.call("jobs", tokenTwo, null).json;
+            assertEquals("own", secondJobs.get("scope").getAsString());
+            assertEquals(0, secondJobs.getAsJsonArray("jobs").size());
+            String action = "jobs/" + hash + "/action";
+            assertEquals(404, secondClient.call(action, tokenTwo, object(Map.of("action", "resume"))).code);
+            assertEquals(200, firstClient.call(action, tokenOne, object(Map.of("action", "resume"))).code);
+            assertFalse(engine.saved(hash).paused);
+            String secondId = pairing.devices().getLast().id();
+            pairing.setFullQueue(secondId, true);
+            secondJobs = secondClient.call("jobs", tokenTwo, null).json;
+            assertEquals("all", secondJobs.get("scope").getAsString());
+            assertEquals(1, secondJobs.getAsJsonArray("jobs").size());
+            assertEquals(200, secondClient.call(action, tokenTwo, object(Map.of("action", "pause"))).code);
+            assertTrue(engine.saved(hash).paused);
+            pairing.setFullQueue(secondId, false);
+            assertEquals(404, secondClient.call(action, tokenTwo, object(Map.of("action", "stop"))).code);
             assertEquals(1, engine.jobs().size());
             assertEquals(6, engine.files(hash).getFirst().priority());
             assertTrue(engine.saved(hash).sequential);
             assertEquals("Test", engine.saved(hash).category);
             pairing.revoke(pairing.devices().getFirst().id());
             assertEquals(401, firstClient.call("jobs", tokenOne, null).code);
-            assertEquals(1, secondClient.call("jobs", tokenTwo, null).json.getAsJsonArray("jobs").size());
+            assertEquals(0, secondClient.call("jobs", tokenTwo, null).json.getAsJsonArray("jobs").size());
             var wrong = new HashMap<>(second);
             wrong.put("pin", wrong.get("pin").startsWith("a") ? "b" + wrong.get("pin").substring(1) : "a" + wrong.get("pin").substring(1));
             assertThrows(SSLHandshakeException.class, () -> new Phone(wrong).call("jobs", tokenTwo, null));
@@ -72,6 +88,40 @@ public final class DesktopIntegrationTest {
             assertEquals(hash, reopened.jobs().getFirst().id());
             assertEquals("Paused", reopened.jobs().getFirst().state());
             assertEquals("Test Android two", persisted.devices().getFirst().name());
+            assertFalse(persisted.devices().getFirst().fullQueue());
+        }
+    }
+
+    @Test public void stopAffectsTheQueueButKeepsExistingBytes() throws Exception {
+        Path root = files.newFolder().toPath();
+        Path download = root.resolve("fixture.bin");
+        byte[] bytes = "existing downloaded file".getBytes(StandardCharsets.UTF_8);
+        Files.write(download, bytes);
+        byte[] torrent = new TorrentBuilder().path(download.toFile()).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode();
+        try (var engine = new TransferEngine(files.newFolder().toPath(), config(root))) {
+            var job = engine.addForDevice(DesktopAutomation.torrentBytes("Fixture", torrent), "owner", false);
+            assertFalse(engine.controlForDevice(job.id(), "other", false, "stop"));
+            assertTrue(engine.controlForDevice(job.id(), "owner", false, "stop"));
+            assertTrue(engine.jobs().isEmpty());
+            assertArrayEquals(bytes, Files.readAllBytes(download));
+        }
+    }
+
+    @Test public void webViewCanLoadCachedArtworkWithoutBridgeSerialization() throws Exception {
+        Path cache = files.newFolder().toPath();
+        String name = "w342/TestPoster.jpg";
+        String url = "https://image.tmdb.org/t/p/" + name;
+        String digest = HexFormat.of().formatHex(TransferEngine.digest("SHA-256", url.getBytes(StandardCharsets.UTF_8)));
+        var jpeg = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", jpeg);
+        Files.write(cache.resolve("image-" + digest + ".bin"), jpeg.toByteArray());
+        try (var media = new LocalMedia(new DesktopOnline(cache));
+             var client = java.net.http.HttpClient.newHttpClient()) {
+            var request = java.net.http.HttpRequest.newBuilder(URI.create(media.artworkBase() + name)).GET().build();
+            var response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals(200, response.statusCode());
+            assertEquals("image/jpeg", response.headers().firstValue("Content-Type").orElse(""));
+            assertArrayEquals(jpeg.toByteArray(), response.body());
         }
     }
 

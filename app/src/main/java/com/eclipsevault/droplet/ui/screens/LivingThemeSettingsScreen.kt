@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eclipsevault.droplet.ui.theme.*
@@ -35,7 +37,7 @@ fun LivingThemeSettingsScreen(
         TopAppBar(title = { Text("Living Theme") }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") }
         }, actions = {
-            TextButton(onClick = { onApply(draft.validated()) }) { Text("Apply") }
+            FilledTonalButton(onClick = { onApply(draft.validated()) }, enabled = draft != saved) { Text("Apply") }
         })
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding),
@@ -47,12 +49,38 @@ fun LivingThemeSettingsScreen(
                 }
             }
             item {
+                LivingEditorSection("Choose a scene") {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        LivingScene.entries.forEach { scene ->
+                            val selected = draft.enabled && draft.scene == scene
+                            Surface(
+                                onClick = {
+                                    draft = draft.copy(enabled = true, sceneId = scene.id, paletteId = scene.id,
+                                        wallpaper = LivingWallpaper.LIVE)
+                                },
+                                shape = RoundedCornerShape(15.dp),
+                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+                            ) {
+                                Column(Modifier.width(125.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+                                        .background(Brush.linearGradient(listOf(scene.night, scene.secondary, scene.primary))))
+                                    Text(scene.label, style = MaterialTheme.typography.labelLarge)
+                                    if (selected) Text("Previewing", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
                 DropletTheme(themeMode, dynamicColor, draft) {
                     LivingThemeHost(draft, wallpaperVisible = true, preview = true,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 213.dp).clip(RoundedCornerShape(22.dp))) {
                         Column(Modifier.padding(start = 16.dp, top = 15.dp, end = 16.dp, bottom = 31.dp),
                             verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("Preview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(if (draft.enabled) "${draft.scene.label} preview" else "Standard theme preview",
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             val surface = MaterialTheme.colorScheme.surfaceContainer
                             Surface(shape = RoundedCornerShape(16.dp), color = livingSurfaceColor(surface),
                                 contentColor = MaterialTheme.colorScheme.onSurface) {
@@ -78,7 +106,6 @@ fun LivingThemeSettingsScreen(
                 item {
                     LivingEditorSection("Scene & palette") {
                         LivingChoices("Wallpaper", LivingWallpaper.entries, draft.wallpaper, { it.label }) { draft = draft.copy(wallpaper = it) }
-                        LivingChoices("Scene", LivingScene.entries, draft.scene, { it.label }) { draft = draft.copy(sceneId = it.id) }
                         LivingChoices("Palette", LivingScene.entries, draft.palette, { it.label }) { draft = draft.copy(paletteId = it.id) }
                         TextButton(onClick = { draft = draft.copy(paletteId = draft.scene.id) }) { Text("Match palette to scene") }
                     }

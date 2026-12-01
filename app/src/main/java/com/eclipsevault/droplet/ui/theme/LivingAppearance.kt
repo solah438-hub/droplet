@@ -10,7 +10,11 @@ enum class LivingScene(
 ) {
     LAGOON("lagoon", "Lagoon", Color(0xFF40C3D4), Color(0xFF359B9C), Color(0xFFDDAD6D), Color(0xFF0B2337), Color(0xFFE3F6F4)),
     MOONRISE("moonrise", "Moonrise", Color(0xFF8FA6FF), Color(0xFF6B8FC0), Color(0xFFDBC6F1), Color(0xFF191B38), Color(0xFFEAEFFC)),
-    EMBER("ember", "Ember Coast", Color(0xFFED9563), Color(0xFFC46E69), Color(0xFFE8BE65), Color(0xFF321F31), Color(0xFFFFEDE0));
+    EMBER("ember", "Ember Coast", Color(0xFFED9563), Color(0xFFC46E69), Color(0xFFE8BE65), Color(0xFF321F31), Color(0xFFFFEDE0)),
+    DUSK("dusk", "Dusk", Color(0xFFF0ADC6), Color(0xFF8668BD), Color(0xFFF8CEAD), Color(0xFF261D37), Color(0xFFF9E9F2)),
+    EMBER_BLOOM("ember-bloom", "Ember Bloom", Color(0xFFFAB780), Color(0xFFC45970), Color(0xFFFFDB9C), Color(0xFF321B2D), Color(0xFFFCE8E2)),
+    POLAR_GLASS("polar-glass", "Polar Glass", Color(0xFF93E0FB), Color(0xFF5794C9), Color(0xFFCBDFEF), Color(0xFF10263A), Color(0xFFE6F4FB)),
+    SOLAR_ECLIPSE("solar-eclipse", "Solar Eclipse", Color(0xFFE8BF85), Color(0xFF8177C3), Color(0xFFF7D8A9), Color(0xFF24213D), Color(0xFFF1EBF7));
 
     companion object {
         fun fromId(id: String): LivingScene = entries.firstOrNull { it.id == id } ?: LAGOON
@@ -69,6 +73,10 @@ data class LivingAppearance(
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
+        fun freshInstall() = LivingAppearance(
+            enabled = true, sceneId = LivingScene.DUSK.id, paletteId = LivingScene.DUSK.id,
+            wallpaper = LivingWallpaper.LIVE, cards = LivingArtwork.LIVE, panels = LivingArtwork.LIVE
+        )
         fun decode(raw: String): LivingAppearance = runCatching {
             json.decodeFromString<LivingAppearance>(raw).validated()
         }.getOrElse { LivingAppearance() }

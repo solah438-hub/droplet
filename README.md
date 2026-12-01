@@ -54,12 +54,12 @@
 
 <a href="docs/screenshots/desktop-dashboard.png"><img src="docs/screenshots/desktop-dashboard.png" alt="Droplet PC with the transfer queue, progress, and floating torrent detail card"></a>
 
-- **Keep the queue and details in view.** A floating inspector gives you Activity, Files, Episodes, Media, Trackers, Peers, and Pieces. Use right-click actions for a torrent, search result, poster, or file. Transfers have individual state animations with Living Theme enabled.
+- **Keep the queue and details in view.** A floating inspector gives you Activity, Files, Episodes, Media, Trackers, Peers, and Pieces. Right-click a torrent, search result, poster, or file for its actions. Escape closes menus and dialogs, Backspace navigates back outside editable fields, and Delete opens the selected transfer’s removal confirmation.
 - **Search in a list or grid.** Query public sources in parallel, filter size, sort by seeds, size, or title, and inspect files with visible progress. Add Prowlarr or Jackett through a Torznab API endpoint, or use a Stremio or Torrentio manifest to look up torrent-backed streams.
 - **Give each torrent the right folder.** Automatically create category subfolders under the main download folder, or turn that off. Save named destinations for exact local folders or network shares, and choose them when adding or moving a torrent. A Jellyfin library folder can be a saved destination.
-- **Discover on a larger screen.** Browse the featured carousel and collections. Title details, trailers, related picks, seasons, and watchlist actions stay in the same window. Cached TMDB results and artwork are available across restarts. Use **Refresh feed** to request fresh collections.
+- **Discover on a larger screen.** Browse the featured carousel, collections, title details, related picks, seasons, and watchlist. Trailers open in your default browser. Cached TMDB results and artwork are available across restarts. Use **Refresh feed** to request fresh collections. Open torrent media, playlists, and matched subtitles in your installed VLC.
 - **Automate and monitor.** Use opt-in film, classic TV, and open-source games RSS presets or add your own feeds. Preview entries, match releases with rules, import from a watch folder, or use the optional direct-download queue. Review storage and analytics, then export CSV.
-- **Manage Windows transfers from the tray.** Apply laptop battery and AC rules, active hours, speed caps, and idle policies. Continue transfers after closing the main window when tray mode is enabled.
+- **Manage Windows transfers from the tray.** Use the tray button beside the in-app minimize control or opt in to sending Droplet to the tray when closed. Apply laptop battery and AC rules, active hours, speed caps, and idle policies.
 
 <details>
 <summary>Droplet PC Torrent Search</summary>
@@ -74,6 +74,10 @@
 | Connect both devices to the same network. In **Droplet PC → Mobile pairing**, choose the Wi-Fi or Ethernet adapter and select **Allow local network**. Approve the Windows prompt. | Open **Android → Settings → Desktop handoff**. Scan the Windows QR, paste the pairing link, or enter the displayed HTTPS address and a generated access token. | Choose **Send to PC** from a torrent preview or details. It appears while the PC is reachable. Follow its progress from **Desktop handoff** on Android. |
 
 Each phone gets its own revocable credential. QR codes and pairing links are single-use and expire after three minutes. If the PC’s address changes, use **Update PC address** on Android to reconnect with the saved credential. The Windows firewall rule is limited to Droplet PC on TCP 46327 from the local subnet. Guest Wi-Fi, VPN routing, or an existing firewall block can still prevent access.
+
+**Send to PC** is available directly in Android Torrent Search while connected and adds the transfer to the PC queue. The handoff dashboard displays progress and speeds, and lets the phone pause, resume, or stop its transfers. Stopping removes the torrent from the PC queue and keeps downloaded files. The PC owner can give a trusted phone full queue access under **Mobile pairing → Paired devices → Permissions**.
+
+Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview Dusk, Ember Bloom, Polar Glass, or Solar Eclipse before applying it in Living Theme settings.
 
 [Pairing protocol and diagnostics](DESKTOP_HANDOFF.md)
 
@@ -94,7 +98,7 @@ Each phone gets its own revocable credential. QR codes and pairing links are sin
 | **Stremio and Torrentio on Windows** | Enter an add-on URL ending in <code>/manifest.json</code>. Search by IMDb movie ID or episode ID, such as <code>tt1234567:1:2</code>, or start a torrent search from a matched Discover title or episode. Torrent-backed results can be added to the queue. |
 | **RSS on Windows** | Enable the presets you want under **RSS feeds**. Film and classic TV entries use license labels from the Internet Archive. The games feed uses FOSS Torrents. |
 
-[TMDB](https://www.themoviedb.org/) · [Prowlarr](https://wiki.servarr.com/en/prowlarr/search) · [Jackett](https://github.com/Jackett/Jackett) · [Stremio add-on protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md) · [Archive BitTorrents](https://archivesupport.zendesk.com/hc/en-us/articles/360004715251-Archive-BitTorrents) · [FOSS Torrents](https://fosstorrents.com/feed/)
+[TMDB API setup](https://developer.themoviedb.org/docs/getting-started) · [OpenSubtitles API](https://opensubtitles.stoplight.io/docs/opensubtitles-api) · [SubDL API](https://subdl.com/developers) · [Prowlarr](https://wiki.servarr.com/en/prowlarr/search) · [Jackett](https://github.com/Jackett/Jackett) · [Stremio add-on protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md) · [Archive BitTorrents](https://archivesupport.zendesk.com/hc/en-us/articles/360004715251-Archive-BitTorrents) · [FOSS Torrents](https://fosstorrents.com/feed/)
 
 ## Build and verify
 

@@ -129,7 +129,7 @@ fun SettingsHubScreen(
             TopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = livingScreenColor(),
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 ),
@@ -344,12 +344,12 @@ fun ChangelogScreen(onBack: () -> Unit) {
     val older = releases.filter { !it.isCurrent }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         topBar = {
             TopAppBar(
                 title = { Text("Release History", fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = livingScreenColor(),
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 navigationIcon = {
@@ -585,12 +585,12 @@ fun AboutDropletScreen(
 ) {
     val semantic = DropletThemeTokens.semantic
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = livingScreenColor(),
         topBar = {
             TopAppBar(
                 title = { Text("About Droplet", fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = livingScreenColor(),
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 ),
                 navigationIcon = {
