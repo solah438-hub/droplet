@@ -33,18 +33,20 @@ Magnets, torrent search, and the transfer queue work without a TMDB key. On firs
 
 Download `DropletDesktop-<version>-windows-x64.exe` from [the latest GitHub release](https://github.com/solah438-hub/droplet/releases/latest) and run the per-user installer. It bundles its Java runtime and the Windows libtorrent engine. Find updates and release notes under **Settings → Updates**. Droplet verifies the installer’s size and SHA-256 digest against GitHub before offering to open it.
 
-Move between Torrents, Search, Discover, Mobile pairing, and Settings from the sidebar. Select a torrent to open its resizable detail pane. The Windows system tray provides transfer rates and quick pause/resume controls. On a laptop, **Settings → Power** controls AC-only transfers, low-battery pausing, metered limits, active hours, and sleep prevention. Windows playback uses your browser and its supported codecs.
+Use the sidebar to open Transfers, Torrent search, Discover, Mobile pairing, or Settings. Select a torrent to open its resizable detail pane. The Windows system tray provides transfer rates and quick pause/resume controls. On a laptop, **Settings → Power** controls AC-only transfers, low-battery pausing, metered limits, active hours, and sleep prevention. Windows playback uses your browser and its supported codecs.
 
 [Windows feature and verification checklist](docs/desktop-verification.md)
 
 ## Pair Android with Windows
 
 1. Put the phone and PC on the same local network. In Windows Droplet, open **Mobile pairing**, select the PC’s local address, and choose **Show new QR**. If Windows Firewall prompts you, allow the app on the private network.
-2. On Android, open **Settings → Desktop handoff → Scan desktop QR**. Scan the one-use code before it expires. The phone verifies the PC’s encrypted connection against the TLS identity in the code.
+2. On Android, open **Settings → Desktop handoff → Scan desktop QR**. Scan the one-use code before it expires. For manual pairing, copy the **Desktop HTTPS address** and choose **Generate access token** on Windows. Enter both values in Android’s Desktop handoff settings. Either method verifies the PC’s TLS identity.
 3. Open a torrent preview or an existing torrent’s details, then choose **Send to PC**. Android shows the action while the paired desktop is reachable. The PC uses its own folders and queue and receives the selected priorities and category.
 4. Follow transfer progress in Android’s **Desktop handoff** dashboard. To connect another phone, generate a new QR. Each phone receives its own credential and can be revoked independently in Windows.
 
 Manual pairing to third-party HTTPS servers remains available. [API contract and integration checks](DESKTOP_HANDOFF.md)
+
+Discover opens movie and series details inside the Windows app. Use the featured carousel, collection rows, movie and TV filters, title search, and watchlist to browse. The trailer panel includes an Open in YouTube fallback.
 
 ## Screenshots
 
@@ -163,7 +165,7 @@ To test and package the Windows client, put the WiX 3 `candle.exe` and `light.ex
 ```
 
 Use `:desktop:installDist` for a development launcher or `:desktop:run` to launch from Gradle. The generated installer is in `desktop/build/installer/`.
-On a machine with limited system-drive space, set `TEMP` and `TMP` to a folder on the build drive and pass `-PdropletDesktopBuildDir=D:/DropletBuild/desktop` to redirect the Windows build output.
+On a machine with limited system-drive space, put the source checkout, Gradle user home, project cache, and temporary folder on the build drive. Android’s build output must be on the same drive as its source. Use the optional `dropletAndroidBuildDir` and `dropletDesktopBuildDir` Gradle properties to choose output directories.
 
 <details>
 <summary>Publish a signed release</summary>
@@ -177,6 +179,6 @@ On a machine with limited system-drive space, set `TEMP` and `TMP` to a folder o
 
 ---
 
-Created by **Ahmed Solah**. Android uses Kotlin, Jetpack Compose, Room, and DataStore. Windows uses Java and Swing. Both use libtorrent4j.
+Created by **Ahmed Solah**. Android uses Kotlin, Jetpack Compose, Room, and DataStore. Windows uses JavaFX with a locally bundled interface. Both use libtorrent4j.
 
 [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/solah438-hub/droplet/issues)

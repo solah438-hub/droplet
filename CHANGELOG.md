@@ -3,6 +3,13 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.11.1] - 2026-12-01 — Vaavu Patch 1
+
+- Improved Android scanning with a standards-based QR decoder and a larger Windows pairing code.
+- Added manual Windows pairing with a copyable HTTPS address and a per-device access token.
+- Rebuilt the Windows interface, including the transfer inspector, torrent search, settings, utilities, and in-window Discover title details.
+- Used the Android Droplet icon for the Windows app and installer.
+
 ## [1.11.0] - 2026-12-01 — Vaavu
 
 - Introduced Droplet for Windows x64 with a native libtorrent engine, desktop transfer dashboard, and in-app GitHub updates.

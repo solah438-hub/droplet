@@ -4,6 +4,7 @@ import com.google.gson.JsonParseException;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsServer;
@@ -52,6 +53,7 @@ final class MobilePairing implements AutoCloseable {
     record Device(String id, String name, String hash, String pairedAt) {
         @Override public String toString() { return name + "  ·  " + pairedAt.substring(0, 10); }
     }
+    record ManualCredentials(String address, String accessToken) {}
 
     MobilePairing(Path data, TransferEngine engine) throws IOException {
         this.data = data;
@@ -75,14 +77,22 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized String payload() {
-        if (server == null) throw new IllegalStateException("Start local pairing first");
-        var address = server.getAddress();
-        String url = "https://" + address.getAddress().getHostAddress() + ":" + address.getPort() + "/";
         tickets.clear();
         String ticket = randomSecret();
         tickets.put(secretHash(ticket), Instant.now().plusSeconds(180));
-        return "droplet://desktop?v=2&url=" + URLEncoder.encode(url, StandardCharsets.UTF_8) +
+        return "droplet://desktop?v=2&url=" + URLEncoder.encode(address(), StandardCharsets.UTF_8) +
             "&ticket=" + ticket + "&pin=" + pin;
+    }
+
+    synchronized String address() {
+        if (server == null) throw new IllegalStateException("Start local pairing first");
+        var bound = server.getAddress();
+        return "https://" + bound.getAddress().getHostAddress() + ":" + bound.getPort() + "/";
+    }
+
+    synchronized ManualCredentials manualCredentials(String name) throws IOException {
+        String address = address();
+        return new ManualCredentials(address, "droplet-pc." + pin + "." + createDevice(name));
     }
 
     synchronized List<Device> devices() { return List.copyOf(devices.values()); }
@@ -116,6 +126,12 @@ final class MobilePairing implements AutoCloseable {
         String ticketHash = secretHash(ticket);
         Instant expires = tickets.get(ticketHash);
         if (expires == null || expires.isBefore(Instant.now())) return null;
+        String token = createDevice(applicant);
+        tickets.remove(ticketHash);
+        return token;
+    }
+
+    private String createDevice(String applicant) throws IOException {
         if (devices.size() >= 64) throw new IOException("Revoke an old device before adding another");
         String token = randomSecret();
         String id = UUID.randomUUID().toString();
@@ -125,7 +141,6 @@ final class MobilePairing implements AutoCloseable {
         devices.put(id, device);
         try { saveDevices(); }
         catch (IOException failure) { devices.remove(id); throw failure; }
-        tickets.remove(ticketHash);
         return token;
     }
 
@@ -277,10 +292,11 @@ final class MobilePairing implements AutoCloseable {
     }
 
     static BufferedImage qr(String payload) throws Exception {
-        var matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 320, 320, Map.of(EncodeHintType.MARGIN, 4));
+        var matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 420, 420,
+            Map.of(EncodeHintType.MARGIN, 5, EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M));
         var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < matrix.getHeight(); y++) for (int x = 0; x < matrix.getWidth(); x++) {
-            image.setRGB(x, y, matrix.get(x, y) ? 0x0B1429 : 0xFFFFFF);
+            image.setRGB(x, y, matrix.get(x, y) ? 0x000000 : 0xFFFFFF);
         }
         return image;
     }

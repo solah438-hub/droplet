@@ -1,0 +1,312 @@
+package com.eclipsevault.droplet.desktop;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.concurrent.Worker;
+import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.image.Image;
+import javafx.scene.image.WritableImage;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.TransferMode;
+import javafx.scene.web.WebView;
+import javafx.stage.DirectoryChooser;
+import javafx.stage.FileChooser;
+import javafx.stage.Stage;
+import javafx.util.Duration;
+import netscape.javascript.JSObject;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.*;
+
+public final class ModernDesktop {
+    private ModernDesktop() {}
+
+    public static void main(String[] args) {
+        Application.launch(DropletWindow.class, args);
+    }
+
+    public static final class DropletWindow extends Application {
+        private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
+        private DesktopSession session;
+        private DesktopActivation activation;
+        private Stage window;
+        private WebView view;
+        private JSObject page;
+        private Bridge bridge;
+        private TrayIcon tray;
+        private boolean ready;
+        private Path capture;
+        private Path smokeReport;
+        private List<String> incoming = List.of();
+        private String previewPage = "transfers";
+        private boolean closing;
+
+        @Override public void start(Stage stage) {
+            window = stage;
+            try {
+                List<String> params = getParameters().getRaw();
+                String local = System.getenv("LOCALAPPDATA");
+                Path location = (local == null || local.isBlank() ? Path.of(System.getProperty("user.home")) : Path.of(local))
+                    .resolve("DropletDesktop");
+                var preview = params.stream().filter(arg -> arg.startsWith("--preview=")).findFirst();
+                if (preview.isPresent()) {
+                    capture = Path.of(preview.get().substring("--preview=".length())).toAbsolutePath();
+                    previewPage = params.stream().filter(arg -> arg.startsWith("--page=")).map(arg -> arg.substring(7))
+                        .findFirst().orElse("transfers");
+                    if (previewPage.equals("smoke")) smokeReport = capture.resolveSibling("desktop-ui-smoke.json");
+                    location = Files.createTempDirectory("droplet-preview-");
+                }
+                incoming = params.stream().filter(arg -> !arg.startsWith("--")).toList();
+                if (capture == null && DesktopActivation.forward(location.resolve("activation.json"), incoming.toArray(String[]::new))) {
+                    Platform.exit();
+                    return;
+                }
+                session = new DesktopSession(location, this::showNotification);
+                if (capture == null) {
+                    activation = new DesktopActivation(location.resolve("activation.json"), paths ->
+                        Platform.runLater(() -> { window.show(); window.toFront(); openSources(List.of(paths)); }));
+                }
+                Platform.setImplicitExit(false);
+                configureWebView();
+                stage.setTitle("Droplet");
+                stage.getIcons().add(new Image(Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png"))));
+                stage.setScene(new Scene(view, capture == null ? 1310 : 1336, capture == null ? 810 : 812));
+                stage.setMinWidth(820);
+                stage.setMinHeight(590);
+                stage.setOnCloseRequest(event -> {
+                    event.consume();
+                    if (session.closeToTray() && tray != null && capture == null) stage.hide();
+                    else shutdown();
+                });
+                if (capture == null) setupTray();
+                if (!params.contains("--background") || tray == null) stage.show();
+                var tick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.seconds(4), event -> {
+                    if (session.idleExit() && !window.isShowing()) shutdown();
+                    else if (tray != null) tray.setToolTip(session.trayText());
+                }));
+                tick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+                tick.play();
+            } catch (Throwable failure) {
+                var alert = new Alert(Alert.AlertType.ERROR, TransferEngine.friendly(failure));
+                alert.setTitle("Droplet could not start");
+                alert.showAndWait();
+                shutdown();
+            }
+        }
+
+        private void configureWebView() throws IOException {
+            view = new WebView();
+            view.setContextMenuEnabled(false);
+            var engine = view.getEngine();
+            bridge = new Bridge();
+            final String icon;
+            try (var stream = Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png"))) {
+                icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(stream.readAllBytes());
+            }
+            String html = resource("index.html").replace("/*DROPLET_STYLE*/", resource("app.css"))
+                .replace("/*DROPLET_SCRIPT*/", resource("app.js") + "\n" + resource("transfers.js") + "\n" +
+                    resource("discover.js") + "\n" + resource("tools.js") + "\n" + resource("preview.js"))
+                .replace("@DROPLET_ICON@", icon);
+            engine.setCreatePopupHandler(features -> null);
+            engine.getLoadWorker().stateProperty().addListener((state, previous, next) -> {
+                if (next == Worker.State.SUCCEEDED && !ready) {
+                    ready = true;
+                    page = (JSObject) engine.executeScript("window");
+                    page.setMember("dropletBackend", bridge);
+                    try { page.call("dropletStart", capture == null ? "" : previewPage); }
+                    catch (RuntimeException failed) {
+                        System.err.println("Droplet window could not start: " + failed + " / " +
+                            engine.executeScript("String(window.dropletUiError || '')"));
+                    }
+                    if (!incoming.isEmpty()) { openSources(incoming); incoming = List.of(); }
+                    if (capture != null && smokeReport == null) {
+                        var pause = new javafx.animation.PauseTransition(Duration.seconds(1.6));
+                        pause.setOnFinished(event -> capture()); pause.play();
+                    } else if (smokeReport != null) {
+                        var watchdog = new javafx.animation.PauseTransition(Duration.seconds(22));
+                        watchdog.setOnFinished(event -> { if (!closing) shutdown(); });
+                        watchdog.play();
+                    }
+                }
+            });
+            view.setOnDragOver(event -> {
+                if (event.getDragboard().hasFiles() || event.getDragboard().hasString()) event.acceptTransferModes(TransferMode.COPY);
+                event.consume();
+            });
+            view.setOnDragDropped(event -> {
+                var drag = event.getDragboard();
+                if (drag.hasFiles()) openSources(drag.getFiles().stream().map(java.io.File::getAbsolutePath).toList());
+                else if (drag.hasString()) openSources(drag.getString().lines().filter(s -> !s.isBlank()).toList());
+                event.setDropCompleted(drag.hasFiles() || drag.hasString());
+                event.consume();
+            });
+            view.setOnKeyPressed(event -> {
+                if (page == null) return;
+                if (event.isShortcutDown() && event.getCode() == KeyCode.O) { page.call("dropletOpen"); event.consume(); }
+                if (event.getCode() == KeyCode.F5) { page.call("dropletRefresh"); event.consume(); }
+            });
+            engine.loadContent(html);
+        }
+
+        private void openSources(List<String> sources) {
+            if (closing || sources.isEmpty()) return;
+            if (page == null) { incoming = sources; return; }
+            page.call("dropletActivate", DesktopFiles.JSON.toJson(sources));
+        }
+
+        public final class Bridge {
+            public void report(String json) {
+                if (smokeReport == null || closing || json == null || json.length() > 65536) return;
+                Platform.runLater(() -> {
+                    try { Files.writeString(smokeReport, json, StandardCharsets.UTF_8); }
+                    catch (IOException failure) { System.err.println(TransferEngine.friendly(failure)); }
+                    capture();
+                });
+            }
+            public void request(String sequence, String action, String json) {
+                if (closing || sequence == null || !sequence.matches("[0-9]{1,12}") ||
+                    action == null || !action.matches("[A-Za-z]{1,32}") || json == null || json.length() > 262_144) return;
+                final JsonObject payload;
+                try { payload = JsonParser.parseString(json).getAsJsonObject(); }
+                catch (RuntimeException invalid) { reply(sequence, false, "Invalid Droplet request"); return; }
+                if (Set.of("picker", "copy", "clipboard", "minimize", "quit").contains(action)) {
+                    dispatchWindow(sequence, action, payload);
+                    return;
+                }
+                workers.execute(() -> {
+                    try {
+                        var result = session.command(action, payload);
+                        Platform.runLater(() -> {
+                            reply(sequence, true, result);
+                            if (action.equals("updateInstall")) shutdown();
+                        });
+                    } catch (Exception rejected) {
+                        Platform.runLater(() -> reply(sequence, false, TransferEngine.friendly(rejected)));
+                    }
+                });
+            }
+        }
+
+        private void dispatchWindow(String sequence, String action, JsonObject input) {
+            Platform.runLater(() -> {
+                try {
+                    switch (action) {
+                        case "picker" -> reply(sequence, true, picker(input));
+                        case "copy" -> {
+                            var clipboard = new ClipboardContent();
+                            clipboard.putString(DesktopSession.s(input,"text"));
+                            Clipboard.getSystemClipboard().setContent(clipboard);
+                            reply(sequence, true, true);
+                        }
+                        case "clipboard" -> reply(sequence, true, Clipboard.getSystemClipboard().getString());
+                        case "minimize" -> { window.setIconified(true); reply(sequence, true, true); }
+                        case "quit" -> shutdown();
+                    }
+                } catch (RuntimeException failure) { reply(sequence, false, TransferEngine.friendly(failure)); }
+            });
+        }
+
+        private String picker(JsonObject input) {
+            String kind = DesktopSession.s(input,"kind");
+            if (kind.equals("folder")) {
+                var picker = new DirectoryChooser();
+                picker.setTitle("Choose a folder");
+                var file = picker.showDialog(window);
+                return file == null ? "" : file.getAbsolutePath();
+            }
+            var picker = new FileChooser();
+            switch (kind) {
+                case "torrent" -> picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("Torrent files", "*.torrent"));
+                case "qr" -> picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp"));
+                case "backup", "saveBackup" -> picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("Droplet JSON backup", "*.json"));
+                case "filter" -> picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("IP filter", "*.txt", "*.dat", "*.p2p"));
+                case "saveTorrent" -> picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("Torrent file", "*.torrent"));
+                case "saveCsv" -> picker.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
+            }
+            String label = DesktopSession.s(input,"name");
+            if (!label.isBlank()) picker.setInitialFileName(label);
+            var choice = kind.startsWith("save") ? picker.showSaveDialog(window) : picker.showOpenDialog(window);
+            return choice == null ? "" : choice.getAbsolutePath();
+        }
+
+        private void reply(String sequence, boolean ok, Object data) {
+            if (page == null || closing) return;
+            page.call("dropletAnswer", sequence, ok, DesktopFiles.JSON.toJson(data));
+        }
+
+        private void setupTray() {
+            if (!SystemTray.isSupported()) return;
+            try (var input = ModernDesktop.class.getResourceAsStream("/droplet.png")) {
+                var icon = javax.imageio.ImageIO.read(input);
+                var menu = new PopupMenu();
+                attach(menu, "Open Droplet", () -> { window.show(); window.toFront(); });
+                attach(menu, "Mobile pairing", () -> { window.show(); if (page != null) page.call("dropletNavigate", "pairing"); });
+                attach(menu, "Pause all", () -> trayAction("pause"));
+                attach(menu, "Resume all", () -> trayAction("resume"));
+                attach(menu, "Quit", this::shutdown);
+                tray = new TrayIcon(icon, "Droplet", menu);
+                tray.setImageAutoSize(true);
+                tray.addActionListener(event -> Platform.runLater(() -> { window.show(); window.toFront(); }));
+                SystemTray.getSystemTray().add(tray);
+            } catch (Exception failure) { tray = null; }
+        }
+        private void trayAction(String action) {
+            var payload = new JsonObject();
+            payload.addProperty("operation", action); payload.addProperty("all", true);
+            workers.execute(() -> {
+                try { session.command("transfer", payload); }
+                catch (Exception failure) { showNotification("Droplet", TransferEngine.friendly(failure)); }
+            });
+        }
+        private static void attach(PopupMenu menu, String name, Runnable task) {
+            var item = new MenuItem(name); item.addActionListener(event -> Platform.runLater(task)); menu.add(item);
+        }
+        private void showNotification(String title, String body) {
+            if (tray != null) tray.displayMessage(title, body, TrayIcon.MessageType.INFO);
+        }
+
+        private void capture() {
+            try {
+                String error = String.valueOf(view.getEngine().executeScript("window.dropletUiError || ''"));
+                if (!error.isBlank()) System.err.println("Droplet window: " + error);
+                WritableImage image = view.snapshot(null, null);
+                int width = (int) image.getWidth(), height = (int) image.getHeight();
+                var output = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+                var pixels = image.getPixelReader();
+                for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) output.setRGB(x, y, pixels.getArgb(x, y));
+                Files.createDirectories(capture.getParent());
+                javax.imageio.ImageIO.write(output, "PNG", capture.toFile());
+            } catch (Exception failure) { System.err.println(TransferEngine.friendly(failure)); }
+            shutdown();
+        }
+
+        private void shutdown() {
+            if (closing) return;
+            closing = true;
+            if (tray != null) SystemTray.getSystemTray().remove(tray);
+            if (activation != null) activation.close();
+            workers.shutdownNow();
+            if (session != null) session.close();
+            if (window != null) window.hide();
+            Platform.exit();
+        }
+        @Override public void stop() { shutdown(); }
+    }
+
+    private static String resource(String name) throws IOException {
+        try (var input = ModernDesktop.class.getResourceAsStream("/window/" + name)) {
+            if (input == null) throw new IOException("Missing Droplet interface resource: " + name);
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+}

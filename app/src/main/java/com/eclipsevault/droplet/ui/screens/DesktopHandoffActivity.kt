@@ -138,7 +138,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                             Text("Connect a desktop or NAS", style = MaterialTheme.typography.headlineSmall)
                             Text("Open Mobile pairing in Droplet for Windows, then scan its QR code on the same network.")
                             Button(onClick = { scanPairingCode = true }, enabled = !busy) { Text("Scan desktop QR") }
-                            Text("For a compatible server with trusted HTTPS, enter its address and token.")
+                            Text("For manual pairing, copy the desktop HTTPS address and the full access token from the PC.")
                             OutlinedTextField(
                                 address, { address = it }, label = { Text("Desktop HTTPS address") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -157,10 +157,13 @@ class DesktopHandoffActivity : ComponentActivity() {
                     }
                 }
                 if (scanPairingCode) {
-                    QrScannerDialog(onQrDecoded = { payload ->
-                        scanPairingCode = false
-                        connect(payload)
-                    }, onDismiss = { scanPairingCode = false })
+                    QrScannerDialog(
+                        onQrDecoded = { payload -> scanPairingCode = false; connect(payload) },
+                        onDismiss = { scanPairingCode = false },
+                        title = "Scan desktop pairing code",
+                        instruction = "Fill the camera preview with the QR code in Droplet for Windows.",
+                        accepts = { it.startsWith("droplet://desktop?", ignoreCase = false) }
+                    )
                 }
             }
         }

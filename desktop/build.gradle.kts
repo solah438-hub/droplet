@@ -11,7 +11,7 @@ java {
 }
 
 application {
-    mainClass.set("com.eclipsevault.droplet.desktop.DropletDesktop")
+    mainClass.set("com.eclipsevault.droplet.desktop.ModernDesktop")
     applicationName = "DropletDesktop"
 }
 
@@ -22,8 +22,14 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.83")
     implementation("net.java.dev.jna:jna:5.17.0")
-    implementation("com.formdev:flatlaf:3.7")
+    for (module in listOf("base", "graphics", "controls", "media", "web")) {
+        implementation("org.openjfx:javafx-$module:21.0.13:win")
+    }
     testImplementation(libs.junit)
+}
+
+tasks.processResources {
+    from(rootProject.file("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")) { rename("ic_launcher.png", "droplet.png") }
 }
 
 tasks.register<Exec>("packageWindows") {
@@ -37,14 +43,17 @@ tasks.register<Exec>("packageWindows") {
     outputs.dir(outputDir)
     val packageVersion = project.version.toString()
     val association = layout.projectDirectory.file("packaging/torrent.properties").asFile
+    val icon = layout.projectDirectory.file("packaging/droplet.ico").asFile
     inputs.file(association)
+    inputs.file(icon)
     executable = tools.get().metadata.installationPath.file("bin/jpackage.exe").asFile.absolutePath
     args(
         "--type", "exe", "--name", "DropletDesktop", "--app-version", packageVersion,
         "--input", installDir.get().asFile.absolutePath, "--dest", outputDir.get().asFile.absolutePath,
         "--main-jar", tasks.jar.get().archiveFileName.get(),
         "--main-class", application.mainClass.get(), "--vendor", "Ahmed Solah",
-        "--add-modules", "java.desktop,java.net.http,jdk.httpserver,java.logging,jdk.crypto.ec,java.xml,jdk.unsupported",
+        "--add-modules", "java.desktop,java.net.http,jdk.httpserver,java.logging,jdk.crypto.ec,java.xml,jdk.unsupported,jdk.jsobject,java.management,java.scripting,java.naming,jdk.xml.dom",
+        "--icon", icon.absolutePath,
         "--win-per-user-install", "--win-menu", "--win-shortcut",
         "--file-associations", association.absolutePath,
         "--win-upgrade-uuid", "ef591570-b50d-4674-b283-c531a19c925f"

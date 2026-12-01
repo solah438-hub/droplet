@@ -17,6 +17,10 @@ droplet://desktop?v=2&url=<URL-encoded-HTTPS-base>&ticket=<one-use-ticket>&pin=<
 
 ## Manual pairing
 
+In Droplet for Windows, open **Mobile pairing**, choose the PC’s private address, and generate an access token for the intended device. Copy the HTTPS address and the complete token to Android. The Windows manual token has the form **droplet-pc.\<pin\>.\<token\>**. Android uses the pin during TLS verification and sends only the token as the bearer credential. Manual credentials appear in the same individually revocable device list as QR enrollments.
+
+### Compatible third-party servers
+
 Expose a base URL such as `https://downloads.example.net/` and give the user a revocable, high-entropy access token. The Android app appends `api/v1/jobs` to the base URL. A base path such as `https://example.net/droplet/` is supported. Serve the API without redirects using a TLS certificate trusted by Android.
 
 Requests have `Accept: application/json` and `Authorization: Bearer <token>`. A successful `GET` completes pairing. Android encrypts the token with Android Keystore before storing it.
@@ -69,4 +73,5 @@ Return 401 for an invalid token, 403 for a token without access, and 400 for inv
 - Submit the same torrent twice. Confirm the job ID stays the same.
 - Change a job's progress on the desktop and confirm the Android list refreshes.
 - Pair two phones with different QR codes. Reuse the same code and verify that enrollment is rejected.
+- Generate a Windows manual token. Verify that Android accepts the complete address and token and rejects an altered pin.
 - Revoke one phone and verify that the other still reaches the transfer queue. Confirm that Android hides **Send to PC** when reachability fails.

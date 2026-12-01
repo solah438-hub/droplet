@@ -80,6 +80,9 @@ class DesktopHandoff(context: Context) {
 
     suspend fun pairFromQr(payload: String): List<DesktopJob> {
         val uri = Uri.parse(payload.trim())
+        require(uri.isHierarchical && uri.scheme == "droplet" && uri.authority == "desktop") {
+            "Scan the pairing QR code shown in Droplet for Windows"
+        }
         val version = uri.getQueryParameter("v")
         val secretField = if (version == "2") "ticket" else "token"
         require(uri.scheme == "droplet" && uri.authority == "desktop" &&
@@ -105,13 +108,16 @@ class DesktopHandoff(context: Context) {
 
     suspend fun pair(server: String, token: String, pin: String? = null): List<DesktopJob> = withContext(Dispatchers.IO) {
         val endpoint = parseAddress(server)
-        require(token.length in 16..512 && token.all { it.code in 33..126 }) { "Enter the access token from your desktop app" }
-        val jobs = listJobs(endpoint, token, pin)
+        val (accessToken, identity) = if (pin == null) parseManualDesktopCredential(token) else token.trim() to pin
+        require(accessToken.length in 16..512 && accessToken.all { it.code in 33..126 }) {
+            "Enter the access token from your desktop app"
+        }
+        val jobs = listJobs(endpoint, accessToken, identity)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
-        val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(token.toByteArray()), Base64.NO_WRAP)
+        val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(accessToken.toByteArray()), Base64.NO_WRAP)
         check(prefs.edit().putString("endpoint", endpoint.toString()).putString("token", sealed)
-            .putString("pin", pin).commit()) {
+            .putString("pin", identity).commit()) {
             "Could not save the desktop pairing"
         }
         _connected.value = true
@@ -223,4 +229,15 @@ class DesktopHandoff(context: Context) {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val KEY_ALIAS = "droplet_desktop_token"
     }
+}
+
+internal fun parseManualDesktopCredential(value: String): Pair<String, String?> {
+    val token = value.trim()
+    if (!token.startsWith("droplet-pc.")) return token to null
+    val parts = token.split('.')
+    val component = Regex("[A-Za-z0-9_-]{43}")
+    require(parts.size == 3 && component.matches(parts[1]) && component.matches(parts[2])) {
+        "Copy the complete access token from Droplet for Windows"
+    }
+    return parts[2] to parts[1]
 }

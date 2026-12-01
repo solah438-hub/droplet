@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
@@ -65,6 +67,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.eclipsevault.droplet.core.qr.QrCodeCodec
+import com.eclipsevault.droplet.core.qr.QrFrameDecoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -147,7 +150,10 @@ fun QrShareDialog(
 @Composable
 fun QrScannerDialog(
     onQrDecoded: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = "Scan magnet QR",
+    instruction: String = "Point the camera at a magnet QR code or choose an image.",
+    accepts: (String) -> Boolean = { true }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -158,7 +164,10 @@ fun QrScannerDialog(
                 PackageManager.PERMISSION_GRANTED
         )
     }
-    var statusText by remember { mutableStateOf("Point camera at a magnet QR code or scan a QR image") }
+    var statusText by remember(instruction) { mutableStateOf(instruction) }
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    val decodedOnce = remember { AtomicBoolean(false) }
+    val camera = remember { QrCameraUseCases() }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -173,15 +182,25 @@ fun QrScannerDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val decoded = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }?.let { bmp -> QrCodeCodec.decodeFromBitmap(bmp) }
-            }.getOrNull()
-            if (!decoded.isNullOrBlank()) {
-                onQrDecoded(decoded)
-            } else {
-                statusText = "No readable QR code detected in the selected image."
+            executor.execute {
+                val decoded = runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 1800) inSampleSize *= 2
+                    }
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                        ?.let { bmp -> QrFrameDecoder().decode(bmp) }
+                }.getOrNull()
+                ContextCompat.getMainExecutor(context).execute deliver@{
+                    if (camera.closed) return@deliver
+                    if (!decoded.isNullOrBlank() && accepts(decoded)) {
+                        if (decodedOnce.compareAndSet(false, true)) onQrDecoded(decoded)
+                    } else {
+                        statusText = "No matching QR code was found in the image."
+                    }
+                }
             }
         }
     }
@@ -192,18 +211,16 @@ fun QrScannerDialog(
         }
     }
 
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    val decodedOnce = remember { AtomicBoolean(false) }
-
     DisposableEffect(Unit) {
         onDispose {
-            executor.shutdown()
+            camera.close()
+            executor.shutdownNow()
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Scan Magnet QR", fontWeight = FontWeight.Bold) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -220,8 +237,10 @@ fun QrScannerDialog(
                         AndroidView(
                             factory = { ctx ->
                                 val previewView = PreviewView(ctx)
+                                previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                                 cameraProviderFuture.addListener({
+                                    if (camera.closed) return@addListener
                                     val provider = runCatching { cameraProviderFuture.get() }.getOrNull()
                                         ?: return@addListener
                                     val preview = Preview.Builder().build().apply {
@@ -229,7 +248,12 @@ fun QrScannerDialog(
                                     }
                                     val analyzer = ImageAnalysis.Builder()
                                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
+                                            ResolutionStrategy(android.util.Size(1280, 720),
+                                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                                        ).build())
                                         .build()
+                                    val decoder = QrFrameDecoder()
                                     analyzer.setAnalyzer(executor) { imageProxy ->
                                         try {
                                             if (decodedOnce.get()) return@setAnalyzer
@@ -251,25 +275,29 @@ fun QrScannerDialog(
                                                     System.arraycopy(rowBuf, 0, yBytes, r * width, minOf(width, toRead))
                                                 }
                                             }
-                                            val decoded = QrCodeCodec.decodeFromGrayscale(yBytes, width, height)
-                                            if (!decoded.isNullOrBlank() && decodedOnce.compareAndSet(false, true)) {
+                                            val decoded = decoder.decode(yBytes, width, height)
+                                            if (!decoded.isNullOrBlank() && accepts(decoded) && decodedOnce.compareAndSet(false, true)) {
                                                 ContextCompat.getMainExecutor(ctx).execute {
-                                                    onQrDecoded(decoded)
+                                                    if (!camera.closed) onQrDecoded(decoded)
                                                 }
                                             }
+                                        } catch (_: java.nio.BufferUnderflowException) {
+                                            // Some camera frames are truncated during start-up or teardown.
                                         } finally {
                                             imageProxy.close()
                                         }
                                     }
                                     runCatching {
-                                        provider.unbindAll()
                                         provider.bindToLifecycle(
                                             lifecycleOwner,
                                             CameraSelector.DEFAULT_BACK_CAMERA,
                                             preview,
                                             analyzer
                                         )
-                                    }
+                                        camera.provider = provider
+                                        camera.preview = preview
+                                        camera.analysis = analyzer
+                                    }.onFailure { statusText = "Could not start the camera. You can still choose a QR image." }
                                 }, ContextCompat.getMainExecutor(ctx))
                                 previewView
                             },
@@ -329,4 +357,19 @@ fun QrScannerDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+private class QrCameraUseCases {
+    var provider: ProcessCameraProvider? = null
+    var preview: Preview? = null
+    var analysis: ImageAnalysis? = null
+    var closed = false
+        private set
+
+    fun close() {
+        closed = true
+        analysis?.clearAnalyzer()
+        val useCases = listOfNotNull(preview, analysis)
+        if (useCases.isNotEmpty()) provider?.unbind(*useCases.toTypedArray())
+    }
 }

@@ -1,5 +1,8 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
+val relocatedAndroidBuild = providers.gradleProperty("dropletAndroidBuildDir").orNull
+val relocatedRobolectric = providers.gradleProperty("dropletRobolectricRepository").orNull
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -7,6 +10,11 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+}
+
+relocatedAndroidBuild?.let { layout.buildDirectory.set(file(it)) }
+tasks.withType<Test>().configureEach {
+    relocatedRobolectric?.let { systemProperty("maven.repo.local", it) }
 }
 
 android {
@@ -17,8 +25,8 @@ android {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 26
-    versionName = "1.11.0"
+    versionCode = 27
+    versionName = "1.11.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -130,6 +138,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
+  implementation("com.google.zxing:core:3.5.3")
   implementation(libs.libtorrent4j)
   implementation(libs.libtorrent4j.android.arm64)
   implementation(libs.libtorrent4j.android.arm)

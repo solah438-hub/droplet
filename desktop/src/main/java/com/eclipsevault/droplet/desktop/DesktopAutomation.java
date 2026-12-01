@@ -14,11 +14,7 @@ final class DesktopAutomation implements AutoCloseable {
     record Usage(String date, long unmeteredDown, long unmeteredUp, long meteredDown, long meteredUp) {
         long metered() { return meteredDown + meteredUp; }
     }
-    record Direct(String id, String url, String name, String destination, long bytes, long total, String state) {
-        @Override public String toString() {
-            return name + " · " + state + " · " + DesktopUi.size(bytes) + (total > 0 ? " / " + DesktopUi.size(total) : "");
-        }
-    }
+    record Direct(String id, String url, String name, String destination, long bytes, long total, String state) {}
     record Backup(DesktopSettings settings, List<TransferEngine.Saved> torrents) {}
     private final Map<String, Usage> usage = new LinkedHashMap<>();
     private final Map<String, Direct> direct = new LinkedHashMap<>();

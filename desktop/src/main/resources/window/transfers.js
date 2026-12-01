@@ -1,0 +1,432 @@
+const transferState = {tab:'Activity', files:[], pieceOffset:0, filters:{query:'', state:'All states', category:'All categories'}, detail:null, history:[]};
+let inspectedInput = null;
+let inspectorGeneration = 0;
+const job = () => ui.jobs.find(item => item.id === ui.selected);
+const badge = state => '<span class="status ' + (state === 'Downloading' || state === 'Fetching metadata' ? 'live'
+  : state === 'Complete' || state === 'Seeding' ? 'done' : state === 'Error' ? 'error' : '') + '">' + e(state) + '</span>';
+const bar = amount => '<div class="progress"><i style="width:' + percent(amount) + '%"></i></div>';
+const metric = (name,value,arrow = '') => '<div class="metric"><label>' + e(name) +
+  '</label><strong>' + (arrow ? '<em>' + e(arrow) + '</em>' : '') + e(value) + '</strong></div>';
+
+function showTransfers() {
+  top('Transfers','Monitor and manage the local queue',btn('Create torrent','createDialog','ghost','plus') +
+    btn('Add torrent','addDialog','primary','plus'));
+  const filters = transferState.filters;
+  const categories = Array.from(new Set([...(ui.prefs.options.categories || []),...ui.jobs.map(item => item.category).filter(Boolean)]));
+  page('<div id="transfer-metrics" class="stats"></div><div id="clipboard-banner"></div>' +
+    '<div class="toolbar">' + fieldSearch('queue-query','Find a torrent',filters.query) +
+    '<select id="queue-state" aria-label="Torrent state">' + options(['All states','Downloading','Seeding','Complete','Paused','Paused by rule','Queued','Checking','Fetching metadata','Error'],filters.state) +
+    '</select><select id="queue-category" aria-label="Category">' + options(['All categories',...categories],filters.category) +
+    '</select>' + iconBtn('Pause all','pauseAll','pause') + iconBtn('Resume all','resumeAll','play') +
+    '<span id="selection-tools"></span></div><div id="transfer-split" class="split no-inspector"><section class="panel queue-list ' +
+    (ui.prefs.compact ? 'compact' : '') + '">' +
+    '<div class="queue-head"><span>Torrent</span><span>Status</span><span>Progress</span><span class="queue-rate">Transfer rate</span></div>' +
+    '<div id="queue-rows" aria-label="Torrent queue"></div></section><button id="split-handle" class="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize transfer inspector"></button><section id="inspector" class="panel inspector" hidden></section></div>');
+  $('#queue-query').oninput = event => { filters.query = event.target.value; updateQueue(false); };
+  $('#queue-state').onchange = event => { filters.state = event.target.value; updateQueue(false); };
+  $('#queue-category').onchange = event => { filters.category = event.target.value; updateQueue(false); };
+  enableSplitResize();
+  updateQueue();
+  if (job()) renderInspector();
+}
+function enableSplitResize() {
+  const handle=$('#split-handle'), split=$('#transfer-split');
+  if (!handle || !split) return;
+  const setWidth=value=>{
+    const width=split.clientWidth;
+    if(width>540) split.style.setProperty('--queue-width',Math.max(255,Math.min(width-283,value))+'px');
+  };
+  if (transferState.splitWidth) setWidth(transferState.splitWidth);
+  handle.onpointerdown=event=>{handle.setPointerCapture(event.pointerId);};
+  handle.onpointermove=event=>{
+    if (!handle.hasPointerCapture || !handle.hasPointerCapture(event.pointerId)) return;
+    transferState.splitWidth=event.clientX-split.getBoundingClientRect().left-4;
+    setWidth(transferState.splitWidth);
+  };
+  handle.onkeydown=event=>{
+    if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    transferState.splitWidth=handle.offsetLeft-split.offsetLeft+(event.key==='ArrowLeft'?-24:24);
+    setWidth(transferState.splitWidth);
+  };
+}
+
+function updateQueue(refreshInspector = true) {
+  const rows = $('#queue-rows');
+  if (!rows) return;
+  if (ui.selected && !job()) { ui.selected = ''; $('#inspector').hidden = true; $('#transfer-split').classList.add('no-inspector'); }
+  const active = ui.jobs.filter(item => item.state === 'Downloading' || item.state === 'Seeding').length;
+  const totalDown = ui.jobs.reduce((acc,item) => acc + item.downloadBytesPerSecond,0);
+  const totalUp = ui.jobs.reduce((acc,item) => acc + item.uploadBytesPerSecond,0);
+  $('#transfer-metrics').innerHTML = metric('Download',size(totalDown) + '/s','↓') +
+    metric('Upload',size(totalUp) + '/s','↑') + metric('Active',String(active)) + metric('In queue',String(ui.jobs.length));
+  $('#clipboard-banner').innerHTML = ui.clipboardPrompt ? '<div class="panel pad row between section">' +
+    '<span>Magnet link copied</span><div class="actions">' + btn('Inspect','inspectClipboard','primary','queue') +
+    btn('Dismiss','dismissClipboard','ghost') + '</div></div>' : '';
+  const {query,state,category} = transferState.filters;
+  const find = query.trim().toLowerCase();
+  const visible = ui.jobs.filter(item => (!find || (item.name + ' ' + item.id).toLowerCase().includes(find)) &&
+    (state === 'All states' || item.state === state) && (category === 'All categories' || item.category === category));
+  rows.innerHTML = visible.length ? visible.map(item =>
+    '<button type="button" class="queue-item" data-action="selectTransfer" data-value="' + e(item.id) +
+    '" aria-selected="' + String(item.id === ui.selected || ui.checked.has(item.id)) + '" title="' + e(item.name) + '">' +
+    '<span><span class="queue-name">' + e(item.name) + '</span>' +
+    (ui.prefs.compact ? '' : '<span class="queue-caption">' + e(item.category ? item.category + ' · ' : '') + size(item.sizeBytes) + '</span>') +
+    '</span><span>' + badge(item.state) + '</span><span class="queue-progress mono">' + percent(item.progress) + '%' + bar(item.progress) +
+    '</span><span class="queue-rate mono queue-progress">↓ ' + size(item.downloadBytesPerSecond) + '/s<br>↑ ' +
+    size(item.uploadBytesPerSecond) + '/s</span></button>').join('')
+    : empty(ui.jobs.length ? 'No matching torrents' : 'Your queue is empty',
+      ui.jobs.length ? 'Try clearing a search or filter.' : 'Drop a .torrent file here or paste in a magnet link.',
+      'queue', ui.jobs.length ? '' : btn('Add torrent','addDialog','primary','plus'));
+  const tools = $('#selection-tools');
+  tools.innerHTML = ui.checked.size ? '<span class="muted small">' + qty(ui.checked.size) + ' selected</span> ' +
+    btn('Pause','pauseSelected','ghost') + btn('Resume','resumeSelected','ghost') + btn('Remove','removeSelected','danger') : '';
+  if (refreshInspector && job() && $('#inspector-title')) {
+    $('#inspector-title').textContent = job().name;
+    $('#inspector-summary').innerHTML = badge(job().state) + ' · ' + percent(job().progress) + '% · ' + qty(job().peers) + ' peers';
+    const plotArea=$('#speed-chart'), selectedId=ui.selected;
+    if (plotArea && !ui.demo) api('detail',{id:selectedId}).then(data=>{
+      if(plotArea.isConnected && ui.selected===selectedId) plot(plotArea,data.history || []);
+    }).catch(()=>{});
+  }
+}
+
+function renderInspector() {
+  const selected = job(), inspector = $('#inspector');
+  if (!selected || !inspector) return;
+  inspector.hidden = false;
+  $('#transfer-split').classList.remove('no-inspector');
+  const tabs = ['Activity','Files'];
+  if (ui.prefs.mediaView) tabs.push('Episodes','Media');
+  tabs.push('Trackers','Peers','Pieces');
+  if (!tabs.includes(transferState.tab)) transferState.tab = 'Activity';
+  inspector.innerHTML = '<div class="top"><div class="row between"><h2 id="inspector-title">' + e(selected.name) +
+    '</h2>' + iconBtn('Close details','closeInspector','close') + '</div><div class="muted small" id="inspector-summary">' +
+    badge(selected.state) + ' · ' + percent(selected.progress) + '% · ' + qty(selected.peers) + ' peers</div></div>' +
+    '<div class="tabs" role="tablist">' + tabs.map(tab => '<button class="tab" role="tab" aria-selected="' +
+      String(tab === transferState.tab) + '" data-action="inspectorTab" data-value="' + e(tab) + '">' + e(tab) + '</button>').join('') +
+    '</div><div id="inspector-body" class="inspector-body">' + wait('Loading details…') + '</div>';
+  readInspector();
+}
+
+async function readInspector() {
+  const id = ui.selected, tab = transferState.tab, generation = ++inspectorGeneration;
+  const body = $('#inspector-body');
+  if (!body || !id) return;
+  const still = () => generation === inspectorGeneration && body.isConnected;
+  try {
+    if (tab === 'Activity') {
+      const detail = ui.demo ? {folder:'Downloads / Droplet',history:Array.from({length:55},(_, i) =>
+        Math.max(0, i*315000 + Math.sin(i*.34)*1500000)),category:'Linux'} : await api('detail',{id});
+      if (!still()) return;
+      transferState.detail = detail;
+      body.innerHTML = '<div class="row between"><span class="muted small">Download history</span><span class="accent mono small">' +
+        size(job().downloadBytesPerSecond) + '/s</span></div><div class="graph"><canvas id="speed-chart" width="480" height="125"></canvas></div>' +
+        '<div class="actions">' + btn('Pause','pauseOne','ghost','pause') + btn('Resume','resumeOne','ghost','play') +
+        btn('Health','health','ghost','radio') + btn('More actions','transferMenu','ghost','list') +
+        '</div><div class="data-row"><div class="small muted">' + e(detail.folder) + '</div></div>';
+      plot($('#speed-chart'),detail.history || []);
+    } else if (tab === 'Files') {
+      transferState.files = await api('files',{id});
+      if (!still()) return;
+      const draw = (query = '', folders = false) => {
+        const filtered = transferState.files.filter(f => f.path.toLowerCase().includes(query.toLowerCase()));
+        $('#file-rows',body).innerHTML = folders ? fileTree(filtered) :
+          (filtered.map(file => detailsRow(file.path,size(file.downloaded) + ' / ' + size(file.bytes) + ' · Priority ' + file.priority,
+            btn('Options','fileMenu','ghost','',String(file.index)))).join('') || '<p class="muted">No files match.</p>');
+      };
+      body.innerHTML = '<div class="toolbar">' + fieldSearch('file-query','Find files') + btn('Open folder','openFolder','ghost','storage') +
+        btn('Playlist','playAll','ghost','play') + '</div><label class="row small muted"><input type="checkbox" id="file-tree">Folder view</label><div id="file-rows"></div>';
+      const changed = () => draw($('#file-query',body).value,$('#file-tree',body).checked);
+      $('#file-query',body).oninput = changed;
+      $('#file-tree',body).onchange = changed;
+      draw();
+    } else if (tab === 'Trackers' || tab === 'Peers') {
+      const trackers = tab === 'Trackers', rows = await api(trackers ? 'trackers' : 'peers',{id});
+      if (!still()) return;
+      body.innerHTML = '<div class="actions section">' + (trackers ? btn('Add tracker','addTracker','primary','plus') +
+        btn('Reannounce','reannounce','ghost','refresh') : btn('Connect to peer','addPeer','primary','plus') +
+        btn('Ban IP','banPeer','ghost')) + btn('Refresh','reloadInspector','ghost','refresh') + '</div>' +
+        (rows.map(value => detailsRow(value,'',trackers ? btn('Remove','removeTracker','danger','',value) : '')).join('')
+          || '<p class="muted">No entries yet.</p>');
+    } else if (tab === 'Pieces') {
+      const pieces = await api('pieces',{id,offset:transferState.pieceOffset});
+      if (!still()) return;
+      body.innerHTML = '<div class="toolbar">' + iconBtn('Previous range','prevPieces','back') +
+        '<span class="muted small">' + qty(pieces.from) + '–' + qty(pieces.from + pieces.verified.length) + ' of ' +
+        qty(pieces.total) + '</span>' + iconBtn('Next range','nextPieces','next',pieces.total) + '</div>' +
+        '<div class="piece-grid">' + pieces.verified.map((value,i) => '<i class="' + (value ? 'verified' : pieces.availability[i] > 0 ?
+          'available' : '') + '" title="Piece ' + qty(pieces.from+i) + ' · ' + qty(pieces.availability[i]) + ' peers"></i>').join('') + '</div>';
+    } else {
+      body.innerHTML = '<p class="muted">Open the matched TMDB title to see artwork, cast, and episodes.</p>' +
+        btn(tab === 'Episodes' ? 'Browse episodes' : 'Open media details','mediaMatch','primary','movie') +
+        ' ' + btn('Choose a title','manualMatch','ghost','search');
+    }
+  } catch (error) { if (still()) body.innerHTML = empty('Details are unavailable',error.message,'queue',btn('Retry','reloadInspector','ghost','refresh')); }
+}
+
+function plot(canvas, points) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d'), w = canvas.width,h = canvas.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--line');
+  for (let y = 19; y < h; y += 25) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+  if (!points.length) return;
+  const max = Math.max(1,...points);
+  ctx.beginPath();
+  points.forEach((v,i) => {
+    const x = 5 + (w-10)*i/Math.max(points.length-1,1), y = h-7 - (h-16)*v/max;
+    if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+  });
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--accent-strong');
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+function fileTree(items) {
+  const tree = {folders:new Map(),files:[]};
+  for (const row of items) {
+    let folder = tree;
+    const parts = row.path.split(/[\\/]/), leaf = parts.pop();
+    for (const part of parts) {
+      if (!folder.folders.has(part)) folder.folders.set(part,{folders:new Map(),files:[]});
+      folder = folder.folders.get(part);
+    }
+    folder.files.push({row,leaf});
+  }
+  const draw = node => Array.from(node.folders.entries()).map(([name,contents]) =>
+    '<details open><summary>' + icon('storage') + ' ' + e(name) + '</summary><div style="padding-left:13px">' + draw(contents) +
+    '</div></details>').join('') + node.files.map(({row,leaf}) => detailsRow(leaf,size(row.bytes),
+    btn('Options','fileMenu','ghost','',String(row.index)))).join('');
+  return draw(tree) || '<p class="muted">No files match.</p>';
+}
+const selectedIds = () => ui.checked.size ? Array.from(ui.checked) : ui.selected ? [ui.selected] : [];
+async function queueAction(operation, all = false, ids = selectedIds(), removeFiles = false) {
+  if (!all && !ids.length) return;
+  ui.jobs = await api('transfer',{operation,all,ids,delete:removeFiles});
+  updateQueue();
+}
+function transferMenu() {
+  dialog('Torrent actions','<div class="actions">' + [
+    ['Retry','retry'],['Recheck','recheck'],['Force start','force'],['Earlier in queue','up'],['Later in queue','down'],
+    ['Queue first','top'],['Queue last','bottom'],['Sequential','sequential'],['First and last pieces','firstLast'],
+    ['Super-seeding','superSeed'],['Boost peers','boost']
+  ].map(([label,operation]) => btn(label,'transferAction','ghost','',operation)).join('') + '</div><div class="line section" style="margin-top:13px"></div>' +
+    '<div class="actions">' + btn('Limits and category','torrentOptions','ghost') + btn('Move storage','moveTorrent','ghost') +
+    btn('Relink files','relinkTorrent','ghost') + btn('Copy magnet','copyMagnet','ghost','copy') + btn('Share QR','magnetQr','ghost','qr') +
+    btn('Save .torrent','exportTorrent','ghost') + btn('Related search','relatedSearch','ghost','search') +
+    btn('Merge swarm','mergeSwarm','ghost') + btn('Remove torrent','removeSelected','danger') + '</div>');
+}
+
+function addDialog(initial = '') {
+  const body = promptForm('Add torrent',
+    '<label>Magnet links, hashes, URLs, or paths<textarea name="sources" placeholder="One torrent per line" required>' + e(initial) +
+    '</textarea></label><div class="actions">' + btn('Browse .torrent','chooseTorrentInput','ghost','storage') +
+    btn('Read QR image','chooseQrInput','ghost','qr') + btn('Paste','pasteSources','ghost','copy') + '</div>',
+    'Continue',async values => {
+      const sources = Array.from(new Set(values.sources.split(/\r?\n/).map(item => item.trim()).filter(Boolean)));
+      if (sources.length === 1) { await inspectInput(sources[0],'',false); return false; }
+      promptForm('Add ' + sources.length + ' torrents', checkbox('paused','Add paused'),'Add torrents',async selection => {
+        ui.jobs = await api('batchAdd',{sources,paused:selection.paused}); navigate('transfers',{},true); notice('Torrents added');
+      });
+      return false;
+    });
+  const field = $('textarea',body);
+  field.dataset.sourceInput = 'true';
+}
+
+async function inspectInput(source, name, resolve) {
+  const result = await api('inspect',{source,name,resolve});
+  inspectedInput = {source,name,result};
+  const categories = ['',...(ui.prefs.options.categories || [])];
+  const fileRows = result.files || [];
+  const list = fileRows.map(row => '<div class="data-row"><label class="inline"><input checked type="checkbox" data-index="' + row.index +
+    '"><span>' + e(row.path) + '<small class="muted"> · ' + size(row.bytes) + '</small></span></label><select data-priority="' +
+    row.index + '" aria-label="File priority">' + options(['1','2','3','4','5','6','7'],'4') + '</select></div>').join('');
+  promptForm(result.name || 'Torrent preview',
+    (!fileRows.length ? '<div class="row between"><span class="muted">File metadata is available after contacting peers.</span>' +
+      btn('Inspect files','resolveMetadata','ghost','search') + '</div>'
+      : '<div style="max-height:235px;overflow:auto">' + list + '</div>') +
+    input('destination','Download folder (optional)') + btn('Choose folder','pickDestination','ghost','storage') +
+    '<label>Category<select name="category">' + options(categories,'') + '</select></label>' +
+    checkbox('paused','Add paused') + checkbox('sequential','Sequential download') + checkbox('seedMode','Seed existing files'),
+    'Add torrent',async (form, body) => {
+      const priorities = fileRows.length ? new Array(Math.max(...fileRows.map(f => f.index)) + 1).fill(0) : [];
+      body.querySelectorAll('[data-index]').forEach(box => {
+        const key = Number(box.dataset.index);
+        priorities[key] = box.checked ? Number(body.querySelector('[data-priority="' + key + '"]').value) : 0;
+      });
+      ui.jobs = await api('add',{...form,source,name,priorities});
+      navigate('transfers',{},true); notice('Torrent added');
+    });
+}
+
+function createDialog() {
+  promptForm('Create torrent',input('source','File or folder') +
+    '<div class="actions">' + btn('Choose file','chooseCreateFile','ghost','storage') + btn('Choose folder','chooseCreateFolder','ghost','storage') + '</div>' +
+    '<label>Torrent version<select name="type">' + options(['Hybrid','v1','v2'],'Hybrid') + '</select></label>' +
+    '<label>Piece size (KiB)<select name="piece">' + options(['0','256','512','1024','2048','4096','8192'],'0') + '</select></label>' +
+    '<label>Trackers<textarea name="trackers"></textarea></label><label>Web seeds<textarea name="seeds"></textarea></label>' +
+    input('comment','Comment (optional)') + checkbox('private','Private torrent') + checkbox('seed','Seed after creation') +
+    input('path','Output path') + btn('Save as…','chooseCreateSave','ghost','storage'),'Create',async values => {
+      await api('create',values); notice('Torrent file created');
+    });
+}
+async function chooseInto(kind,selector,name = '') {
+  const value = await api('picker',{kind,name}), field = $(selector,overlay);
+  if (value && field) field.value = value;
+}
+function inspectSearch(data) {
+  return inspectInput(data.magnet,data.title,false);
+}
+const searchState = {results:[], query:'',source:'All sources',min:0,sort:'Seeders'};
+function showSearch(args = {}) {
+  top('Torrent search','Find releases from Knaben and Bitsearch',ui.history.length ? backButton() : '');
+  if (args.query != null) searchState.query = args.query;
+  page('<form id="search-form" class="panel search-shell">' + fieldSearch('public-query','Search by title',searchState.query) +
+    '<button class="button primary" type="submit">' + icon('search') + 'Search</button></form>' +
+    '<div class="toolbar"><select id="public-source" aria-label="Provider">' + options(['All sources','Knaben','Bitsearch'],searchState.source) +
+    '</select><label class="row small muted">Minimum MiB <input id="public-size" type="number" min="0" value="' + searchState.min +
+    '" style="width:76px"></label><select id="public-sort" aria-label="Sort results">' + options(['Seeders','Size','Title'],searchState.sort) +
+    '</select><span id="result-count" class="muted small"></span></div><div id="search-results" class="stack"></div>');
+  $('#search-form').onsubmit = event => { event.preventDefault(); perform(runSearch); };
+  $('#public-sort').onchange = event => { searchState.sort = event.target.value; drawSearchResults(); };
+  $('#public-size').oninput = event => { searchState.min = Math.max(0,Number(event.target.value)||0); drawSearchResults(); };
+  $('#public-source').onchange = event => { searchState.source = event.target.value; if (searchState.query) perform(runSearch); };
+  drawSearchResults();
+  if (args.query) perform(runSearch);
+}
+let searchSequence = 0;
+async function runSearch() {
+  searchState.query = $('#public-query').value.trim();
+  if (!searchState.query) { searchState.results = []; drawSearchResults(); return; }
+  const seq = ++searchSequence, target = $('#search-results');
+  target.innerHTML = wait('Searching available sources…');
+  try {
+    const result = await api('search',{query:searchState.query,source:searchState.source});
+    if (seq !== searchSequence || !target.isConnected) return;
+    searchState.results = result; drawSearchResults();
+  } catch (failure) { if (target.isConnected && seq === searchSequence) target.innerHTML = empty('Search unavailable',failure.message,'search'); }
+}
+function drawSearchResults() {
+  const node = $('#search-results');
+  if (!node) return;
+  const sorters = {Size:(a,b) => b.size-a.size,Title:(a,b) => a.title.localeCompare(b.title),Seeders:(a,b) => b.seeds-a.seeds};
+  const result = searchState.results.map((row,index) => ({...row,index})).filter(row => row.size >= searchState.min*1048576).sort(sorters[searchState.sort]);
+  $('#result-count').textContent = result.length ? qty(result.length) + ' results' : '';
+  node.innerHTML = result.length ? result.map(row => '<article class="panel result-card"><div>' + badge(row.source) +
+    '<h2>' + e(row.title) + '</h2><div class="meta">' + size(row.size) + ' · ' + qty(row.seeds) + ' seeders · ' + qty(row.peers) +
+    ' peers</div></div><div class="actions">' + btn('Inspect files','searchInspect','ghost','list',row.index) +
+    btn('Download','searchDownload','primary','queue',row.index) + '</div></article>').join('')
+    : empty(searchState.query ? 'No matching torrents' : 'Search the public indexes',
+      searchState.query ? 'Try another title or lower the minimum file size.' : 'Search by release title, then choose which files to download.', 'search');
+}
+
+Object.assign(actionHandlers,{
+  addDialog:() => addDialog(),createDialog,
+  inspectClipboard:() => { const magnet = ui.clipboardPrompt; ui.clipboardPrompt=''; updateQueue(false); addDialog(magnet); },
+  dismissClipboard:() => { ui.clipboardPrompt=''; updateQueue(false); },
+  chooseTorrentInput:() => chooseInto('torrent','[data-source-input]'),
+  chooseQrInput:async () => {
+    const path = await api('picker',{kind:'qr'});
+    if (path) $('[data-source-input]',overlay).value = await api('decodeQrFile',{path});
+  },
+  pasteSources:async () => { const text = await api('clipboard'); if (text) $('[data-source-input]',overlay).value = text; },
+  pickDestination:() => chooseInto('folder','[name=destination]'),
+  chooseCreateFile:() => chooseInto('file','[name=source]'),
+  chooseCreateFolder:() => chooseInto('folder','[name=source]'),
+  chooseCreateSave:() => chooseInto('saveTorrent','[name=path]','Droplet.torrent'),
+  resolveMetadata:(_value,control) => perform(() => inspectInput(inspectedInput.source,inspectedInput.name,true),control),
+  selectTransfer:(id,_control,event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (ui.checked.has(id)) ui.checked.delete(id); else ui.checked.add(id);
+    } else { ui.checked.clear(); ui.selected=id; transferState.pieceOffset=0; renderInspector(); }
+    updateQueue();
+  },
+  closeInspector:() => { ui.selected=''; $('#inspector').hidden=true; $('#transfer-split').classList.add('no-inspector'); updateQueue(false); },
+  inspectorTab:tab => { transferState.tab=tab; renderInspector(); },
+  reloadInspector:readInspector,
+  pauseAll:() => queueAction('pause',true),resumeAll:() => queueAction('resume',true),
+  pauseSelected:() => queueAction('pause'),resumeSelected:() => queueAction('resume'),pauseOne:() => queueAction('pause',false,[ui.selected]),
+  resumeOne:() => queueAction('resume',false,[ui.selected]),
+  transferMenu, transferAction:async op => { await queueAction(op,false,[ui.selected]); dismiss(); readInspector(); },
+  reannounce:async () => { await queueAction('reannounce',false,[ui.selected]); notice('Tracker announce requested'); },
+  removeSelected:() => {
+    const ids = selectedIds();
+    if (ids.length) promptForm('Remove ' + (ids.length === 1 ? 'torrent' : ids.length + ' torrents'),
+      checkbox('delete','Also delete downloaded files'),'Remove',async fields => {
+        await queueAction('remove',false,ids,fields.delete); ui.checked.clear(); updateQueue(false);
+      });
+  },
+  health:async () => dialog('Transfer health','<pre class="muted" style="white-space:pre-wrap">' + e(await api('health')) + '</pre>'),
+  torrentOptions:async () => {
+    const id = ui.selected, data = await api('detail',{id});
+    promptForm('Limits and category',input('down','Download cap (KiB/s)',data.down,'number','min="0"') +
+      input('up','Upload cap (KiB/s)',data.up,'number','min="0"') +
+      input('ratio','Seeding ratio (−1 uses global)',data.seeding[0],'number','step="0.1"') +
+      input('minutes','Seeding minutes (−1 uses global)',data.seeding[1],'number') +
+      '<label>Category<select name="category">' + options(['',...(ui.prefs.options.categories||[])],data.category) + '</select></label>',
+      'Save',async values => { ui.jobs = await api('torrentOptions',{...values,id}); updateQueue(); });
+  },
+  moveTorrent:() => transferFolder(false),relinkTorrent:() => transferFolder(true),
+  relatedSearch:() => { dismiss(); if (job()) navigate('search',{query:job().name}); },
+  copyMagnet:async () => { await api('copy',{text:await api('magnet',{id:ui.selected})}); dismiss(); notice('Magnet copied'); },
+  magnetQr:async () => dialog('Share magnet','<img class="pair-code" alt="Magnet QR code" src="' + e(await api('magnetQr',{id:ui.selected})) + '">'),
+  exportTorrent:async () => {
+    const path = await api('picker',{kind:'saveTorrent',name:'Droplet.torrent'});
+    if (path) { await api('exportTorrent',{id:ui.selected,path}); dismiss(); notice('Torrent file saved'); }
+  },
+  mergeSwarm:() => {
+    const id = ui.selected, sources = ui.jobs.filter(row => row.id!==id);
+    if (!sources.length) { notice('Add another compatible public torrent first.',true); return; }
+    promptForm('Merge verified pieces','<label>Source torrent<select name="donor">' + sources.map(row =>
+      '<option value="' + e(row.id) + '">' + e(row.name) + '</option>').join('') + '</select></label>','Merge',async values =>
+      notice(qty(await api('swarm',{id,donor:values.donor})) + ' verified pieces copied'));
+  },
+  addTracker:() => promptForm('Add tracker',input('url','Tracker URL','','text','required'),'Add',async values => {
+    await api('tracker',{...values,id:ui.selected,add:true}); readInspector();
+  }),
+  removeTracker:async url => { await api('tracker',{url,id:ui.selected,add:false}); readInspector(); },
+  addPeer:() => promptForm('Connect to a peer',input('ip','IP address','','text','required') + input('port','Port',6881,'number','min="1" max="65535"'),'Connect',
+    async values => { await api('peer',{...values,id:ui.selected}); readInspector(); }),
+  banPeer:() => promptForm('Ban peer IP',input('ip','IP address','','text','required'),'Ban',
+    async values => { await api('ban',values); readInspector(); }),
+  prevPieces:() => { transferState.pieceOffset = Math.max(0,transferState.pieceOffset-256); readInspector(); },
+  nextPieces:max => { if (transferState.pieceOffset + 256 < Number(max)) { transferState.pieceOffset +=256; readInspector(); } },
+  openFolder:() => api('openFolder',{id:ui.selected}),
+  fileMenu:index => {
+    const file = transferState.files.find(row => row.index === Number(index));
+    if (!file) return;
+    dialog(file.path,'<div class="actions">' + btn('Priority','setFilePriority','ghost','',index) +
+      btn('Rename','renameFile','ghost','',index) + btn('Play','playFile','primary','play',index) +
+      (ui.prefs.options.subtitles ? btn('Find subtitles','subtitleDialog','ghost','search',index) : '') + '</div>');
+  },
+  setFilePriority:index => promptForm('File priority','<label>Priority<select name="priority">' +
+    options(['0','1','2','3','4','5','6','7'],String(transferState.files.find(f => f.index === Number(index))?.priority || 0)) +
+    '</select></label>','Save',async values => { await api('priority',{id:ui.selected,index:Number(index),priority:Number(values.priority)}); readInspector(); }),
+  renameFile:index => promptForm('Rename file',input('path','Relative path',transferState.files.find(f => f.index===Number(index))?.path || ''),
+    'Rename',async values => { await api('rename',{...values,id:ui.selected,index:Number(index)}); readInspector(); }),
+  playAll:() => beginPlayback(ui.selected,[]),playFile:index => beginPlayback(ui.selected,[Number(index)]),
+  mediaMatch:() => openMatch(''),
+  manualMatch:() => promptForm('Find the TMDB title', input('query','Title',job()?.name || ''),'Find',async values => { await openMatch(values.query); }),
+  searchDownload:index => inspectSearch(searchState.results[Number(index)]),
+  searchInspect:(_index,control) => perform(() => {
+    const row = searchState.results[Number(control.dataset.value)];
+    return inspectInput(row.magnet,row.title,true);
+  },control)
+});
+
+function transferFolder(relink) {
+  return perform(async () => {
+    const destination = await api('picker',{kind:'folder'});
+    if (!destination) return;
+    await api('storageMove',{id:ui.selected,destination,relink});
+    dismiss(); notice('Storage operation started');
+  });
+}
+async function openMatch(query) {
+  const id = ui.selected;
+  const title = await api('match',{id,query});
+  dismiss(); navigate('title',{title,id});
+}

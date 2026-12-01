@@ -98,6 +98,30 @@ public final class DesktopIntegrationTest {
         }
     }
 
+    @Test public void windowsRendersReadablePairingQrAndManualTokenUsesTheSamePinnedIdentity() throws Exception {
+        Path data = files.newFolder().toPath();
+        try (var engine = new TransferEngine(data, config(files.newFolder().toPath()));
+             var pairing = new MobilePairing(data, engine)) {
+            pairing.start(InetAddress.getByName("127.0.0.1"), 0);
+            String payload = pairing.payload();
+            var image = MobilePairing.qr(payload);
+            int w = image.getWidth(), h = image.getHeight();
+            var luminance = new com.google.zxing.RGBLuminanceSource(w, h, image.getRGB(0,0,w,h,null,0,w));
+            var source = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(luminance));
+            assertEquals(payload, new com.google.zxing.qrcode.QRCodeReader().decode(source).getText());
+            var credentials = pairing.manualCredentials("Manual phone");
+            var parts = credentials.accessToken().split("\\.");
+            assertEquals("droplet-pc", parts[0]);
+            assertEquals(qr(payload).get("pin"), parts[1]);
+            assertEquals(qr(payload).get("url"), credentials.address());
+            var phone = new Phone(Map.of("pin", parts[1], "url", credentials.address()));
+            assertEquals(200, phone.call("jobs", parts[2], null).code);
+            assertEquals("Manual phone", pairing.devices().getFirst().name());
+            pairing.revoke(pairing.devices().getFirst().id());
+            assertEquals(401, phone.call("jobs", parts[2], null).code);
+        }
+    }
+
     @Test public void updaterAcceptsOnlyANewerMatchingAssetAndScheduleWrapsMidnight() {
         String plain = """
             {"draft":false,"prerelease":false,"tag_name":"v1.11.1","body":"Notes","assets":[{

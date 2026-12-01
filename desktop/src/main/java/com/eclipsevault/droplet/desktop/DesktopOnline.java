@@ -118,6 +118,13 @@ final class DesktopOnline {
             .stream().findFirst().orElseThrow(() -> new IOException("No TMDB title was found. Try the title without release tags."));
     }
 
+    List<Title> catalogSearch(String credential, String query, int page) throws Exception {
+        String clean = query.strip();
+        if (clean.isEmpty()) return List.of();
+        if (clean.length() > 160) clean = clean.substring(0, 160);
+        return titles(cached(credential, paged("search/multi?include_adult=false&query=" + encode(clean), page), false), "");
+    }
+
     JsonObject details(String key, Title title, boolean refresh) throws Exception {
         return cached(key, title.kind + "/" + title.id + "?append_to_response=credits,videos,keywords", refresh);
     }
@@ -270,7 +277,7 @@ final class DesktopOnline {
 
     private HttpRequest.Builder request(String url) {
         return HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(28))
-            .header("User-Agent", "DropletDesktop v" + DropletDesktop.VERSION);
+            .header("User-Agent", "DropletDesktop v" + DesktopSession.VERSION);
     }
 
     private HttpRequest post(String url, Map<String, String> headers, Object payload) {
