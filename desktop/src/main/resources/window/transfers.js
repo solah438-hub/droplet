@@ -63,7 +63,7 @@ function enableSplitResize() {
 function updateQueue(refreshInspector = true) {
   const rows = $('#queue-rows');
   if (!rows) return;
-  if (ui.selected && !job()) { ui.selected = ''; $('#inspector').hidden = true; $('#transfer-split').classList.add('no-inspector'); }
+  if (ui.selected && !job()) closeInspector();
   const active = ui.jobs.filter(item => item.state === 'Downloading' || item.state === 'Seeding').length;
   const totalDown = ui.jobs.reduce((acc,item) => acc + item.downloadBytesPerSecond,0);
   const totalUp = ui.jobs.reduce((acc,item) => acc + item.uploadBytesPerSecond,0);
@@ -152,6 +152,17 @@ function renderInspector() {
   readInspector();
 }
 
+function closeInspector() {
+  const inspector = $('#inspector');
+  if (!inspector) return;
+  ++inspectorGeneration;
+  ui.selected = '';
+  inspector.hidden = true;
+  inspector.textContent = '';
+  $('#transfer-split').classList.add('no-inspector');
+  layoutLivingSurfaces();
+}
+
 async function readInspector() {
   const id = ui.selected, tab = transferState.tab, generation = ++inspectorGeneration;
   const body = $('#inspector-body');
@@ -170,8 +181,9 @@ async function readInspector() {
         '</div><div class="data-row"><div class="small muted">' + e(detail.folder) + '</div></div>';
       plot($('#speed-chart'),detail.history || []);
     } else if (tab === 'Files') {
-      transferState.files = await api('files',{id});
+      const files = await api('files',{id});
       if (!still()) return;
+      transferState.files = files;
       const draw = (query = '', folders = false) => {
         const filtered = transferState.files.filter(f => f.path.toLowerCase().includes(query.toLowerCase()));
         $('#file-rows',body).innerHTML = folders ? fileTree(filtered) :
@@ -433,7 +445,7 @@ Object.assign(actionHandlers,{
     } else { ui.checked.clear(); ui.selected=id; transferState.pieceOffset=0; renderInspector(); }
     updateQueue();
   },
-  closeInspector:() => { ui.selected=''; $('#inspector').hidden=true; $('#transfer-split').classList.add('no-inspector'); updateQueue(false); },
+  closeInspector:() => { closeInspector(); updateQueue(false); },
   inspectorTab:tab => { transferState.tab=tab; renderInspector(); },
   reloadInspector:readInspector,
   pauseAll:() => queueAction('pause',true),resumeAll:() => queueAction('resume',true),

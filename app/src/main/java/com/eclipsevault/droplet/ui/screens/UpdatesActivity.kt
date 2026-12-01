@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -13,11 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +60,7 @@ class UpdatesActivity : ComponentActivity() {
                     Scaffold(containerColor = livingScreenColor(), topBar = {
                         TopAppBar(title = { Text("Updates") }, navigationIcon = {
                             IconButton(onClick = { finish() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                             }
                         })
                     }) { padding ->

@@ -30,6 +30,7 @@ dependencies {
 
 tasks.processResources {
     from(rootProject.file("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")) { rename("ic_launcher.png", "droplet.png") }
+    from(rootProject.file("licenses")) { into("licenses") }
 }
 
 tasks.register<Exec>("packageWindows") {

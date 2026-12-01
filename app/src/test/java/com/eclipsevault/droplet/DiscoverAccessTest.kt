@@ -1,7 +1,5 @@
 package com.eclipsevault.droplet
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
 import com.eclipsevault.droplet.data.settings.DropletSettings
 import com.eclipsevault.droplet.ui.components.FloatingPillNavBar
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.DropletTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,10 +42,10 @@ class DiscoverAccessTest {
                 FloatingPillNavBar(
                     isTorrentsSelected = true,
                     isSettingsSelected = false,
-                    activeDownloadCount = 0,
+                    hasActiveDownloads = false,
                     isSearchSelected = false,
                     exploreLabel = shortcut.value,
-                    exploreIcon = Icons.Default.Apps,
+                    exploreIcon = DropletIcons.Apps,
                     onSelectTorrents = {},
                     onCustomAppClick = { opens++ },
                     onCustomAppLongClick = {},

@@ -52,7 +52,7 @@ Requests have `Accept: application/json` and `Authorization: Bearer <token>`. A 
 
 Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 0 to 1. The message and speed fields are optional. Keep the complete response below 256 KiB and return only jobs visible to the token. Android polls authorized transfers while its main window is in the foreground and displays them on the Torrents home screen.
 
-`POST /api/v1/jobs/<id>/action` accepts `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}`. Stop removes a job and preserves its files. Return 404 for a job outside the caller's scope. Older jobs without an owner are visible only to full-queue devices.
+`POST /api/v1/jobs/<id>/action` accepts `{"action":"pause"}`, `{"action":"resume"}`, `{"action":"stop"}`, or `{"action":"remove-with-files"}`. Stop removes a job and preserves its files. Android sends `remove-with-files` only after the user opts in to deletion and confirms the removal. Return 404 for a job outside the caller's scope. Older jobs without an owner are visible only to full-queue devices.
 
 ## Accept a torrent
 
@@ -71,7 +71,7 @@ Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 
 
 At least one source is present. When both are supplied, use the validated `.torrent` metadata to preserve ordering and private-tracker rules. Repeated POSTs for an accessible torrent return the existing job. A duplicate outside the caller’s scope returns 409 without granting access. Use the supplied hash and the torrent engine's v1/v2 aliases for deduplication.
 
-Return 401 for an invalid token, 403 for a token without access, and 400 for invalid torrent metadata or priorities. Android keeps the local torrent queued after handoff so the user can choose when to stop it.
+Return 401 for an invalid token, 403 for a token without access, and 400 for invalid torrent metadata or priorities. Sending an existing Android torrent keeps the phone copy queued. Sending from Android Torrent Search or the clipboard creates only the PC job.
 
 ## Integration checks
 

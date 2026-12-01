@@ -3,6 +3,14 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.11.5] - 2026-12-01 — Vaavu Patch 5
+
+- Replaced interface icons with Lucide vectors. Animate UI motion plays on tap in Android and once per hover on Windows.
+- Fixed the lingering Windows Living Theme mask when closing torrent details. Local API keys survive restarts, in-place updates, and credential-free Windows backup restores.
+- Android can send a copied magnet or info hash directly to its connected PC, and retry a saved pairing from the Torrents home screen.
+- Remote removal adds a separate confirmation option for deleting downloaded PC files. Keeping files is the default.
+- Restored the Android Add Torrent button when filters or PC-only queues leave no local cards, and reduced the work done during bottom bar transitions.
+
 ## [1.11.4] - 2026-12-01 — Vaavu Patch 4
 
 - Android shows authorized PC transfers on the Torrents home screen, with a PC badge, progress, rates, and transfer controls. Desktop handoff manages the connection.

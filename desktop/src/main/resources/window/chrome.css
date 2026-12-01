@@ -19,7 +19,7 @@
     -fx-background-radius: 6px;
     -fx-padding: 0;
 }
-.title-button SVGPath { -fx-stroke: -droplet-title-text; -fx-stroke-width: 1.15px; -fx-fill: transparent; }
+.title-button SVGPath { -fx-stroke: -droplet-title-text; -fx-stroke-width: 2px; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; -fx-fill: transparent; }
 .title-button:hover, .title-button:focused { -fx-background-color: derive(-droplet-title, 18%); }
 .title-button.title-close:hover { -fx-background-color: #b93245; }
 .title-button.title-close:hover SVGPath { -fx-stroke: #ffffff; }

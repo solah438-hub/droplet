@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -49,31 +50,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RssFeed
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,7 +62,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -116,6 +96,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -174,6 +155,10 @@ fun TorrentsScreen(
     desktopActionPending: String? = null,
     onDesktopAction: (String, DesktopJobAction) -> Unit = { _, _ -> },
     onOpenDesktop: () -> Unit = {},
+    retryingDesktop: Boolean = false,
+    onRetryDesktop: () -> Unit = {},
+    onPasteToDesktop: (() -> Unit)? = null,
+    miniPlayerVisible: Boolean = false,
     onSearchQueryChange: (String) -> Unit,
     onFilterChange: (TorrentFilter) -> Unit,
     onCategoryFilterChange: (String) -> Unit = {},
@@ -222,16 +207,30 @@ fun TorrentsScreen(
     val showDesktop = desktopQueue.paired && !inSelectionMode && selectedCategoryFilter.isBlank() &&
         (desktopJobs.isNotEmpty() || (selectedFilter == TorrentFilter.ALL && searchQuery.isBlank()))
     stopDesktopJob?.let { job ->
+        var deleteFiles by remember(job.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { stopDesktopJob = null },
-            title = { Text("Stop PC transfer?") },
-            text = { Text("${job.name} will be removed from the PC queue. Downloaded files will be kept.") },
+            title = { Text("Remove PC torrent?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${job.name} will be removed from the PC queue.")
+                    Row(Modifier.fillMaxWidth().toggleable(deleteFiles, role = Role.Checkbox) { deleteFiles = it }
+                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Checkbox(checked = deleteFiles, onCheckedChange = null)
+                        Text("Also permanently delete the downloaded files from the PC")
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     stopDesktopJob = null
-                    onDesktopAction(job.id, DesktopJobAction.Stop)
+                    onDesktopAction(job.id, if (deleteFiles) DesktopJobAction.RemoveWithFiles else DesktopJobAction.Stop)
                 }, enabled = desktopQueue.connected && desktopActionPending == null &&
-                    desktopQueue.jobs.any { it.id == job.id }) { Text("Stop transfer") }
+                    desktopQueue.jobs.any { it.id == job.id }) {
+                    if (deleteFiles) Text("Remove and delete files", color = MaterialTheme.colorScheme.error)
+                    else Text("Remove torrent")
+                }
             },
             dismissButton = { TextButton(onClick = { stopDesktopJob = null }) { Text("Cancel") } }
         )
@@ -295,24 +294,24 @@ fun TorrentsScreen(
                         ),
                         navigationIcon = {
                             IconButton(onClick = onClearSelection) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear selection")
+                                Icon(DropletIcons.Close, contentDescription = "Clear selection")
                             }
                         },
                         actions = {
                             IconButton(onClick = onSelectAll, modifier = Modifier.testTag("select_all_btn")) {
-                                Icon(Icons.Default.SelectAll, contentDescription = "Select all")
+                                Icon(DropletIcons.SelectAll, contentDescription = "Select all")
                             }
                             IconButton(onClick = { showBatchCategoryDialog = true }, modifier = Modifier.testTag("batch_category_btn")) {
-                                Icon(Icons.Default.Label, contentDescription = "Assign category")
+                                Icon(DropletIcons.Label, contentDescription = "Assign category")
                             }
                             IconButton(onClick = onBatchResume, modifier = Modifier.testTag("batch_resume_btn")) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Resume selected")
+                                Icon(DropletIcons.PlayArrow, contentDescription = "Resume selected")
                             }
                             IconButton(onClick = onBatchPause, modifier = Modifier.testTag("batch_pause_btn")) {
-                                Icon(Icons.Default.Pause, contentDescription = "Pause selected")
+                                Icon(DropletIcons.Pause, contentDescription = "Pause selected")
                             }
                             IconButton(onClick = { showBatchDeleteDialog = true }, modifier = Modifier.testTag("batch_delete_btn")) {
-                                Icon(Icons.Default.Delete, contentDescription = "Remove selected", tint = MaterialTheme.colorScheme.error)
+                                Icon(DropletIcons.Delete, contentDescription = "Remove selected", tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     )
@@ -330,11 +329,11 @@ fun TorrentsScreen(
                                 },
                                 modifier = Modifier.testTag("search_toggle_btn")
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = "Search torrents")
+                                Icon(DropletIcons.Search, contentDescription = "Search torrents")
                             }
                             Box {
                                 IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("sort_menu_btn")) {
-                                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort torrents")
+                                    Icon(DropletIcons.Sort, contentDescription = "Sort torrents")
                                 }
                                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                     TorrentSort.entries.forEach { sort ->
@@ -355,7 +354,7 @@ fun TorrentsScreen(
                             }
                             Box {
                                 IconButton(onClick = { showOverflowMenu = true }, modifier = Modifier.testTag("torrents_overflow_btn")) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "More actions")
+                                    Icon(DropletIcons.MoreVert, contentDescription = "More actions")
                                 }
                                 DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
                                     onOpenDirectDownloads?.let { open ->
@@ -363,7 +362,7 @@ fun TorrentsScreen(
                                     }
                                     DropdownMenuItem(
                                         text = { Text("Search Torrents") },
-                                        leadingIcon = { Icon(Icons.Default.TravelExplore, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.TravelExplore, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
                                             onOpenSearchTorrents()
@@ -376,7 +375,7 @@ fun TorrentsScreen(
                                                 else "RSS Feeds"
                                             )
                                         },
-                                        leadingIcon = { Icon(Icons.Default.RssFeed, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.RssFeed, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
                                             onOpenRssFeeds()
@@ -384,7 +383,7 @@ fun TorrentsScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Scan Watch Folder") },
-                                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.FolderOpen, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
                                             onScanWatchFolder()
@@ -393,7 +392,7 @@ fun TorrentsScreen(
                                     HorizontalDivider()
                                     DropdownMenuItem(
                                         text = { Text("Bandwidth Limits") },
-                                        leadingIcon = { Icon(Icons.Default.Speed, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.Speed, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
                                             showBandwidthDialog = true
@@ -401,7 +400,7 @@ fun TorrentsScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_create_torrent)) },
-                                        leadingIcon = { Icon(Icons.Default.Build, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.Build, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
                                             onOpenCreateTorrent()
@@ -410,7 +409,7 @@ fun TorrentsScreen(
                                     HorizontalDivider()
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_resume_all)) },
-                                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.PlayArrow, contentDescription = null) },
                                         onClick = {
                                             onResumeAll()
                                             showOverflowMenu = false
@@ -418,7 +417,7 @@ fun TorrentsScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_pause_all)) },
-                                        leadingIcon = { Icon(Icons.Default.Pause, contentDescription = null) },
+                                        leadingIcon = { Icon(DropletIcons.Pause, contentDescription = null) },
                                         onClick = {
                                             onPauseAll()
                                             showOverflowMenu = false
@@ -432,9 +431,10 @@ fun TorrentsScreen(
             }
         },
         floatingActionButton = {
-            if (torrents.isNotEmpty()) {
+            if (!inSelectionMode) {
                 // Sit directly above the floating pill nav bar with clean small padding so they never touch
-                val bottomOffset = if (showFloatingNavSpacer) 64.dp else 0.dp
+                val bottomOffset = (if (showFloatingNavSpacer) 76.dp else 0.dp) +
+                    (if (miniPlayerVisible) 74.dp else 0.dp)
                 Column(
                     modifier = Modifier
                         .padding(bottom = bottomOffset)
@@ -450,7 +450,7 @@ fun TorrentsScreen(
                         modifier = Modifier.testTag("fab_add_torrent")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = DropletIcons.Add,
                             contentDescription = "Add torrent",
                             modifier = Modifier.rotate(fabRotation)
                         )
@@ -478,11 +478,11 @@ fun TorrentsScreen(
                             onValueChange = onSearchQueryChange,
                             placeholder = { Text("Search torrents by name or hash...") },
                             singleLine = true,
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            leadingIcon = { Icon(DropletIcons.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(onClick = { onSearchQueryChange("") }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                        Icon(DropletIcons.Close, contentDescription = "Clear search")
                                     }
                                 }
                             },
@@ -509,7 +509,7 @@ fun TorrentsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Outlined.PauseCircle, contentDescription = null, tint = semantic.checkingOnContainer)
+                                    Icon(DropletIcons.PauseCircle, contentDescription = null, tint = semantic.checkingOnContainer)
                                     Text(
                                         text = reason,
                                         style = MaterialTheme.typography.bodySmall,
@@ -556,7 +556,7 @@ fun TorrentsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Default.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(DropletIcons.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "Magnet link detected in clipboard",
@@ -575,7 +575,7 @@ fun TorrentsScreen(
                                         Text("Add")
                                     }
                                     IconButton(onClick = onDismissClipboardPrompt) {
-                                        Icon(Icons.Default.Close, contentDescription = "Dismiss")
+                                        Icon(DropletIcons.Close, contentDescription = "Dismiss")
                                     }
                                 }
                             }
@@ -619,7 +619,7 @@ fun TorrentsScreen(
                                     onClick = { onCategoryFilterChange("") },
                                     label = { Text("All Categories") },
                                     leadingIcon = {
-                                        Icon(Icons.Default.Label, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Icon(DropletIcons.Label, contentDescription = null, modifier = Modifier.size(14.dp))
                                     }
                                 )
                             }
@@ -678,7 +678,13 @@ fun TorrentsScreen(
                                                 status?.let { Text(it, style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                             }
-                                            TextButton(onClick = onOpenDesktop) { Text("Connection") }
+                                            if (desktopQueue.connected) {
+                                                TextButton(onClick = onOpenDesktop) { Text("Connection") }
+                                            } else {
+                                                TextButton(onClick = onRetryDesktop, enabled = !retryingDesktop) {
+                                                    Text(if (retryingDesktop) "Reconnecting…" else "Retry connection")
+                                                }
+                                            }
                                         }
                                     }
                                     items(desktopJobs, key = { "pc:${it.id}" }) { job ->
@@ -785,7 +791,7 @@ fun TorrentsScreen(
                         "Paste a link" to onPasteTorrentLink,
                         "Choose .torrent file" to onOpenTorrentFilePicker,
                         "Scan a QR code" to onOpenTorrentQr
-                    ).forEach { (label, action) ->
+                    ).plus(listOfNotNull(onPasteToDesktop?.let { "Send copied magnet to PC" to it })).forEach { (label, action) ->
                         androidx.compose.material3.OutlinedButton(
                             onClick = { fabExpanded = false; action() },
                             modifier = Modifier.fillMaxWidth()
@@ -861,7 +867,7 @@ private fun DesktopTransferCard(job: DesktopJob, enabled: Boolean, onPauseOrResu
                 Surface(shape = CircleShape, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Computer, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(DropletIcons.Computer, contentDescription = null, modifier = Modifier.size(15.dp))
                         Text("PC", style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -870,11 +876,11 @@ private fun DesktopTransferCard(job: DesktopJob, enabled: Boolean, onPauseOrResu
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val paused = job.state == "Paused"
                 IconButton(onClick = onPauseOrResume, enabled = enabled) {
-                    Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                    Icon(if (paused) DropletIcons.PlayArrow else DropletIcons.Pause,
                         contentDescription = if (paused) "Resume PC transfer" else "Pause PC transfer")
                 }
                 IconButton(onClick = onStop, enabled = enabled) {
-                    Icon(Icons.Default.Stop, contentDescription = "Stop PC transfer")
+                    Icon(DropletIcons.Delete, contentDescription = "Remove PC torrent")
                 }
             }
             val progress = job.progress.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
@@ -920,7 +926,7 @@ internal fun TorrentsHomeTopBar(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.WaterDrop,
+                                    imageVector = DropletIcons.WaterDrop,
                                     contentDescription = null,
                                     tint = scheme.onPrimaryContainer,
                                     modifier = Modifier.size(18.dp)
@@ -987,12 +993,12 @@ private fun TransferSpeedPill(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.ArrowDownward, "Download speed", Modifier.size(13.dp), tint = semantic.downloadingOnContainer)
+                Icon(DropletIcons.ArrowDownward, "Download speed", Modifier.size(13.dp), tint = semantic.downloadingOnContainer)
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(Formatters.formatSpeed(downloadRate), style = MonoTelemetryStyle)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.ArrowUpward, "Upload speed", Modifier.size(13.dp), tint = semantic.seedingOnContainer)
+                Icon(DropletIcons.ArrowUpward, "Upload speed", Modifier.size(13.dp), tint = semantic.seedingOnContainer)
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(Formatters.formatSpeed(uploadRate), style = MonoTelemetryStyle)
             }

@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,15 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,7 +33,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -165,7 +157,7 @@ fun CreateTorrentScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("create_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -193,7 +185,7 @@ fun CreateTorrentScreen(
                                 onClick = { sourcePicker.launch(arrayOf("*/*")) },
                                 modifier = Modifier.weight(1f).testTag("pick_source_file_btn")
                             ) {
-                                Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(DropletIcons.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Select File")
                             }
@@ -201,7 +193,7 @@ fun CreateTorrentScreen(
                                 onClick = { folderPicker.launch(null) },
                                 modifier = Modifier.weight(1f).testTag("pick_source_folder_btn")
                             ) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(DropletIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Select Folder")
                             }
@@ -356,7 +348,7 @@ fun CreateTorrentScreen(
                     enabled = (pickedFileUri != null || pickedTreeUri != null) && !isCreating,
                     modifier = Modifier.fillMaxWidth().height(52.dp).testTag("create_torrent_submit_btn")
                 ) {
-                    Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(DropletIcons.Build, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(if (isCreating) "Hashing pieces..." else "Generate .torrent")
                 }
@@ -381,7 +373,7 @@ fun CreateTorrentScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = semantic.seedingOnContainer)
+                                    Icon(DropletIcons.CheckCircle, contentDescription = null, tint = semantic.seedingOnContainer)
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("Ready: ${readyFile.name}", style = MaterialTheme.typography.titleSmall)
@@ -392,7 +384,7 @@ fun CreateTorrentScreen(
                                         )
                                     }
                                     OutlinedButton(onClick = { exportLauncher.launch(readyFile.name) }) {
-                                        Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(DropletIcons.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Save")
                                     }
@@ -403,12 +395,12 @@ fun CreateTorrentScreen(
                                             onClick = { clipboard.setText(AnnotatedString(createdTorrentMagnet)) },
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(DropletIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("Copy Magnet")
                                         }
                                         IconButton(onClick = { showQrShare = true }) {
-                                            Icon(Icons.Default.QrCode2, contentDescription = "Show Magnet QR")
+                                            Icon(DropletIcons.QrCode, contentDescription = "Show Magnet QR")
                                         }
                                     }
                                 }

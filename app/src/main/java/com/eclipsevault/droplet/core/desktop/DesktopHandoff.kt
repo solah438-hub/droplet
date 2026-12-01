@@ -7,9 +7,12 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -70,7 +73,7 @@ private data class DesktopJobList(
 )
 
 enum class DesktopJobAction(val wire: String) {
-    Pause("pause"), Resume("resume"), Stop("stop")
+    Pause("pause"), Resume("resume"), Stop("stop"), RemoveWithFiles("remove-with-files")
 }
 
 data class DesktopHomeQueue(
@@ -100,6 +103,7 @@ class DesktopHandoff(context: Context) {
     val queueScope = _queueScope.asStateFlow()
     private val _homeQueue = MutableStateFlow(DesktopHomeQueue(paired = isPaired))
     val homeQueue = _homeQueue.asStateFlow()
+    private val jobRefresh = Mutex()
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -177,7 +181,9 @@ class DesktopHandoff(context: Context) {
         pair(server, readToken(), pin)
     }
 
-    suspend fun jobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
+    suspend fun jobs(): List<DesktopJob> = jobRefresh.withLock { fetchJobs() }
+
+    private suspend fun fetchJobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
         val endpoint = address
         val credential = prefs.getString("token", null)
         try {
@@ -185,6 +191,8 @@ class DesktopHandoff(context: Context) {
             if (credential != null && address == endpoint && prefs.getString("token", null) == credential) {
                 scopedJobs(result)
             } else emptyList()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             if (address == endpoint && prefs.getString("token", null) == credential) {
                 _connected.value = false

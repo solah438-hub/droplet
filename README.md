@@ -75,7 +75,7 @@
 
 Each phone gets its own revocable credential. QR codes and pairing links are single-use and expire after three minutes. If the PC’s address changes, use **Update PC address** on Android to reconnect with the saved credential. The Windows firewall rule is limited to Droplet PC on TCP 46327 from the local subnet. Guest Wi-Fi, VPN routing, or an existing firewall block can still prevent access.
 
-**Send to PC** is available directly in Android Torrent Search while connected and adds the transfer to the PC queue. Cards marked **PC** on the Torrents home screen show progress and speeds, and let the phone pause, resume, or stop its transfers. Stopping removes the torrent from the PC queue and keeps downloaded files. The PC owner can give a trusted phone full queue access under **Mobile pairing → Paired devices → Permissions**.
+**Send to PC** is available in Android Torrent Search while connected. From **Add torrent**, use **Send copied magnet to PC** to queue a magnet or info hash copied to the clipboard. The **PC transfers** section shows progress and speeds and lets the phone pause, resume, or remove authorized transfers. Removing keeps files by default and offers a separate opt-in to delete them. Use **Retry connection** when the saved PC is offline. The PC owner can give a trusted phone full queue access under **Mobile pairing → Paired devices → Permissions**.
 
 Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview Dusk, Ember Bloom, Polar Glass, or Solar Eclipse before applying it in Living Theme settings.
 
@@ -125,3 +125,5 @@ Use <code>:desktop:run</code> to start the Windows development launcher. For a b
 Created by **Ahmed Solah**. Built with Kotlin, Compose, JavaFX, and libtorrent4j.
 
 [Changelog](CHANGELOG.md) · [Desktop verification](docs/desktop-verification.md) · [Report an issue](https://github.com/solah438-hub/droplet/issues)
+
+Interface vectors are from [Lucide](https://lucide.dev/). Motion is adapted from [Animate UI](https://animate-ui.com/docs/icons/lucide-icons). [Lucide license](licenses/lucide.txt) · [Animate UI license](licenses/animate-ui.txt)

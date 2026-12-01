@@ -185,7 +185,7 @@ public final class ModernDesktop {
                         pause.setOnFinished(event -> capture()); pause.play();
                     } else if (smokeReport != null) {
                         var watchdog = new javafx.animation.PauseTransition(Duration.seconds(22));
-                        watchdog.setOnFinished(event -> { if (!closing) shutdown(); });
+                        watchdog.setOnFinished(event -> { if (!closing) capture(); });
                         watchdog.play();
                     }
                 }
@@ -251,7 +251,11 @@ public final class ModernDesktop {
             public boolean checkNativeTitleBar() {
                 if (smokeReport == null || titleBar == null) return false;
                 var widgets = titleBar.getChildren();
-                return widgets.size() == 5 && "Minimize".equals(widgets.get(1).getAccessibleText()) &&
+                return widgets.size() == 5 && widgets.subList(1, 5).stream().allMatch(node -> {
+                    var bounds = ((javafx.scene.control.Button) node).getGraphic().getBoundsInLocal();
+                    return !bounds.isEmpty() && bounds.getMinX() >= 0 && bounds.getMinY() >= 0 &&
+                        bounds.getMaxX() <= 24 && bounds.getMaxY() <= 24;
+                }) && "Minimize".equals(widgets.get(1).getAccessibleText()) &&
                     "Minimize to tray".equals(widgets.get(2).getAccessibleText()) &&
                     "Maximize".equals(widgets.get(3).getAccessibleText());
             }
@@ -319,7 +323,10 @@ public final class ModernDesktop {
                         case "frameTheme" -> {
                             frame = new WindowsFrame.Palette(DesktopSession.b(input,"dark"),
                                 DesktopSession.s(input,"background"), DesktopSession.s(input,"text"), DesktopSession.s(input,"border"));
-                            if (titleBar != null) titleBar.apply(frame);
+                            if (titleBar != null) {
+                                titleBar.apply(frame);
+                                titleBar.setIconMotion(DesktopSession.b(input,"iconMotion"));
+                            }
                             if (window.isShowing()) frame.apply(window.getTitle());
                             reply(sequence, true, true);
                         }

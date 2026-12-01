@@ -13,34 +13,51 @@ function size(value) {
   return amount.toFixed(i ? 1 : 0) + ' ' + units[i];
 }
 const percent = value => Math.round(Math.max(0, Math.min(1, Number(value) || 0)) * 100);
+// Lucide 1.85.0 vector geometry. See licenses/lucide.txt.
 const glyphs = {
-  queue:'M12 3v12m-4-4 4 4 4-4M5 19h14',
-  search:'m20 20-4-4M17 10.5A6.5 6.5 0 1 1 4 10.5a6.5 6.5 0 0 1 13 0Z',
-  discover:'m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Z',
-  phone:'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 15h2',
-  storage:'M3 6h7l2 2h9v10H3Z',
-  analytics:'M4 19h16M6 15l4-4 3 2 5-7',
-  rss:'M5 6a13 13 0 0 1 13 13M5 11a8 8 0 0 1 8 8M5 18v1',
-  settings:'M5 6h14M5 12h14M5 18h14M8 4v4m7 2v4m-5 2v4',
-  plus:'M12 5v14M5 12h14',
-  pause:'M9 5v14m6-14v14',
-  play:'m9 5 11 7-11 7Z',
-  back:'m14 5-7 7 7 7',
-  next:'m10 5 7 7-7 7',
-  chevron:'m5 9 7 7 7-7',
-  close:'m6 6 12 12M18 6 6 18',
-  refresh:'M20 8v5h-5M4 16v-5h5m-4 0a7 7 0 0 1 12-4l3 3M4 14l3 3a7 7 0 0 0 12-4',
-  movie:'M4 4h16v16H4ZM4 9h16M9 4v5m6-5v5',
-  copy:'M8 8h12v12H8ZM4 16V4h12',
-  tag:'M3 4h8l10 10-7 7L3 10Zm4 3h.01',
-  radio:'M8 16a5.7 5.7 0 0 1 8-8m-11 3c-1.2 3.5 0 6 2 8M12 12h.01m4 4a5.7 5.7 0 0 0 0-8',
-  check:'m5 13 4 4L19 7',
-  qr:'M3 3h6v6H3Zm12 0h6v6h-6ZM3 15h6v6H3Zm11-3v3h3v5m3-7v3m-6 5h.01',
-  list:'M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01'
+  queue:["M12 15V3","M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4","m7 10 5 5 5-5"],
+  search:["m21 21-4.34-4.34","M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z"],
+  discover:["M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z","M20 2v4","M22 4h-4","M2 20a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z"],
+  phone:["M8 2h8q2 0 2 2v16q0 2 -2 2h-8q-2 0 -2 -2v-16q0 -2 2 -2Z","M12 18h.01"],
+  storage:["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"],
+  analytics:["M3 3v16a2 2 0 0 0 2 2h16","m19 9-5 5-4-4-3 3"],
+  rss:["M4 11a9 9 0 0 1 9 9","M4 4a16 16 0 0 1 16 16","M4 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z"],
+  settings:["M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915","M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z"],
+  plus:["M5 12h14","M12 5v14"],
+  pause:["M15 3h3q1 0 1 1v16q0 1 -1 1h-3q-1 0 -1 -1v-16q0 -1 1 -1Z","M6 3h3q1 0 1 1v16q0 1 -1 1h-3q-1 0 -1 -1v-16q0 -1 1 -1Z"],
+  play:["M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"],
+  back:["m15 18-6-6 6-6"],
+  next:["m9 18 6-6-6-6"],
+  chevron:["m6 9 6 6 6-6"],
+  close:["M18 6 6 18","m6 6 12 12"],
+  refresh:["M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8","M21 3v5h-5","M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16","M8 16H3v5"],
+  movie:["m12.296 3.464 3.02 3.956","M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z","M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z","m6.18 5.276 3.1 3.899"],
+  copy:["M10 8h10q2 0 2 2v10q0 2 -2 2h-10q-2 0 -2 -2v-10q0 -2 2 -2Z","M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
+  tag:["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z","M7 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0Z"],
+  radio:["M16.247 7.761a6 6 0 0 1 0 8.478","M19.075 4.933a10 10 0 0 1 0 14.134","M4.925 19.067a10 10 0 0 1 0-14.134","M7.753 16.239a6 6 0 0 1 0-8.478","M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z"],
+  check:["M20 6 9 17l-5-5"],
+  qr:["M4 3h3q1 0 1 1v3q0 1 -1 1h-3q-1 0 -1 -1v-3q0 -1 1 -1Z","M17 3h3q1 0 1 1v3q0 1 -1 1h-3q-1 0 -1 -1v-3q0 -1 1 -1Z","M4 16h3q1 0 1 1v3q0 1 -1 1h-3q-1 0 -1 -1v-3q0 -1 1 -1Z","M21 16h-3a2 2 0 0 0-2 2v3","M21 21v.01","M12 7v3a2 2 0 0 1-2 2H7","M3 12h.01","M12 3h.01","M12 16v.01","M16 12h1","M21 12v.01","M12 21v-1"],
+  list:["M3 5h.01","M3 12h.01","M3 19h.01","M8 5h13","M8 12h13","M8 19h13"]
 };
 function icon(name) {
-  return name && glyphs[name] ? '<svg class="glyph glyph-' + name + '" viewBox="0 0 24 24" aria-hidden="true"><path d="' + glyphs[name] + '"/></svg>' : '';
+  return name && glyphs[name] ? '<svg class="glyph glyph-' + name + '" viewBox="0 0 24 24" aria-hidden="true">' +
+    glyphs[name].map(stroke=>'<path pathLength="1" d="'+stroke+'"/>').join('') + '</svg>' : '';
 }
+
+function iconHoverTarget(node) {
+  if (!(node instanceof Element)) return null;
+  return node.closest('button,.field') || node.closest('.glyph');
+}
+document.addEventListener('pointerover', event=>{
+  if((event.pointerType!=='mouse' && event.pointerType!=='pen') || event.buttons!==0) return;
+  const target=iconHoverTarget(event.target);
+  if(target && target!==iconHoverTarget(event.relatedTarget)) target.setAttribute('data-icon-hover','');
+});
+document.addEventListener('pointerout', event=>{
+  if(event.pointerType!=='mouse' && event.pointerType!=='pen') return;
+  const target=iconHoverTarget(event.target);
+  if(target && target!==iconHoverTarget(event.relatedTarget)) target.removeAttribute('data-icon-hover');
+});
 function btn(label, action, style = '', symbol = '', value = '') {
   return '<button type="button" class="button ' + e(style) + (glyphs[symbol] ? ' has-glyph' : '') + '" data-action="' + e(action) + '" data-value="' + e(value) + '">' +
     icon(symbol) + e(label) + '</button>';
@@ -165,10 +182,11 @@ function paintLivingTheme(time) {
   livingBrush.restore();
 }
 const livingLayoutObserver=new MutationObserver(records=>{
-  if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1))) layoutLivingSurfaces();
+  if(records.some(record=>record.type==='attributes' ||
+    [...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1))) layoutLivingSurfaces();
 });
-livingLayoutObserver.observe($('#app'),{childList:true,subtree:true});
-livingLayoutObserver.observe(overlay,{childList:true,subtree:true});
+livingLayoutObserver.observe($('#app'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+livingLayoutObserver.observe(overlay,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 screen.addEventListener('scroll',layoutLivingSurfaces,true);
 window.addEventListener('resize',layoutLivingSurfaces);
 screen.addEventListener('animationend',event=>{if(event.target.classList.contains('page')) layoutLivingSurfaces();});
@@ -241,6 +259,7 @@ function applyPreferences(prefs) {
   else document.body.style.removeProperty('--accent');
   const palette = getComputedStyle(document.body);
   api('frameTheme',{dark:theme.theme!=='Light' && (theme.theme!=='System' || theme.system!=='light'),
+    iconMotion:prefs.motion!==false && !reducedMotion.matches,
     background:palette.getPropertyValue('--base').trim(),text:palette.getPropertyValue('--text').trim(),
     border:palette.getPropertyValue('--stroke').trim()}).catch(()=>{});
   $('#version').textContent = prefs.version || '';

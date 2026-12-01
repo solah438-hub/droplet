@@ -1,10 +1,10 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -52,7 +52,7 @@ internal fun DiscoverTrailerBanner(title: String, image: String, poster: String,
                         },
                         modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
                     ) {
-                        Icon(Icons.Default.PlayArrow, null)
+                        Icon(DropletIcons.PlayArrow, null)
                         Spacer(Modifier.width(5.dp))
                         Text("Play trailer")
                     }

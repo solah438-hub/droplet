@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.LivingRole
 import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
 import com.eclipsevault.droplet.ui.theme.torrentArtwork
@@ -56,30 +57,6 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,7 +66,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -105,17 +82,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.lerp
+import com.eclipsevault.droplet.ui.icons.LucideIcon
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -306,10 +286,10 @@ fun DropletAnimatedProgressBar(
 fun FloatingPillNavBar(
     isTorrentsSelected: Boolean,
     isSettingsSelected: Boolean,
-    activeDownloadCount: Int,
+    hasActiveDownloads: Boolean,
     isSearchSelected: Boolean,
     exploreLabel: String?,
-    exploreIcon: ImageVector,
+    exploreIcon: LucideIcon,
     onSelectTorrents: () -> Unit,
     onCustomAppClick: () -> Unit,
     onCustomAppLongClick: () -> Unit,
@@ -348,17 +328,18 @@ fun FloatingPillNavBar(
                 PillNavItem(
                     label = stringResource(R.string.nav_torrents),
                     selected = isTorrentsSelected,
-                    badgeCount = activeDownloadCount,
+                    showBadge = hasActiveDownloads,
                     badgeColor = semantic.downloading,
                     onClick = onSelectTorrents,
                     onLongClick = null,
                     modifier = Modifier.weight(1f).testTag("nav_torrents")
-                ) { tint ->
+                ) { tint, tap ->
                     Icon(
-                        imageVector = if (isTorrentsSelected) Icons.Filled.Download else Icons.Outlined.Download,
+                        imageVector = DropletIcons.Download,
                         contentDescription = stringResource(R.string.nav_torrents),
                         tint = tint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp),
+                        tapSignal = tap
                     )
                 }
 
@@ -366,30 +347,31 @@ fun FloatingPillNavBar(
                     PillNavItem(
                         label = exploreLabel,
                         selected = isSearchSelected,
-                        badgeCount = 0,
+                        showBadge = false,
                         badgeColor = semantic.downloading,
                         onClick = onCustomAppClick,
                         onLongClick = onCustomAppLongClick,
                         modifier = Modifier.weight(1f).testTag("nav_custom_app")
-                    ) { tint ->
-                        Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    ) { tint, tap ->
+                        Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp), tapSignal = tap)
                     }
                 }
 
                 PillNavItem(
                     label = stringResource(R.string.nav_settings),
                     selected = isSettingsSelected,
-                    badgeCount = 0,
+                    showBadge = false,
                     badgeColor = semantic.downloading,
                     onClick = onSelectSettings,
                     onLongClick = null,
                     modifier = Modifier.weight(1f).testTag("nav_settings")
-                ) { tint ->
+                ) { tint, tap ->
                     Icon(
-                        imageVector = if (isSettingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
+                        imageVector = DropletIcons.Settings,
                         contentDescription = stringResource(R.string.nav_settings),
                         tint = tint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp),
+                        tapSignal = tap
                     )
                 }
             }
@@ -402,47 +384,26 @@ fun FloatingPillNavBar(
 private fun PillNavItem(
     label: String,
     selected: Boolean,
-    badgeCount: Int,
+    showBadge: Boolean,
     badgeColor: Color,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    iconContent: @Composable (Color) -> Unit
+    iconContent: @Composable (Color, Int) -> Unit
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "pill_bg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "pill_fg"
-    )
-    val itemScale by animateFloatAsState(
-        targetValue = if (selected) 1.02f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "pill_scale"
-    )
+    val colors = MaterialTheme.colorScheme
+    val contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val selection = animateFloatAsState(if (selected) 1f else 0f, tween(140, easing = FastOutSlowInEasing), label = "pill_selection")
+    var tapSignal by remember { mutableIntStateOf(0) }
 
-    Surface(
+    Box(
         modifier = modifier
-            .scale(itemScale)
             .clip(CircleShape)
+            .drawBehind { drawRect(lerp(Color.Transparent, colors.primaryContainer, selection.value)) }
             .combinedClickable(
-                onClick = onClick,
+                onClick = { tapSignal++; onClick() },
                 onLongClick = onLongClick
-            ),
-        shape = CircleShape,
-        color = bgColor
+            )
     ) {
         Row(
             modifier = Modifier
@@ -452,8 +413,8 @@ private fun PillNavItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box {
-                iconContent(contentColor)
-                if (badgeCount > 0) {
+                iconContent(contentColor, tapSignal)
+                if (showBadge) {
                     Surface(
                         color = badgeColor,
                         shape = CircleShape,
@@ -468,7 +429,7 @@ private fun PillNavItem(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -610,7 +571,7 @@ fun TorrentCard(
                     exit = fadeOut() + scaleOut()
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = DropletIcons.CheckCircle,
                         contentDescription = "Selected",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
@@ -655,7 +616,7 @@ fun TorrentCard(
                             .testTag("toggle_pause_${item.infoHash}")
                     ) {
                         Icon(
-                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            imageVector = if (isPaused) DropletIcons.PlayArrow else DropletIcons.Pause,
                             contentDescription = if (isPaused) "Resume ${item.name}" else "Pause ${item.name}",
                             tint = if (isPaused) MaterialTheme.colorScheme.onPrimaryContainer else stateTextColor
                         )
@@ -892,7 +853,7 @@ fun AddMagnetDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         icon = {
             Icon(
-                imageVector = Icons.Default.Link,
+                imageVector = DropletIcons.Link,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -918,13 +879,13 @@ fun AddMagnetDialog(
                         Row {
                             if (onScanQrClick != null) {
                                 IconButton(onClick = onScanQrClick, modifier = Modifier.testTag("add_magnet_qr_btn")) {
-                                    Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan magnet QR")
+                                    Icon(DropletIcons.QrCodeScanner, contentDescription = "Scan magnet QR")
                                 }
                             }
                             IconButton(onClick = {
                                 clipboard.getText()?.text?.let { magnetText = it }
                             }) {
-                                Icon(Icons.Default.ContentPaste, contentDescription = "Paste from clipboard")
+                                Icon(DropletIcons.ContentPaste, contentDescription = "Paste from clipboard")
                             }
                         }
                     },
@@ -973,7 +934,7 @@ fun AddMagnetDialog(
                                 onClick = { showFolderPicker = true },
                                 modifier = Modifier.testTag("add_magnet_browse_folder_btn")
                             ) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = "Browse save folder")
+                                Icon(DropletIcons.FolderOpen, contentDescription = "Browse save folder")
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -1093,7 +1054,7 @@ fun AddMagnetDialog(
                         enabled = trimmedInput.isNotBlank(),
                         modifier = Modifier.testTag("select_files_magnet")
                     ) {
-                        Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(DropletIcons.Checklist, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Pick Files")
                     }
@@ -1331,7 +1292,7 @@ fun TorrentPreviewDialog(
                     singleLine = true,
                     trailingIcon = {
                         IconButton(onClick = { showFolderPicker = true }) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Browse folder")
+                            Icon(DropletIcons.FolderOpen, contentDescription = "Browse folder")
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -1349,7 +1310,7 @@ fun TorrentPreviewDialog(
                     ) {
                         if (lowSpaceWarning) {
                             Icon(
-                                Icons.Default.Warning,
+                                DropletIcons.Warning,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(14.dp)
@@ -1404,11 +1365,11 @@ fun TorrentPreviewDialog(
                         value = fileQuery,
                         onValueChange = { fileQuery = it },
                         placeholder = { Text("Filter files by name...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(DropletIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         trailingIcon = {
                             if (fileQuery.isNotEmpty()) {
                                 IconButton(onClick = { fileQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
+                                    Icon(DropletIcons.Close, contentDescription = "Clear filter", modifier = Modifier.size(18.dp))
                                 }
                             }
                         },
@@ -1632,7 +1593,7 @@ fun ConfirmDeleteTorrentDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        icon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = errorColor) },
+        icon = { Icon(DropletIcons.DeleteOutline, contentDescription = null, tint = errorColor) },
         title = { Text(if (count == 1) "Remove torrent?" else "Remove $count torrents?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1705,11 +1666,11 @@ fun CustomAppPickerDialog(
                     value = search,
                     onValueChange = { search = it },
                     placeholder = { Text("Search installed apps...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(DropletIcons.Search, contentDescription = null) },
                     trailingIcon = {
                         if (search.isNotEmpty()) {
                             IconButton(onClick = { search = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear")
+                                Icon(DropletIcons.Close, contentDescription = "Clear")
                             }
                         }
                     },
@@ -1766,7 +1727,7 @@ fun CustomAppPickerDialog(
                                                 .clip(RoundedCornerShape(8.dp))
                                         )
                                     } else {
-                                        Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(34.dp))
+                                        Icon(DropletIcons.Apps, contentDescription = null, modifier = Modifier.size(34.dp))
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1780,7 +1741,7 @@ fun CustomAppPickerDialog(
                                         )
                                     }
                                     if (selected) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                                        Icon(DropletIcons.CheckCircle, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
@@ -1816,7 +1777,7 @@ fun QuickBandwidthDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        icon = { Icon(Icons.Default.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        icon = { Icon(DropletIcons.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Global Bandwidth Throttle") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1907,7 +1868,7 @@ fun DetailModeOnboardingDialog(
                 )
                 TorrentDetailMode.entries.forEach { mode ->
                     val isSelected = selectedMode == mode
-                    val icon = if (mode == TorrentDetailMode.MEDIA) Icons.Default.Movie else Icons.Default.Dns
+                    val icon = if (mode == TorrentDetailMode.MEDIA) DropletIcons.Movie else DropletIcons.Dns
                     val desc = if (mode == TorrentDetailMode.MEDIA) {
                         "Fetches movie & TV posters, synopsis, ratings, and unlocks the Series Episodes page via TMDB."
                     } else {

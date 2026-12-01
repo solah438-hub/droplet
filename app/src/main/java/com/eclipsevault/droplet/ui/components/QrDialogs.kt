@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -37,14 +38,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -92,7 +88,7 @@ fun QrShareDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.QrCode2, contentDescription = null) },
+        icon = { Icon(DropletIcons.QrCode, contentDescription = null) },
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
@@ -143,7 +139,7 @@ fun QrShareDialog(
                 },
                 modifier = Modifier.testTag("qr_copy_btn")
             ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(DropletIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (copied) "Copied!" else "Copy Magnet")
             }
@@ -344,7 +340,7 @@ fun QrScannerDialog(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                Icons.Default.CameraAlt,
+                                DropletIcons.CameraAlt,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(34.dp)
@@ -372,7 +368,7 @@ fun QrScannerDialog(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("qr_pick_image_btn")
                 ) {
-                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(DropletIcons.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Scan QR from Gallery Image")
                 }

@@ -1,7 +1,12 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import android.content.Intent
 import android.net.Uri
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.clickable
@@ -11,12 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,12 +63,12 @@ fun NowPlayingBar(now: NowPlaying, playback: DropletPlayback, modifier: Modifier
             }
             IconButton(onClick = playback::toggle) {
                 Icon(
-                    if (now.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (now.playing) DropletIcons.Pause else DropletIcons.PlayArrow,
                     contentDescription = if (now.playing) "Pause playback" else "Resume playback"
                 )
             }
             IconButton(onClick = playback::close) {
-                Icon(Icons.Default.Close, contentDescription = "Close player")
+                Icon(DropletIcons.Close, contentDescription = "Close player")
             }
         }
     }
@@ -99,7 +100,7 @@ fun NowPlayingSheet(
         ) {
             Text(now.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             AndroidView(
-                factory = { PlayerView(it).apply { setShowSubtitleButton(true) } },
+                factory = { PlayerView(it).apply { setShowSubtitleButton(true); enableIconTapMotion() } },
                 update = { it.player = playback.player },
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
             )
@@ -138,4 +139,19 @@ fun NowPlayingSheet(
             playTrack(index)
         }
     }
+}
+
+private fun View.enableIconTapMotion() {
+    if (this is ImageView && isClickable) setOnTouchListener { icon, event ->
+        if (event.actionMasked == MotionEvent.ACTION_UP && icon.isEnabled) {
+            icon.animate().cancel()
+            icon.scaleX = 1f
+            icon.scaleY = 1f
+            icon.animate().scaleX(1.15f).scaleY(1.15f).setDuration(120).withEndAction {
+                icon.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+            }.start()
+        }
+        false
+    }
+    if (this is ViewGroup) for (index in 0 until childCount) getChildAt(index).enableIconTapMotion()
 }

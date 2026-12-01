@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
@@ -39,15 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,7 +48,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -231,7 +223,7 @@ fun TmdbMoreInfoFullscreenCard(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = if (mediaType == "TV Series") Icons.Default.Tv else Icons.Default.Movie,
+                                                    imageVector = if (mediaType == "TV Series") DropletIcons.Tv else DropletIcons.Movie,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     modifier = Modifier.size(13.dp)
@@ -387,7 +379,7 @@ fun TmdbMoreInfoFullscreenCard(
                                         modifier = Modifier.weight(1f)
                                     )
                                     TextButton(onClick = { onRetry(currentBase.id, currentBase.mediaType) }) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(DropletIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Retry")
                                     }
@@ -614,7 +606,7 @@ fun TmdbMoreInfoFullscreenCard(
                                     runCatching { uriHandler.openUri("https://www.themoviedb.org/$slug/${currentBase.id}") }
                                 }
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(DropletIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Open on TMDB")
                             }
@@ -624,7 +616,7 @@ fun TmdbMoreInfoFullscreenCard(
                                         runCatching { uriHandler.openUri("https://www.imdb.com/title/${full.imdbId}") }
                                     }
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(DropletIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("IMDb")
                                 }
@@ -633,7 +625,7 @@ fun TmdbMoreInfoFullscreenCard(
                                 OutlinedButton(
                                     onClick = { runCatching { uriHandler.openUri(full.homepage) } }
                                 ) {
-                                    Icon(Icons.Default.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(DropletIcons.Public, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Official Site")
                                 }
@@ -647,7 +639,7 @@ fun TmdbMoreInfoFullscreenCard(
                                 .height(48.dp)
                                 .testTag("tmdb_more_info_bottom_close_btn")
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(DropletIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Close Full Info Card")
                         }
@@ -689,7 +681,7 @@ fun TmdbMoreInfoFullscreenCard(
                             .testTag("tmdb_more_info_close_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = DropletIcons.Close,
                             contentDescription = "Close TMDB full info card"
                         )
                     }
@@ -941,7 +933,7 @@ private fun VideoLinkChip(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.PlayArrow,
+                imageVector = DropletIcons.PlayArrow,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(16.dp)

@@ -121,13 +121,25 @@ select option { background:var(--raised); color:var(--text); }
 .button.has-glyph { position:relative; padding-inline:32px; }
 .button.has-glyph > .glyph { position:absolute; left:10px; }
 .context-menu button { display:flex; align-items:center; gap:8px; padding-inline:10px 15px; min-width:160px; }
-button:hover .glyph,button:focus-visible .glyph { animation:icon-pop 340ms var(--ease); }
-.button:hover .glyph-refresh,.nav-item:hover .glyph-discover { animation:icon-turn 420ms var(--ease); }
-.button:hover .glyph-queue { animation:icon-drop 460ms var(--ease); }
-.button:hover .glyph-qr,.nav-item:hover .glyph-phone,.button:hover .glyph-play,.button:hover .glyph-search { animation:icon-pop 360ms var(--ease); }
+/* Animate UI motion adapted for the JavaFX WebView. Each pointer entry plays one pass. */
+[data-icon-hover] .glyph,[data-icon-hover].glyph { animation:icon-pop 420ms var(--ease) 1; }
+[data-icon-hover] .glyph-search,[data-icon-hover].glyph-search { transform-origin:85% 85%; animation:icon-search 640ms ease-in-out 1; }
+[data-icon-hover] .glyph-settings,[data-icon-hover] .glyph-refresh,[data-icon-hover].glyph-refresh { animation:icon-turn 560ms ease-in-out 1; }
+[data-icon-hover] .glyph-plus,[data-icon-hover] .glyph-close { animation:icon-cross 480ms ease-in-out 1; }
+[data-icon-hover] .glyph-queue,[data-icon-hover] .glyph-pause { animation:none; }
+[data-icon-hover] .glyph-queue path:not(:nth-child(2)) { animation:icon-drop 480ms ease-in-out 1; }
+[data-icon-hover] .glyph-pause path:first-child { animation:icon-left 440ms ease-in-out 1; }
+[data-icon-hover] .glyph-pause path:last-child,[data-icon-hover] .glyph-play,[data-icon-hover] .glyph-next { animation:icon-right 440ms ease-in-out 1; }
+[data-icon-hover] .glyph-back { animation:icon-left 440ms ease-in-out 1; }
+[data-icon-hover] .glyph-check path,[data-icon-hover].glyph-check path { animation:icon-draw 480ms ease-in-out 1; }
 @keyframes menu-in { from{opacity:0;transform:translateY(-4px) scale(.99)}to{opacity:1;transform:none} }
-@keyframes icon-turn { from{transform:rotate(-36deg)}to{transform:rotate(0)} }
+@keyframes icon-search { 22%{transform:rotate(17deg)}42%{transform:rotate(-10deg)}62%{transform:rotate(5deg)}82%{transform:rotate(-1deg)} }
+@keyframes icon-turn { 50%{transform:rotate(90deg)}to{transform:rotate(180deg)} }
+@keyframes icon-cross { 50%{transform:rotate(90deg)} }
 @keyframes icon-drop { 50%{transform:translateY(3px)} }
+@keyframes icon-right { 50%{transform:translateX(3px)} }
+@keyframes icon-left { 50%{transform:translateX(-3px)} }
+@keyframes icon-draw { from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0} }
 @keyframes icon-pop { 45%{transform:scale(1.14)} }
 .add-torrent-control { display:inline-flex; align-items:stretch; overflow:hidden; border:1px solid var(--accent); border-radius:12px; color:var(--accent-ink); background:var(--accent); transition:transform var(--speed) var(--ease),box-shadow var(--speed); }
 .add-torrent-control:hover { transform:translateY(-1px); box-shadow:0 5px 18px rgba(87,192,220,.22); }

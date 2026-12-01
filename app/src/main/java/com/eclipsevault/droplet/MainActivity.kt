@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import android.graphics.Color as AndroidColor
 import android.Manifest
 import android.content.Intent
@@ -35,14 +36,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -430,7 +425,7 @@ private fun DropletAppShell(
         customAppIntent != null -> "App shortcut"
         else -> null
     }
-    val exploreIcon = if (showDiscoverShortcut) Icons.Default.Search else Icons.Default.Apps
+    val exploreIcon = if (showDiscoverShortcut) DropletIcons.Search else DropletIcons.Apps
 
     LaunchedEffect(settingsLoaded, discoverConfigured, isDiscoverDestination) {
         if (settingsLoaded && !discoverConfigured && isDiscoverDestination) {
@@ -642,7 +637,7 @@ private fun DropletAppShell(
                                     }
                                 },
                                 colors = railItemColors,
-                                icon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                                icon = { Icon(DropletIcons.Download, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_torrents)) }
                             )
                             if (exploreLabel != null) {
@@ -664,7 +659,7 @@ private fun DropletAppShell(
                                     }
                                 },
                                 colors = railItemColors,
-                                icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                icon = { Icon(DropletIcons.Settings, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_settings)) }
                             )
                         }
@@ -764,12 +759,17 @@ private fun DropletAppShell(
                             val isWideLayout = useWideDetailLayout
                             val desktopQueue by viewModel.desktopHomeQueue.collectAsStateWithLifecycle()
                             val desktopActionPending by viewModel.desktopActionPending.collectAsStateWithLifecycle()
+                            val retryingDesktop by viewModel.retryingDesktop.collectAsStateWithLifecycle()
                             TorrentsScreen(
                                 torrents = torrents,
                                 desktopQueue = desktopQueue,
                                 desktopActionPending = desktopActionPending,
                                 onDesktopAction = viewModel::controlDesktopTransfer,
                                 onOpenDesktop = { context.startActivity(Intent(context, DesktopHandoffActivity::class.java)) },
+                                retryingDesktop = retryingDesktop,
+                                onRetryDesktop = viewModel::retryDesktopConnection,
+                                onPasteToDesktop = (viewModel::sendClipboardMagnetToDesktop).takeIf { desktopConnected },
+                                miniPlayerVisible = nowPlaying?.expanded == false,
                                 isQueueEmpty = isQueueEmpty,
                                 sessionStats = sessionStats,
                                 searchQuery = searchQuery,
@@ -1052,7 +1052,7 @@ private fun DropletAppShell(
                 FloatingPillNavBar(
                     isTorrentsSelected = currentDest?.hasRoute<TorrentsRoute>() == true,
                     isSettingsSelected = currentDest?.hasRoute<SettingsRoute>() == true,
-                    activeDownloadCount = sessionStats.downloadingCount,
+                    hasActiveDownloads = sessionStats.downloadingCount > 0,
                     isSearchSelected = searchSelected,
                     exploreLabel = exploreLabel,
                     exploreIcon = exploreIcon,

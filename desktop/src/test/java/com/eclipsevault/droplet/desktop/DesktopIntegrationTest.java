@@ -134,6 +134,47 @@ public final class DesktopIntegrationTest {
         }
     }
 
+    @Test public void onlyAnAuthorizedDeviceCanDeleteATorrentsFiles() throws Exception {
+        Path root = files.newFolder().toPath();
+        Path downloaded = Files.writeString(root.resolve("download.bin"), "original contents");
+        Path unrelated = Files.writeString(root.resolve("keep.txt"), "unrelated contents");
+        byte[] torrent = new TorrentBuilder().path(downloaded.toFile()).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode();
+        try (var engine = new TransferEngine(files.newFolder().toPath(), config(root))) {
+            var job = engine.addForDevice(DesktopAutomation.torrentBytes("Fixture", torrent), "owner", false);
+            assertFalse(engine.controlForDevice(job.id(), "other", false, "remove-with-files"));
+            assertTrue(Files.exists(downloaded));
+            assertTrue(engine.controlForDevice(job.id(), "owner", false, "remove-with-files"));
+            for (int attempt = 0; attempt < 50 && Files.exists(downloaded); attempt++) Thread.sleep(100);
+            assertFalse(Files.exists(downloaded));
+            assertEquals("unrelated contents", Files.readString(unrelated));
+            assertTrue(engine.jobs().isEmpty());
+        }
+    }
+
+    @Test public void credentialsSurviveProfileReopenAndCredentialFreeBackupRestore() throws Exception {
+        Path root = files.newFolder().toPath();
+        Path backup = files.getRoot().toPath().resolve("backup.json");
+        var settings = config(files.newFolder().toPath());
+        settings.dailyUpdates = false;
+        settings.tmdbKey = "fixture-tmdb";
+        settings.opensubtitlesKey = "fixture-open";
+        settings.subdlKey = "fixture-subdl";
+        try (var first = new DesktopSession(root, (title, body) -> {})) {
+            first.command("savePreferences", DesktopFiles.JSON.toJsonTree(settings).getAsJsonObject());
+            first.command("backup", JsonParser.parseString(object(Map.of("path", backup.toString()))).getAsJsonObject());
+        }
+        assertFalse(Files.readString(backup).contains("fixture-"));
+        try (var reopened = new DesktopSession(root, (title, body) -> {})) {
+            var saved = (JsonObject) reopened.command("preferences", new JsonObject());
+            assertEquals("fixture-tmdb", saved.get("tmdbKey").getAsString());
+            reopened.command("restore", JsonParser.parseString(object(Map.of("path", backup.toString()))).getAsJsonObject());
+            saved = (JsonObject) reopened.command("preferences", new JsonObject());
+            assertEquals("fixture-tmdb", saved.get("tmdbKey").getAsString());
+            assertEquals("fixture-open", saved.get("opensubtitlesKey").getAsString());
+            assertEquals("fixture-subdl", saved.get("subdlKey").getAsString());
+        }
+    }
+
     @Test public void webViewCanLoadCachedArtworkWithoutBridgeSerialization() throws Exception {
         Path cache = files.newFolder().toPath();
         String name = "w342/TestPoster.jpg";

@@ -1,5 +1,7 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -24,12 +26,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -100,7 +96,7 @@ fun DiscoverScreen(
     Scaffold(containerColor = livingScreenColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
         TopAppBar(title = { Text("Discover", fontWeight = FontWeight.Bold) }, actions = {
             IconButton(onClick = onSearch, modifier = Modifier.testTag("discover_torrent_search")) {
-                Icon(Icons.Default.Search, "Search public torrents")
+                Icon(DropletIcons.Search, "Search public torrents")
             }
         })
     }) { padding ->
@@ -245,7 +241,7 @@ internal fun DiscoverPoster(title: DiscoverTitle, modifier: Modifier = Modifier,
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Movie, contentDescription = null)
+                Icon(DropletIcons.Movie, contentDescription = null)
                 if (title.poster.isNotBlank()) DiscoverImage(title.poster, Modifier.fillMaxSize())
             }
             Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 11.dp),
@@ -352,12 +348,12 @@ fun DiscoverTitleScreen(
                                     val title = details.title
                                     onSearch(if (kind == "movie" && year.isNotBlank()) "$title $year" else title)
                                 }, modifier = Modifier.weight(1f).testTag("discover_find_torrents")) {
-                                    Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+                                    Icon(DropletIcons.Search, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Find torrents")
                                 }
                                 OutlinedIconButton(onClick = { onToggleWatchlist(local) }) {
-                                    Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                    Icon(if (saved) DropletIcons.Bookmark else DropletIcons.BookmarkBorder,
                                         if (saved) "Remove from watchlist" else "Add to watchlist")
                                 }
                             }
@@ -434,7 +430,7 @@ private fun CatalogCredit(label: String, text: String) {
 private fun DiscoverBackBar(title: String, onBack: () -> Unit) {
     TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = livingScreenColor()), navigationIcon = {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        IconButton(onClick = onBack) { Icon(DropletIcons.ArrowBack, "Back") }
     })
 }
 

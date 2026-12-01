@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import com.eclipsevault.droplet.ui.theme.LivingRole
 import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
@@ -41,32 +42,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -87,7 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import com.eclipsevault.droplet.ui.icons.LucideIcon
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -159,40 +139,40 @@ fun SettingsHubScreen(
                 }
                 val groups = listOf(
                     "Transfers" to listOf(
-                        HubSetting("Storage", "Folders, free space, completed files", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.GENERAL) },
-                        HubSetting("Storage dashboard", "Download footprint, unavailable folders, and cleanup", Icons.Default.FolderOpen, onOpenStorageDashboard),
-                        HubSetting("Transfer analytics", "Daily and monthly network usage and CSV export", Icons.Default.Speed, onOpenTransferAnalytics),
-                        HubSetting("Torrent defaults", "Sequential downloads, seeding, and keep torrent files", Icons.Default.Speed) { onOpenCategory(SettingsCategories.TRANSFER_DEFAULTS) },
-                        HubSetting("Bandwidth & queue", "Speed caps, scheduled limits, priorities, seeding", Icons.Default.Speed) { onOpenCategory(SettingsCategories.BANDWIDTH) },
-                        HubSetting("Power & active hours", "Wi-Fi, data, charging, wake locks", Icons.Default.Speed) { onOpenCategory(SettingsCategories.POWER) },
-                        HubSetting("Transfer profiles", "Battery saver, travel, overnight seeding", Icons.Default.Speed) { onOpenCategory(SettingsCategories.PROFILES) },
-                        HubSetting("Direct downloads", "Optional HTTP and HTTPS download queue", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.DIRECT) }
+                        HubSetting("Storage", "Folders, free space, completed files", DropletIcons.FolderOpen) { onOpenCategory(SettingsCategories.GENERAL) },
+                        HubSetting("Storage dashboard", "Download footprint, unavailable folders, and cleanup", DropletIcons.FolderOpen, onOpenStorageDashboard),
+                        HubSetting("Transfer analytics", "Daily and monthly network usage and CSV export", DropletIcons.Speed, onOpenTransferAnalytics),
+                        HubSetting("Torrent defaults", "Sequential downloads, seeding, and keep torrent files", DropletIcons.Speed) { onOpenCategory(SettingsCategories.TRANSFER_DEFAULTS) },
+                        HubSetting("Bandwidth & queue", "Speed caps, scheduled limits, priorities, seeding", DropletIcons.Speed) { onOpenCategory(SettingsCategories.BANDWIDTH) },
+                        HubSetting("Power & active hours", "Wi-Fi, data, charging, wake locks", DropletIcons.Speed) { onOpenCategory(SettingsCategories.POWER) },
+                        HubSetting("Transfer profiles", "Battery saver, travel, overnight seeding", DropletIcons.Speed) { onOpenCategory(SettingsCategories.PROFILES) },
+                        HubSetting("Direct downloads", "Optional HTTP and HTTPS download queue", DropletIcons.FolderOpen) { onOpenCategory(SettingsCategories.DIRECT) }
                     ),
                     "Connections" to listOf(
-                        HubSetting("Network & privacy", "VPN kill switch, interfaces, DHT, peer discovery", Icons.Default.Security) { onOpenCategory(SettingsCategories.NETWORK) },
-                        HubSetting("Default trackers", "Open trackers and automatic tracker injection", Icons.Default.Security) { onOpenCategory(SettingsCategories.TRACKER_DEFAULTS) },
-                        HubSetting("Proxy", "SOCKS, HTTP, authentication", Icons.Default.Security) { onOpenCategory(SettingsCategories.PROXY) },
-                        HubSetting("Peer filtering", "IP filter and banned peers", Icons.Default.Security) { onOpenCategory(SettingsCategories.IP_FILTER) },
-                        HubSetting("Diagnostics", "Port, external IP, VPN, proxy testing", Icons.Default.Build) { onOpenCategory(SettingsCategories.DIAGNOSTICS) },
-                        HubSetting("Desktop handoff", "Pair a desktop or NAS and follow transfers", Icons.Default.Build) { onOpenDesktop() }
+                        HubSetting("Network & privacy", "VPN kill switch, interfaces, DHT, peer discovery", DropletIcons.Security) { onOpenCategory(SettingsCategories.NETWORK) },
+                        HubSetting("Default trackers", "Open trackers and automatic tracker injection", DropletIcons.Security) { onOpenCategory(SettingsCategories.TRACKER_DEFAULTS) },
+                        HubSetting("Proxy", "SOCKS, HTTP, authentication", DropletIcons.Security) { onOpenCategory(SettingsCategories.PROXY) },
+                        HubSetting("Peer filtering", "IP filter and banned peers", DropletIcons.Security) { onOpenCategory(SettingsCategories.IP_FILTER) },
+                        HubSetting("Diagnostics", "Port, external IP, VPN, proxy testing", DropletIcons.Build) { onOpenCategory(SettingsCategories.DIAGNOSTICS) },
+                        HubSetting("Desktop handoff", "Pair a desktop or NAS and follow transfers", DropletIcons.Build) { onOpenDesktop() }
                     ),
                     "Personalization" to listOf(
-                        HubSetting("Living Theme", "Scene, palette, wallpaper, motion and card artwork", Icons.Default.Palette) { onOpenCategory(SettingsCategories.LIVING_THEME) },
-                        HubSetting("Appearance", "Theme, dynamic color, compact torrent cards", Icons.Default.Palette) { onOpenCategory(SettingsCategories.APPEARANCE) },
-                        HubSetting("Media & playback", "TMDB API key, posters, More Info, episodes, OpenSubtitles, SubDL, online subtitles", Icons.Default.Palette) { onOpenCategory(SettingsCategories.MEDIA) },
-                        HubSetting("Navigation shortcut", "Show or hide Discover and choose an app shortcut", Icons.Default.Palette) { onOpenCategory(SettingsCategories.SHORTCUT) },
-                        HubSetting("Notifications", "Completion, errors, service information", Icons.Default.Notifications) { onOpenCategory(SettingsCategories.NOTIFICATIONS) }
+                        HubSetting("Living Theme", "Scene, palette, wallpaper, motion and card artwork", DropletIcons.Palette) { onOpenCategory(SettingsCategories.LIVING_THEME) },
+                        HubSetting("Appearance", "Theme, dynamic color, compact torrent cards", DropletIcons.Palette) { onOpenCategory(SettingsCategories.APPEARANCE) },
+                        HubSetting("Media & playback", "TMDB API key, posters, More Info, episodes, OpenSubtitles, SubDL, online subtitles", DropletIcons.Palette) { onOpenCategory(SettingsCategories.MEDIA) },
+                        HubSetting("Navigation shortcut", "Show or hide Discover and choose an app shortcut", DropletIcons.Palette) { onOpenCategory(SettingsCategories.SHORTCUT) },
+                        HubSetting("Notifications", "Completion, errors, service information", DropletIcons.Notifications) { onOpenCategory(SettingsCategories.NOTIFICATIONS) }
                     ),
                     "Organization" to listOf(
-                        HubSetting("Categories", "Tags, badges, per-category folders", Icons.Default.Label) { onOpenCategory(SettingsCategories.CATEGORIES) },
-                        HubSetting("Watch folder", "Automatically import torrent files", Icons.Default.FolderOpen) { onOpenCategory(SettingsCategories.WATCH_FOLDER) }
+                        HubSetting("Categories", "Tags, badges, per-category folders", DropletIcons.Label) { onOpenCategory(SettingsCategories.CATEGORIES) },
+                        HubSetting("Watch folder", "Automatically import torrent files", DropletIcons.FolderOpen) { onOpenCategory(SettingsCategories.WATCH_FOLDER) }
                     ),
                     "Support" to listOf(
-                        HubSetting("Updates", "GitHub releases and daily reminders", Icons.Default.NewReleases) { onOpenUpdates() },
-                        HubSetting("Backup & restore", "Export or import settings and queue data", Icons.Default.Build) { onOpenCategory(SettingsCategories.BACKUP) },
-                        HubSetting("Release history", "Changes in each version", Icons.Default.NewReleases) { onOpenChangelog() },
-                        HubSetting("App behavior", "Clipboard, boot, exit, engine start stop, reset preferences", Icons.Default.Build) { onOpenCategory(SettingsCategories.APP_BEHAVIOR) },
-                        HubSetting("About Droplet", "Version and acknowledgements", Icons.Default.Info) { onOpenCategory(SettingsCategories.ABOUT) }
+                        HubSetting("Updates", "GitHub releases and daily reminders", DropletIcons.NewReleases) { onOpenUpdates() },
+                        HubSetting("Backup & restore", "Export or import settings and queue data", DropletIcons.Build) { onOpenCategory(SettingsCategories.BACKUP) },
+                        HubSetting("Release history", "Changes in each version", DropletIcons.NewReleases) { onOpenChangelog() },
+                        HubSetting("App behavior", "Clipboard, boot, exit, engine start stop, reset preferences", DropletIcons.Build) { onOpenCategory(SettingsCategories.APP_BEHAVIOR) },
+                        HubSetting("About Droplet", "Version and acknowledgements", DropletIcons.Info) { onOpenCategory(SettingsCategories.ABOUT) }
                     )
                 )
                 val terms = query.trim().split(Regex("\\s+"))
@@ -249,7 +229,7 @@ fun OneUiDivider() {
 
 @Composable
 fun OneUiNavRow(
-    icon: ImageVector,
+    icon: LucideIcon,
     iconTint: Color,
     title: String,
     subtitle: String,
@@ -295,7 +275,7 @@ fun OneUiNavRow(
             }
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            imageVector = DropletIcons.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -354,7 +334,7 @@ fun ChangelogScreen(onBack: () -> Unit) {
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("changelog_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -492,7 +472,7 @@ private fun TimelineReleaseRow(
                         )
                     }
                     Icon(
-                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        imageVector = if (expanded) DropletIcons.ExpandLess else DropletIcons.ExpandMore,
                         contentDescription = if (expanded) "Collapse" else "Expand"
                     )
                 }
@@ -521,10 +501,10 @@ private fun ReleaseCategoryPanel(category: ReleaseCategory) {
     var showAll by remember { mutableStateOf(false) }
     val semantic = DropletThemeTokens.semantic
     val (accentText, accentBg, icon) = when (category.type) {
-        ReleaseCategoryType.NEW -> Triple(semantic.downloadingOnContainer, semantic.downloading, Icons.Default.Star)
-        ReleaseCategoryType.IMPROVED -> Triple(semantic.seedingOnContainer, semantic.seeding, Icons.Default.Speed)
-        ReleaseCategoryType.FIXED -> Triple(semantic.checkingOnContainer, semantic.checking, Icons.Default.Build)
-        ReleaseCategoryType.SECURITY -> Triple(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiary, Icons.Default.Security)
+        ReleaseCategoryType.NEW -> Triple(semantic.downloadingOnContainer, semantic.downloading, DropletIcons.Star)
+        ReleaseCategoryType.IMPROVED -> Triple(semantic.seedingOnContainer, semantic.seeding, DropletIcons.Speed)
+        ReleaseCategoryType.FIXED -> Triple(semantic.checkingOnContainer, semantic.checking, DropletIcons.Build)
+        ReleaseCategoryType.SECURITY -> Triple(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiary, DropletIcons.Security)
     }
     val visibleItems = if (showAll || category.items.size <= 5) {
         category.items
@@ -595,7 +575,7 @@ fun AboutDropletScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -620,7 +600,7 @@ fun AboutDropletScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(DropletIcons.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(AppIdentity.APP_NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         }
@@ -633,7 +613,7 @@ fun AboutDropletScreen(
 
                 OneUiSectionCard {
                     OneUiNavRow(
-                        icon = Icons.Default.NewReleases,
+                        icon = DropletIcons.NewReleases,
                         iconTint = semantic.downloadingOnContainer,
                         title = "Complete Release History",
                         subtitle = "Inspect chronological changelog from v1.0.0",
@@ -675,4 +655,4 @@ fun AboutDropletScreen(
     }
 }
 
-private data class HubSetting(val title: String, val description: String, val icon: ImageVector, val open: () -> Unit)
+private data class HubSetting(val title: String, val description: String, val icon: LucideIcon, val open: () -> Unit)

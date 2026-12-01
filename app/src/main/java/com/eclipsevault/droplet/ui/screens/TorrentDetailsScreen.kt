@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import com.eclipsevault.droplet.ui.theme.LivingRole
 import com.eclipsevault.droplet.ui.theme.livingSurfaceArt
@@ -41,28 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.PlaylistRemove
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -77,7 +56,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -234,7 +213,7 @@ fun TorrentDetailsScreen(
                         ),
                         navigationIcon = {
                             IconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                             }
                         }
                     )
@@ -363,7 +342,7 @@ fun TorrentDetailsContent(
                 navigationIcon = {
                     if (showBackButton) {
                         IconButton(onClick = onBack, modifier = Modifier.testTag("detail_back_btn")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                         }
                     }
                 },
@@ -373,7 +352,7 @@ fun TorrentDetailsContent(
                         modifier = Modifier.testTag("detail_pause_resume_btn")
                     ) {
                         Icon(
-                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            imageVector = if (isPaused) DropletIcons.PlayArrow else DropletIcons.Pause,
                             contentDescription = if (isPaused) "Resume" else "Pause"
                         )
                     }
@@ -382,7 +361,7 @@ fun TorrentDetailsContent(
                         modifier = Modifier.testTag("detail_delete_btn")
                     ) {
                         Icon(
-                            Icons.Default.Delete,
+                            DropletIcons.Delete,
                             contentDescription = "Remove torrent",
                             tint = MaterialTheme.colorScheme.error
                         )
@@ -925,7 +904,7 @@ private fun OverviewAndTmdbTab(
                 },
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Copy Magnet")
             }
@@ -933,7 +912,7 @@ private fun OverviewAndTmdbTab(
                 onClick = { actions.onExportTorrent(s.infoHash) },
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Save .torrent")
             }
@@ -968,7 +947,7 @@ private fun OverviewAndTmdbTab(
             onClick = { actions.onRecheck(s.infoHash) },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(DropletIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Force Hash Recheck")
         }
@@ -1355,7 +1334,7 @@ private fun TmdbFoundContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = semantic.checkingOnContainer, modifier = Modifier.size(12.dp))
+                                    Icon(DropletIcons.Star, contentDescription = null, tint = semantic.checkingOnContainer, modifier = Modifier.size(12.dp))
                                     Text(
                                         text = String.format(Locale.US, "%.1f", media.voteAverage),
                                         style = MaterialTheme.typography.labelSmall,
@@ -1387,7 +1366,7 @@ private fun TmdbFoundContent(
                     }
                 }
                 IconButton(onClick = onEditQuery) {
-                    Icon(Icons.Default.Edit, contentDescription = "Change TMDB match")
+                    Icon(DropletIcons.Edit, contentDescription = "Change TMDB match")
                 }
             }
         }
@@ -1442,7 +1421,7 @@ private fun TmdbFoundContent(
                     .height(48.dp)
                     .testTag("tmdb_more_info_btn")
             ) {
-                Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.Info, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("More Info")
             }
@@ -1698,7 +1677,7 @@ private fun EpisodesTab(
                                     }
                                     if (progress >= 0.999f) {
                                         IconButton(onClick = { onOpenFile(item.file) }) {
-                                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open file")
+                                            Icon(DropletIcons.OpenInNew, contentDescription = "Open file")
                                         }
                                     }
                                     IconButton(
@@ -1710,7 +1689,7 @@ private fun EpisodesTab(
                                         }
                                     ) {
                                         Icon(
-                                            imageVector = if (isQueued) Icons.Default.PlaylistRemove else Icons.Default.PlaylistAdd,
+                                            imageVector = if (isQueued) DropletIcons.PlaylistRemove else DropletIcons.PlaylistAdd,
                                             contentDescription = if (isQueued) "Remove from queue" else "Add to queue"
                                         )
                                     }
@@ -1809,7 +1788,7 @@ private fun EpisodesTab(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { assigningForFile = resolved }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(DropletIcons.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Set Episode")
                             }
@@ -1823,7 +1802,7 @@ private fun EpisodesTab(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = if (isQueued) Icons.Default.PlaylistRemove else Icons.Default.PlaylistAdd,
+                                    imageVector = if (isQueued) DropletIcons.PlaylistRemove else DropletIcons.PlaylistAdd,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1832,7 +1811,7 @@ private fun EpisodesTab(
                             }
                             if (StorageUtils.isStreamableMediaFile(file.name)) {
                                 IconButton(onClick = { onStreamFile(file) }) {
-                                    Icon(Icons.Default.PlayCircle, contentDescription = "Stream episode", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(DropletIcons.PlayCircle, contentDescription = "Stream episode", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                             if (progress >= 0.999f) {
@@ -1893,7 +1872,7 @@ private fun FilledTonalOpenButton(onClick: () -> Unit) {
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer
         )
     ) {
-        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open episode", modifier = Modifier.size(16.dp))
+        Icon(DropletIcons.OpenInNew, contentDescription = "Open episode", modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(4.dp))
         Text("Open")
     }
@@ -2019,7 +1998,7 @@ private fun TmdbEpisodeCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(onClick = onPickFileForEpisode) {
-                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(DropletIcons.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Assign File")
                     }
@@ -2061,11 +2040,11 @@ private fun TmdbEpisodeCard(
                                     )
                                 }
                                 IconButton(onClick = onPickFileForEpisode) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Change linked file", modifier = Modifier.size(18.dp))
+                                    Icon(DropletIcons.Edit, contentDescription = "Change linked file", modifier = Modifier.size(18.dp))
                                 }
                                 if (resolved.isManual) {
                                     IconButton(onClick = { onClearManualFile(file.index) }) {
-                                        Icon(Icons.Default.LinkOff, contentDescription = "Clear manual link", modifier = Modifier.size(18.dp))
+                                        Icon(DropletIcons.LinkOff, contentDescription = "Clear manual link", modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -2087,7 +2066,7 @@ private fun TmdbEpisodeCard(
                                         .testTag("ep_queue_${epCode.lowercase()}")
                                 ) {
                                     Icon(
-                                        imageVector = if (isQueued) Icons.Default.PlaylistRemove else Icons.Default.PlaylistAdd,
+                                        imageVector = if (isQueued) DropletIcons.PlaylistRemove else DropletIcons.PlaylistAdd,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -2097,7 +2076,7 @@ private fun TmdbEpisodeCard(
                                 if (StorageUtils.isStreamableMediaFile(file.name)) {
                                     IconButton(onClick = { onStreamFile(file) }) {
                                         Icon(
-                                            Icons.Default.PlayCircle,
+                                            DropletIcons.PlayCircle,
                                             contentDescription = "Stream episode",
                                             tint = MaterialTheme.colorScheme.primary
                                         )
@@ -2108,7 +2087,7 @@ private fun TmdbEpisodeCard(
                                     enabled = isComplete,
                                     modifier = Modifier.testTag("ep_open_${epCode.lowercase()}")
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(DropletIcons.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Open")
                                 }
@@ -2187,10 +2166,10 @@ private fun AssignFileToEpisodeDialog(
                                         )
                                     }
                                     if (currentlyThis) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = "Linked", tint = MaterialTheme.colorScheme.primary)
+                                        Icon(DropletIcons.CheckCircle, contentDescription = "Linked", tint = MaterialTheme.colorScheme.primary)
                                         if (r.isManual) {
                                             IconButton(onClick = { onClearManual(file.index) }) {
-                                                Icon(Icons.Default.LinkOff, contentDescription = "Unlink")
+                                                Icon(DropletIcons.LinkOff, contentDescription = "Unlink")
                                             }
                                         }
                                     }
@@ -2378,7 +2357,7 @@ private fun StateTab(
             DetailKeyValue("Download", limit(details.downloadLimitKiB))
             DetailKeyValue("Upload", limit(details.uploadLimitKiB))
             OutlinedButton(onClick = onEditLimits, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Edit torrent limits")
             }
@@ -2594,7 +2573,7 @@ private fun TorrentDetailFileCard(
                 )
                 if (progress >= 0.999f) {
                     IconButton(onClick = { onOpenFile(file) }) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open file")
+                        Icon(DropletIcons.OpenInNew, contentDescription = "Open file")
                     }
                 }
                 Box {
@@ -2647,17 +2626,17 @@ private fun TrackersTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(onClick = onAddTracker, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Add Tracker")
             }
             OutlinedButton(onClick = onBoostDiscovery, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Boost Peers")
             }
             IconButton(onClick = onForceReannounce) {
-                Icon(Icons.Default.Refresh, contentDescription = "Reannounce")
+                Icon(DropletIcons.Refresh, contentDescription = "Reannounce")
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2699,7 +2678,7 @@ private fun TrackersTab(
                                 )
                             }
                             IconButton(onClick = { onRemoveTracker(tracker.url) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Remove tracker")
+                                Icon(DropletIcons.Delete, contentDescription = "Remove tracker")
                             }
                         }
                     }
@@ -2728,12 +2707,12 @@ private fun PeersTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(onClick = onOpenConnectPeer, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Connect Peer")
             }
             OutlinedButton(onClick = onBoostDiscovery, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(DropletIcons.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Boost Peers")
             }
@@ -2776,7 +2755,7 @@ private fun PeersTab(
                                 )
                                 IconButton(onClick = { onBanPeerIp(peer.ip) }) {
                                     Icon(
-                                        Icons.Default.Block,
+                                        DropletIcons.Block,
                                         contentDescription = "Ban peer IP ${peer.ip}",
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(18.dp)

@@ -1,5 +1,9 @@
 package com.eclipsevault.droplet.desktop;
 
+import javafx.animation.Interpolator;
+import javafx.animation.KeyFrame;
+import javafx.animation.KeyValue;
+import javafx.animation.Timeline;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Scene;
@@ -14,7 +18,9 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.shape.SVGPath;
+import javafx.scene.transform.Scale;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 final class DesktopTitleBar extends HBox {
     private static final double EDGE = 6;
@@ -22,8 +28,15 @@ final class DesktopTitleBar extends HBox {
     private int horizontal, vertical;
     private boolean dragging;
     private final Button trayButton;
+    private boolean iconMotion = true;
+    private final Stage window;
+
+    // Lucide 1.85.0 assets, in their original viewport coordinates.
+    private static final String MAXIMIZE = "M5 3h14q2 0 2 2v14q0 2 -2 2h-14q-2 0 -2 -2v-14q0 -2 2 -2Z";
+    private static final String RESTORE = "M10 8h10q2 0 2 2v10q0 2 -2 2h-10q-2 0 -2 -2v-10q0 -2 2 -2Z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2";
 
     DesktopTitleBar(Stage window, Image image, Runnable hideToTray, Runnable close) {
+        this.window = window;
         getStyleClass().add("desktop-title-bar");
         setAlignment(Pos.CENTER_LEFT);
         var logo = new ImageView(image);
@@ -62,21 +75,22 @@ final class DesktopTitleBar extends HBox {
             window.setX(nextX); window.setY(nextY);
         });
         dragArea.setOnMouseReleased(event -> dragging = false);
-        var minimize = button("Minimize", "M1 6h10", () -> window.setIconified(true));
-        trayButton = button("Minimize to tray", "M1 7v4h10V7 M6 1v7 M3 5l3 3 3-3", hideToTray);
-        var maximize = button("Maximize", "M1 1h10v10H1z", () -> window.setMaximized(!window.isMaximized()));
+        var minimize = button("Minimize", "M5 12h14", () -> window.setIconified(true));
+        trayButton = button("Minimize to tray", "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5", hideToTray);
+        var maximize = button("Maximize", MAXIMIZE, () -> window.setMaximized(!window.isMaximized()));
         window.maximizedProperty().addListener((obs, old, full) -> {
             String label = full ? "Restore" : "Maximize";
             maximize.setAccessibleText(label);
             maximize.getTooltip().setText(label);
-            ((SVGPath) maximize.getGraphic()).setContent(full ? "M3 3V1h8v8H9 M1 3h8v8H1z" : "M1 1h10v10H1z");
+            ((SVGPath) maximize.getGraphic()).setContent(full ? RESTORE : MAXIMIZE);
         });
-        var closeButton = button("Close", "M1 1l10 10 M11 1 1 11", close);
+        var closeButton = button("Close", "M18 6L6 18 M6 6l12 12", close);
         closeButton.getStyleClass().add("title-close");
         getChildren().addAll(dragArea, minimize, trayButton, maximize, closeButton);
     }
 
     void setTrayAvailable(boolean available) { trayButton.setDisable(!available); }
+    void setIconMotion(boolean enabled) { iconMotion = enabled; }
 
     void apply(WindowsFrame.Palette palette) {
         setStyle("-droplet-title: " + cssColor(palette.background(), "#101826") + "; -droplet-title-text: " +
@@ -87,14 +101,25 @@ final class DesktopTitleBar extends HBox {
         return color.matches("#[0-9a-fA-F]{6}") ? color : fallback;
     }
 
-    private static Button button(String label, String glyph, Runnable action) {
+    private Button button(String label, String glyph, Runnable action) {
         var path = new SVGPath();
         path.setContent(glyph);
+        path.getTransforms().add(new Scale(.62, .62));
         var button = new Button("", path);
         button.getStyleClass().add("title-button");
         button.setAccessibleText(label);
         button.setTooltip(new Tooltip(label));
         button.setOnAction(event -> action.run());
+        var hover = new Timeline(
+            new KeyFrame(Duration.ZERO, new KeyValue(path.scaleXProperty(), 1), new KeyValue(path.scaleYProperty(), 1)),
+            new KeyFrame(Duration.millis(180), new KeyValue(path.scaleXProperty(), 1.17, Interpolator.EASE_BOTH),
+                new KeyValue(path.scaleYProperty(), 1.17, Interpolator.EASE_BOTH)),
+            new KeyFrame(Duration.millis(400), new KeyValue(path.scaleXProperty(), 1, Interpolator.EASE_BOTH),
+                new KeyValue(path.scaleYProperty(), 1, Interpolator.EASE_BOTH)));
+        button.setOnMouseEntered(event -> { if (!event.isSynthesized() && iconMotion && window.isFocused()) hover.playFromStart(); });
+        Runnable rest = () -> { hover.stop(); path.setScaleX(1); path.setScaleY(1); };
+        button.setOnMouseExited(event -> rest.run());
+        window.focusedProperty().addListener((value, old, focused) -> { if (!focused) rest.run(); });
         return button;
     }
 

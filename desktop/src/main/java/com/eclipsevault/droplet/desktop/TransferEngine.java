@@ -183,7 +183,8 @@ final class TransferEngine implements AutoCloseable {
             case "pause" -> pause(id, true);
             case "resume" -> pause(id, false);
             case "stop" -> remove(id, false);
-            default -> throw new IllegalArgumentException("Choose pause, resume or stop");
+            case "remove-with-files" -> remove(id, true);
+            default -> throw new IllegalArgumentException("Unsupported desktop transfer action. Check that both apps are up to date.");
         }
         return true;
     }

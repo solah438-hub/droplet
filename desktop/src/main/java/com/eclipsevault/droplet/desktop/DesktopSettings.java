@@ -93,6 +93,19 @@ final class DesktopSettings {
     String stremioManifest = "";
     boolean searchGrid;
 
+    void retainCredentialsFrom(DesktopSettings current) {
+        tmdbKey = current.tmdbKey;
+        opensubtitlesKey = current.opensubtitlesKey;
+        subdlKey = current.subdlKey;
+        if (!current.torznabKey.isBlank()) {
+            torznabUrl = current.torznabUrl;
+            torznabKey = current.torznabKey;
+        } else torznabKey = "";
+        stremioManifest = current.stremioManifest;
+        proxyPassword = proxyHost.equals(current.proxyHost) && proxyPort == current.proxyPort &&
+            proxyUser.equals(current.proxyUser) && proxyType.equals(current.proxyType) ? current.proxyPassword : "";
+    }
+
     static Map<String, String> defaultCategories() {
         var result = new LinkedHashMap<String, String>();
         for (String name : java.util.List.of("Movies", "TV Shows", "Music", "Games", "Software", "Books")) {

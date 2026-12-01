@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -21,18 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RssFeed
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,7 +29,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -128,7 +117,7 @@ fun RssFeedsScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("rss_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -140,14 +129,14 @@ fun RssFeedsScreen(
                         if (isRefreshingAll) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh all feeds")
+                            Icon(DropletIcons.Refresh, contentDescription = "Refresh all feeds")
                         }
                     }
                     IconButton(
                         onClick = { showAddDialog = true },
                         modifier = Modifier.testTag("rss_add_feed_btn")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add RSS feed")
+                        Icon(DropletIcons.Add, contentDescription = "Add RSS feed")
                     }
                 }
             )
@@ -285,7 +274,7 @@ fun RssFeedsScreen(
                                                     onClick = { onQueueArticle(art, false) },
                                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Icon(DropletIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text("Download")
                                                 }
@@ -298,7 +287,7 @@ fun RssFeedsScreen(
                                                 Spacer(modifier = Modifier.weight(1f))
                                                 IconButton(onClick = { onToggleArticleRead(art.articleId, !art.isRead) }) {
                                                     Icon(
-                                                        imageVector = if (art.isRead) Icons.Default.Visibility else Icons.Default.Check,
+                                                        imageVector = if (art.isRead) DropletIcons.Visibility else DropletIcons.Check,
                                                         contentDescription = if (art.isRead) "Mark unread" else "Mark read"
                                                     )
                                                 }
@@ -336,7 +325,7 @@ fun RssFeedsScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.RssFeed, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Icon(DropletIcons.RssFeed, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(feed.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -355,17 +344,17 @@ fun RssFeedsScreen(
                                                 if (refreshingFeedId == feed.id) {
                                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                                 } else {
-                                                    Icon(Icons.Default.Refresh, contentDescription = "Refresh feed")
+                                                    Icon(DropletIcons.Refresh, contentDescription = "Refresh feed")
                                                 }
                                             }
                                             IconButton(onClick = { onMarkFeedRead(feed.id) }) {
-                                                Icon(Icons.Default.DoneAll, contentDescription = "Mark all read")
+                                                Icon(DropletIcons.DoneAll, contentDescription = "Mark all read")
                                             }
                                             IconButton(onClick = { editingFeed = feed }) {
-                                                Icon(Icons.Default.Edit, contentDescription = "Edit feed")
+                                                Icon(DropletIcons.Edit, contentDescription = "Edit feed")
                                             }
                                             IconButton(onClick = { onDeleteFeed(feed.id) }) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Delete feed", tint = MaterialTheme.colorScheme.error)
+                                                Icon(DropletIcons.Delete, contentDescription = "Delete feed", tint = MaterialTheme.colorScheme.error)
                                             }
                                         }
                                         if (feed.autoDownload) {
@@ -430,7 +419,7 @@ private fun EmptyRssBox(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            Icons.Default.RssFeed,
+            DropletIcons.RssFeed,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(48.dp)
@@ -446,7 +435,7 @@ private fun EmptyRssBox(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Button(onClick = onAddFeed) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(DropletIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Add RSS Feed")
         }
@@ -623,7 +612,7 @@ private fun RssFeedEditorDialog(
                     singleLine = true,
                     trailingIcon = {
                         IconButton(onClick = { showFolderPicker = true }) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Browse folder")
+                            Icon(DropletIcons.FolderOpen, contentDescription = "Browse folder")
                         }
                     },
                     modifier = Modifier.fillMaxWidth()

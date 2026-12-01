@@ -1,13 +1,13 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -35,7 +35,7 @@ fun LivingThemeSettingsScreen(
     var draft by rememberSaveable(saved, stateSaver = appearanceSaver) { mutableStateOf(saved) }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Living Theme") }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") }
+            IconButton(onClick = onBack) { Icon(DropletIcons.ArrowBack, "Cancel") }
         }, actions = {
             FilledTonalButton(onClick = { onApply(draft.validated()) }, enabled = draft != saved) { Text("Apply") }
         })

@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,7 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -121,7 +117,7 @@ fun TorrentSearchScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("search_screen_back_btn")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -147,11 +143,11 @@ fun TorrentSearchScreen(
                             onValueChange = { query = it },
                             placeholder = { Text("Search torrents", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            leadingIcon = { Icon(DropletIcons.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (query.isNotEmpty()) {
                                     IconButton(onClick = { query = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                                        Icon(DropletIcons.Close, contentDescription = "Clear")
                                     }
                                 }
                             },
@@ -162,7 +158,7 @@ fun TorrentSearchScreen(
                         val submitModifier = Modifier.testTag("torrent_search_submit_btn")
                         if (compact) {
                             FilledIconButton(onClick = submit, enabled = canSearch, modifier = submitModifier) {
-                                Icon(Icons.Default.Search, contentDescription = "Search")
+                                Icon(DropletIcons.Search, contentDescription = "Search")
                             }
                         } else {
                             Button(onClick = submit, enabled = canSearch, modifier = submitModifier) {
@@ -341,7 +337,7 @@ private fun TorrentSearchResultCard(
                     maxItemsInEachRow = if (stackActions) 1 else 2
                 ) {
                     Button(onClick = { onAddResult(item, false) }) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(DropletIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Download")
                     }

@@ -53,6 +53,16 @@ async function runUiSmoke() {
     await settle('#split-handle');
     const rendered=getComputedStyle($('.page')).animationName;
     if(rendered==='none') stop('Motion stylesheet did not load');
+    await new Promise(resolve=>setTimeout(resolve,300));
+    const panel=$('#inspector'), panelBox=panel.getBoundingClientRect();
+    const panelClip=()=>livingBounds.some(([x,y,w])=>Math.abs(x-panelBox.left)<2 &&
+      Math.abs(y-panelBox.top)<2 && Math.abs(w-panelBox.width)<2);
+    if(!panelClip()) stop('Missing initial inspector mask');
+    $('[data-action=closeInspector]').click();
+    await new Promise(resolve=>setTimeout(resolve,100));
+    if(!panel.hidden || panelClip() || panel.children.length) stop('Closed inspector left a background mask');
+    (await settle('#queue-rows .queue-item')).click();
+    await settle('#speed-chart');
   });
   await check('Torrent search and file preview',async()=>{
     navigate('search',{query:'Fedora'},true);
@@ -94,6 +104,16 @@ async function runUiSmoke() {
   await check('List and grid results, aligned actions, and themed menus',async()=>{
     navigate('search',{query:'Fedora'},true);
     const card=await settle('.result-card');
+    const searchIcon=$('[data-action=publicSearch] .glyph') || $('.search-shell .glyph-search');
+    if(!searchIcon) stop('Missing Lucide search glyph');
+    const hoverTarget=iconHoverTarget(searchIcon);
+    searchIcon.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'touch'}));
+    if(hoverTarget.hasAttribute('data-icon-hover')) stop('Touch triggered Windows icon motion');
+    searchIcon.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+    if(getComputedStyle(searchIcon).animationIterationCount!=='1' ||
+       getComputedStyle(searchIcon).animationName!=='icon-search') stop('Windows search icon did not animate once on hover');
+    searchIcon.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}));
+    if(hoverTarget.hasAttribute('data-icon-hover')) stop('Windows icon remained active after hover');
     const cards=Array.from(document.querySelectorAll('.result-card'));
     if(Math.abs($('.actions',cards[0]).getBoundingClientRect().x-$('.actions',cards[1]).getBoundingClientRect().x)>1) stop('Misaligned list actions');
     const point=card.getBoundingClientRect();
@@ -175,6 +195,7 @@ async function runUiSmoke() {
   });
   settingsView.query='';
   navigate('transfers',{},true);
+  if(!ui.selected) (await settle('#queue-rows .queue-item')).click();
   await settle('#speed-chart');
   setTimeout(()=>window.dropletBackend.report(JSON.stringify({successes,errors,windowTitle:document.title})),450);
 }

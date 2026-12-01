@@ -19,14 +19,15 @@ tasks.withType<Test>().configureEach {
 
 android {
   namespace = "com.eclipsevault.droplet"
+  sourceSets.named("main") { assets.srcDir(rootProject.file("licenses")) }
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 30
-    versionName = "1.11.4"
+    versionCode = 31
+    versionName = "1.11.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

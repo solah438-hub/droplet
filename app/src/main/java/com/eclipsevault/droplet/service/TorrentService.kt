@@ -570,7 +570,7 @@ class TorrentService : Service() {
 
         val isActivelyDownloading = stats.downloadingCount > 0 && stats.pausedByRuleReason == null
         val smallIconRes = if (isActivelyDownloading) {
-            android.R.drawable.stat_sys_download
+            R.drawable.ic_lucide_download
         } else {
             R.drawable.ic_droplet_status
         }
@@ -641,9 +641,9 @@ class TorrentService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(android.R.drawable.ic_media_pause, getString(R.string.action_pause_all), pauseIntent)
-            .addAction(android.R.drawable.ic_media_play, getString(R.string.action_resume_all), resumeIntent)
-            .addAction(android.R.drawable.ic_lock_power_off, getString(R.string.action_shutdown), shutdownIntent)
+            .addAction(R.drawable.widget_pause_icon, getString(R.string.action_pause_all), pauseIntent)
+            .addAction(R.drawable.widget_play_icon, getString(R.string.action_resume_all), resumeIntent)
+            .addAction(R.drawable.ic_lucide_power, getString(R.string.action_shutdown), shutdownIntent)
 
         if (isActivelyDownloading) {
             val pct = stats.avgDownloadProgressPct.coerceIn(0, 100)
@@ -680,7 +680,7 @@ class TorrentService : Service() {
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
             .setSmallIcon(
-                if (isError) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done
+                if (isError) R.drawable.ic_lucide_alert else R.drawable.ic_lucide_download_done
             )
             .setColor(if (isError) 0xFFDC2626.toInt() else 0xFF059669.toInt())
             .setContentTitle(title)

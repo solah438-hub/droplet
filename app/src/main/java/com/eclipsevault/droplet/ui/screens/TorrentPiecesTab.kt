@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,12 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -130,10 +128,10 @@ internal fun TorrentPiecesTab(details: TorrentDetailsUi, includeBottomFooter: Bo
                             }
                             if (pageCount > 1) {
                                 IconButton(onClick = { requestedPage = page - 1 }, enabled = page > 0) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous piece range")
+                                    Icon(DropletIcons.ArrowBack, contentDescription = "Previous piece range")
                                 }
                                 IconButton(onClick = { requestedPage = page + 1 }, enabled = page + 1 < pageCount) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next piece range")
+                                    Icon(DropletIcons.ArrowForward, contentDescription = "Next piece range")
                                 }
                             }
                         }

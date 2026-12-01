@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.eclipsevault.droplet.core.AppIdentity
 import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
+import com.eclipsevault.droplet.data.settings.SettingsRepository
+import kotlinx.coroutines.flow.first
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -17,6 +19,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DropletRobolectricTest {
+
+    @Test
+    fun mediaCredentialsSurviveRecreatingSettingsAndUnrelatedWrites() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsRepository(context)
+        store.update {
+            it[SettingsRepository.KEY_TMDB_API_KEY] = "fixture-tmdb"
+            it[SettingsRepository.KEY_OPEN_SUBTITLES_KEY] = "fixture-open"
+            it[SettingsRepository.KEY_SUBDL_KEY] = "fixture-subdl"
+        }
+        val reopened = SettingsRepository(context)
+        reopened.update { it[SettingsRepository.KEY_COMPACT_LIST] = true }
+        val settings = reopened.settingsFlow.first()
+        assertEquals("fixture-tmdb", settings.tmdbApiKey)
+        assertEquals("fixture-open", settings.openSubtitlesKey)
+        assertEquals("fixture-subdl", settings.subDlKey)
+    }
 
     @Test
     fun publicTorrentResultsAcceptOnlyValidatedMagnets() {

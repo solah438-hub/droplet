@@ -575,7 +575,7 @@ final class DesktopSession implements AutoCloseable {
             .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return true;
     }
-    private Object restore(JsonObject request) throws Exception {
+    private synchronized Object restore(JsonObject request) throws Exception {
         var backup = DesktopFiles.read(Path.of(s(request,"path")), DesktopAutomation.Backup.class, null);
         if (backup == null || backup.settings() == null || backup.torrents() == null) throw new IOException("Invalid Droplet backup");
         String destination = s(request, "destination");
@@ -584,6 +584,7 @@ final class DesktopSession implements AutoCloseable {
             engine.add(new TransferEngine.Request(item.id, item.name, item.magnet, item.torrentBase64,
                 item.priorities, item.category, true, item.sequential), Path.of(destination.isBlank() ? item.folder : destination), true, false);
         }
+        backup.settings().retainCredentialsFrom(settings);
         savePreferences(backup.settings());
         return snapshot();
     }
@@ -749,8 +750,8 @@ final class DesktopSession implements AutoCloseable {
         try (var input = DesktopSession.class.getResourceAsStream("/desktop.properties")) {
             Properties props = new Properties();
             if (input != null) props.load(input);
-            return props.getProperty("version", "1.11.4");
-        } catch (IOException failure) { return "1.11.4"; }
+            return props.getProperty("version", "1.11.5");
+        } catch (IOException failure) { return "1.11.5"; }
     }
 
     @Override public synchronized void close() {

@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,32 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -127,20 +107,20 @@ fun TorrentAdvancedControlsCard(
                     selected = forceStart,
                     onClick = { onToggleForceStart(!forceStart) },
                     label = { Text("Force Start") },
-                    leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(DropletIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("detail_force_start_chip")
                 )
                 FilterChip(
                     selected = superSeeding,
                     onClick = { onToggleSuperSeeding(!superSeeding) },
                     label = { Text("Super-Seed") },
-                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(DropletIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("detail_super_seed_chip")
                 )
                 AssistChip(
                     onClick = onOpenCategoryPicker,
                     label = { Text(if (category.isBlank()) "Set Category" else category) },
-                    leadingIcon = { Icon(Icons.Default.Label, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(DropletIcons.Label, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("detail_category_chip")
                 )
             }
@@ -152,18 +132,18 @@ fun TorrentAdvancedControlsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(onClick = onOpenMoveStorage, modifier = Modifier.testTag("detail_move_storage_btn")) {
-                    Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(DropletIcons.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Move Folder")
                 }
                 OutlinedButton(onClick = onOpenSeedLimits, modifier = Modifier.testTag("detail_seed_limits_btn")) {
-                    Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(DropletIcons.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Seed Caps")
                 }
                 if (hasMagnetUri) {
                     OutlinedButton(onClick = onOpenQrShare, modifier = Modifier.testTag("detail_show_qr_btn")) {
-                        Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(DropletIcons.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("QR")
                     }
@@ -182,16 +162,16 @@ fun TorrentAdvancedControlsCard(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = onQueueTop, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Default.KeyboardDoubleArrowUp, contentDescription = "Move to top")
+                        Icon(DropletIcons.KeyboardDoubleArrowUp, contentDescription = "Move to top")
                     }
                     IconButton(onClick = onQueueUp, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up")
+                        Icon(DropletIcons.KeyboardArrowUp, contentDescription = "Move up")
                     }
                     IconButton(onClick = onQueueDown, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down")
+                        Icon(DropletIcons.KeyboardArrowDown, contentDescription = "Move down")
                     }
                     IconButton(onClick = onQueueBottom, modifier = Modifier.minimumInteractiveComponentSize()) {
-                        Icon(Icons.Default.KeyboardDoubleArrowDown, contentDescription = "Move to bottom")
+                        Icon(DropletIcons.KeyboardDoubleArrowDown, contentDescription = "Move to bottom")
                     }
                 }
             }
@@ -215,11 +195,11 @@ fun TorrentFilesToolbar(
             onValueChange = onQueryChange,
             placeholder = { Text("Filter files by name or path...") },
             singleLine = true,
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            leadingIcon = { Icon(DropletIcons.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear filter")
+                        Icon(DropletIcons.Close, contentDescription = "Clear filter")
                     }
                 }
             },
@@ -238,7 +218,7 @@ fun TorrentFilesToolbar(
                 label = { Text(if (treeMode) "Folder Tree" else "Flat List") },
                 leadingIcon = {
                     Icon(
-                        if (treeMode) Icons.Default.AccountTree else Icons.AutoMirrored.Filled.FormatListBulleted,
+                        if (treeMode) DropletIcons.AccountTree else DropletIcons.FormatListBulleted,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -273,7 +253,7 @@ fun FolderGroupHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Default.Folder,
+                imageVector = DropletIcons.Folder,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
@@ -296,7 +276,7 @@ fun FolderGroupHeader(
                 Text("Skip")
             }
             Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                imageVector = if (expanded) DropletIcons.ExpandLess else DropletIcons.ExpandMore,
                 contentDescription = if (expanded) "Collapse folder" else "Expand folder"
             )
         }
@@ -316,7 +296,7 @@ fun FileExtraActionsRow(
                 modifier = Modifier.minimumInteractiveComponentSize().testTag("stream_file_btn")
             ) {
                 Icon(
-                    Icons.Default.PlayCircle,
+                    DropletIcons.PlayCircle,
                     contentDescription = "Stream file",
                     tint = MaterialTheme.colorScheme.primary
                 )
@@ -326,7 +306,7 @@ fun FileExtraActionsRow(
             onClick = onRename,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("rename_file_btn")
         ) {
-            Icon(Icons.Default.Edit, contentDescription = "Rename file")
+            Icon(DropletIcons.Edit, contentDescription = "Rename file")
         }
     }
 }
@@ -400,7 +380,7 @@ fun MoveStorageDialog(
                     onClick = { showFolderPicker = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(DropletIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Browse Folders")
                 }
@@ -459,7 +439,7 @@ fun CategoryPickerDialog(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Label, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(DropletIcons.Label, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = cat.name,

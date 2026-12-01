@@ -120,8 +120,25 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val rssAutoQueueLock = kotlinx.coroutines.sync.Mutex()
     val desktopConnected = app.desktopHandoff.connected
     val desktopHomeQueue = app.desktopHandoff.homeQueue
+    private val _retryingDesktop = MutableStateFlow(false)
+    val retryingDesktop = _retryingDesktop.asStateFlow()
     private val _desktopActionPending = MutableStateFlow<String?>(null)
     val desktopActionPending = _desktopActionPending.asStateFlow()
+
+    fun retryDesktopConnection() {
+        if (!app.desktopHandoff.isPaired || !_retryingDesktop.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                app.desktopHandoff.jobs()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _snackbarMessage.tryEmit(failure.message ?: "Could not reconnect to Droplet PC")
+            } finally {
+                _retryingDesktop.value = false
+            }
+        }
+    }
 
     fun controlDesktopTransfer(id: String, action: DesktopJobAction) {
         if (!_desktopActionPending.compareAndSet(null, id)) return
@@ -150,7 +167,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun monitorDesktopConnection() {
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            if (app.desktopHandoff.isPaired) refreshDesktopQueue()
+            if (app.desktopHandoff.isPaired && !_retryingDesktop.value) refreshDesktopQueue()
             delay(4_000)
         }
     }
@@ -2199,13 +2216,34 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
     fun sendSearchResultToDesktop(result: SearchResultUi) {
         if (!desktopConnected.value || !result.isMagnet) return
+        sendMagnetToDesktop(DesktopJobRequest(result.id, result.title, magnet = result.downloadUrl))
+    }
+
+    fun sendClipboardMagnetToDesktop() {
+        if (!desktopConnected.value) {
+            _snackbarMessage.tryEmit("Connect to Droplet PC and try again")
+            return
+        }
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+        val copied = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString().orEmpty()
+        val magnet = copied.lineSequence().mapNotNull(Formatters::normalizeMagnetOrHash).firstOrNull()
+        val hash = magnet?.let(engine::magnetInfoHash)?.takeIf { it.matches(Regex("[a-f0-9]{40}|[a-f0-9]{64}")) }
+        if (magnet == null || hash == null) {
+            _snackbarMessage.tryEmit("Copy a valid magnet link or info hash first")
+            return
+        }
+        val name = runCatching { Uri.parse(magnet).getQueryParameter("dn") }.getOrNull()
+            ?.filterNot(Char::isISOControl)?.trim()?.take(512)?.takeIf(String::isNotBlank) ?: "Magnet $hash"
+        sendMagnetToDesktop(DesktopJobRequest(hash, name, magnet = magnet))
+    }
+
+    private fun sendMagnetToDesktop(request: DesktopJobRequest) {
         viewModelScope.launch {
             _snackbarMessage.tryEmit("Sending torrent to desktop…")
             try {
-                val job = app.desktopHandoff.send(DesktopJobRequest(
-                    infoHash = result.id, name = result.title, magnet = result.downloadUrl
-                ))
+                val job = app.desktopHandoff.send(request)
                 _snackbarMessage.tryEmit("Sent ${job.name} to desktop")
+                refreshDesktopQueue()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

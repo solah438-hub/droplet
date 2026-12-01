@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.components
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,18 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -107,7 +101,7 @@ fun FolderPickerDialog(
                                 onClick = { currentDir = File(root.path) },
                                 label = { Text(root.label, maxLines = 1) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(DropletIcons.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                             )
                         }
@@ -130,7 +124,7 @@ fun FolderPickerDialog(
                                     onClick = { currentDir = parent },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Parent folder")
+                                    Icon(DropletIcons.ArrowBack, contentDescription = "Parent folder")
                                 }
                             }
                             Text(
@@ -148,7 +142,7 @@ fun FolderPickerDialog(
                                 },
                                 modifier = Modifier.size(36.dp).testTag("folder_picker_new_dir_btn")
                             ) {
-                                Icon(Icons.Default.CreateNewFolder, contentDescription = "Create subfolder")
+                                Icon(DropletIcons.CreateNewFolder, contentDescription = "Create subfolder")
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -188,7 +182,7 @@ fun FolderPickerDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Folder,
+                                    imageVector = DropletIcons.Folder,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
@@ -213,7 +207,7 @@ fun FolderPickerDialog(
                         },
                         modifier = Modifier.fillMaxWidth().testTag("folder_picker_saf_btn")
                     ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(DropletIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Use Android System Picker (SAF / SD Card)")
                     }
@@ -226,7 +220,7 @@ fun FolderPickerDialog(
                 enabled = isWritable,
                 modifier = Modifier.testTag("folder_picker_confirm_btn")
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(DropletIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Use This Folder")
             }

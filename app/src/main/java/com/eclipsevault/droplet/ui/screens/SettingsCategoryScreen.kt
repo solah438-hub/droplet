@@ -1,5 +1,6 @@
 package com.eclipsevault.droplet.ui.screens
 
+import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.livingScreenColor
 import kotlinx.coroutines.launch
 import android.net.Uri
@@ -29,21 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -51,7 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.eclipsevault.droplet.ui.icons.DropletIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -175,7 +161,7 @@ fun SettingsCategoryScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("settings_sub_back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(DropletIcons.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -311,7 +297,7 @@ private fun StorageSettingsContent(
                 onValueChange = { pathDraft = it },
                 trailingIcon = {
                     IconButton(onClick = { showDefaultFolderPicker = true }) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = "Browse folder")
+                        Icon(DropletIcons.FolderOpen, contentDescription = "Browse folder")
                     }
                 },
                 singleLine = true,
@@ -380,7 +366,7 @@ private fun StorageSettingsContent(
                     label = { Text("Incomplete Downloads Folder") },
                     trailingIcon = {
                         IconButton(onClick = { showIncompleteFolderPicker = true }) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = "Browse incomplete folder")
+                            Icon(DropletIcons.FolderOpen, contentDescription = "Browse incomplete folder")
                         }
                     },
                     singleLine = true,
@@ -675,7 +661,7 @@ private fun ShortcutSettingsContent(
             }
         )
         OneUiNavRow(
-            icon = Icons.Default.Apps,
+            icon = DropletIcons.Apps,
             iconTint = MaterialTheme.colorScheme.primary,
             title = "Custom Nav Bar App Shortcut",
             subtitle = "Choose an installed app to open from the navigation bar",
@@ -769,19 +755,19 @@ private fun MediaSettingsContent(settings: DropletSettings, onSaveTmdbApiKey: (S
                 onValueChange = { apiKeyDraft = it; status = null },
                 label = { Text("TMDB API key") },
                 placeholder = { Text("Paste a key or read token") },
-                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+                leadingIcon = { Icon(DropletIcons.Key, contentDescription = null) },
                 trailingIcon = {
                     Row {
                         IconButton(onClick = { showApiKey = !showApiKey }) {
                             Icon(
-                                imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                imageVector = if (showApiKey) DropletIcons.VisibilityOff else DropletIcons.Visibility,
                                 contentDescription = if (showApiKey) "Hide API key" else "Show API key"
                             )
                         }
                         IconButton(onClick = {
                             clipboard.getText()?.text?.let { apiKeyDraft = it.trim() }
                         }) {
-                            Icon(Icons.Default.ContentPaste, contentDescription = "Paste TMDB API key")
+                            Icon(DropletIcons.ContentPaste, contentDescription = "Paste TMDB API key")
                         }
                     }
                 },
@@ -979,7 +965,7 @@ private fun NetworkSettingsContent(
 
     OneUiSectionCard {
         OneUiNavRow(
-            icon = Icons.Default.Lan,
+            icon = DropletIcons.Lan,
             iconTint = MaterialTheme.colorScheme.primary,
             title = "Proxy Settings",
             subtitle = "Route peer, hostname, and tracker traffic via SOCKS5 or HTTP",
@@ -988,7 +974,7 @@ private fun NetworkSettingsContent(
         )
         OneUiDivider()
         OneUiNavRow(
-            icon = Icons.Default.Lan,
+            icon = DropletIcons.Lan,
             iconTint = MaterialTheme.colorScheme.secondary,
             title = "IP Filtering & Banned Peers",
             subtitle = "Block peer ranges (.dat/.p2p) and manage banned peer IPs",
@@ -997,7 +983,7 @@ private fun NetworkSettingsContent(
         )
         OneUiDivider()
         OneUiNavRow(
-            icon = Icons.Default.NetworkCheck,
+            icon = DropletIcons.NetworkCheck,
             iconTint = MaterialTheme.colorScheme.tertiary,
             title = "Run Network Diagnostics",
             subtitle = "Check external IP, VPN status, listen port, and proxy handshake",
@@ -1352,7 +1338,7 @@ private fun PowerSettingsContent(
 
     OneUiSectionCard {
         OneUiNavRow(
-            icon = Icons.Default.BatteryChargingFull,
+            icon = DropletIcons.BatteryChargingFull,
             iconTint = MaterialTheme.colorScheme.primary,
             title = "Scheduled Active Hours",
             subtitle = "Restrict downloads to a recurring daily time window",
@@ -1446,7 +1432,7 @@ private fun CategoriesSettingsContent(
             ) {
                 Text("Download Categories (${categories.size})", style = MaterialTheme.typography.titleSmall)
                 Button(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(DropletIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Add Category")
                 }
@@ -1468,7 +1454,7 @@ private fun CategoriesSettingsContent(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(DropletIcons.Label, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(cat.name, fontWeight = FontWeight.SemiBold)
@@ -1481,7 +1467,7 @@ private fun CategoriesSettingsContent(
                                 )
                             }
                             IconButton(onClick = { onDeleteCategory(cat.name) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete category", tint = MaterialTheme.colorScheme.error)
+                                Icon(DropletIcons.Delete, contentDescription = "Delete category", tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -1513,7 +1499,7 @@ private fun CategoriesSettingsContent(
                         label = { Text("Auto-destination folder (optional)") },
                         trailingIcon = {
                             IconButton(onClick = { showFolderPicker = true }) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = "Browse folder")
+                                Icon(DropletIcons.FolderOpen, contentDescription = "Browse folder")
                             }
                         },
                         singleLine = true,
@@ -1584,7 +1570,7 @@ private fun WatchFolderSettingsContent(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { safPicker.launch(null) }, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(DropletIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Pick Folder")
                 }
@@ -1593,7 +1579,7 @@ private fun WatchFolderSettingsContent(
                     enabled = settings.watchFolderTreeUri.isNotBlank(),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(DropletIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Scan Now")
                 }
