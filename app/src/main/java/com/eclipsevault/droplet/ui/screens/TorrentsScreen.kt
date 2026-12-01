@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Label
@@ -67,10 +68,12 @@ import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +84,7 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -118,6 +122,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eclipsevault.droplet.R
 import com.eclipsevault.droplet.core.Formatters
+import com.eclipsevault.droplet.core.desktop.DesktopHomeQueue
+import com.eclipsevault.droplet.core.desktop.DesktopJob
+import com.eclipsevault.droplet.core.desktop.DesktopJobAction
 import com.eclipsevault.droplet.core.tmdb.TmdbEpisodeUi
 import com.eclipsevault.droplet.core.tmdb.TmdbLookupState
 import com.eclipsevault.droplet.core.torrent.SessionStatsUi
@@ -163,6 +170,10 @@ fun TorrentsScreen(
     selectedCategoryFilter: String = "",
     unreadRssCount: Int = 0,
     clipboardPromptMagnet: String? = null,
+    desktopQueue: DesktopHomeQueue = DesktopHomeQueue(),
+    desktopActionPending: String? = null,
+    onDesktopAction: (String, DesktopJobAction) -> Unit = { _, _ -> },
+    onOpenDesktop: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onFilterChange: (TorrentFilter) -> Unit,
     onCategoryFilterChange: (String) -> Unit = {},
@@ -200,10 +211,31 @@ fun TorrentsScreen(
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showBatchCategoryDialog by remember { mutableStateOf(false) }
     var showBandwidthDialog by remember { mutableStateOf(false) }
+    var stopDesktopJob by remember { mutableStateOf<DesktopJob?>(null) }
     var fabBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var scaffoldOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
     val inSelectionMode = selectedHashes.isNotEmpty()
+    val desktopJobs = remember(desktopQueue.jobs, selectedFilter, selectedSort, searchQuery) {
+        visibleDesktopTransfers(desktopQueue.jobs, selectedFilter, selectedSort, searchQuery)
+    }
+    val showDesktop = desktopQueue.paired && !inSelectionMode && selectedCategoryFilter.isBlank() &&
+        (desktopJobs.isNotEmpty() || (selectedFilter == TorrentFilter.ALL && searchQuery.isBlank()))
+    stopDesktopJob?.let { job ->
+        AlertDialog(
+            onDismissRequest = { stopDesktopJob = null },
+            title = { Text("Stop PC transfer?") },
+            text = { Text("${job.name} will be removed from the PC queue. Downloaded files will be kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    stopDesktopJob = null
+                    onDesktopAction(job.id, DesktopJobAction.Stop)
+                }, enabled = desktopQueue.connected && desktopActionPending == null &&
+                    desktopQueue.jobs.any { it.id == job.id }) { Text("Stop transfer") }
+            },
+            dismissButton = { TextButton(onClick = { stopDesktopJob = null }) { Text("Cancel") } }
+        )
+    }
     LaunchedEffect(fabDismissSignal, inSelectionMode) {
         fabExpanded = false
     }
@@ -602,7 +634,7 @@ fun TorrentsScreen(
                     }
 
                     AnimatedContent(
-                        targetState = torrents.isEmpty(),
+                        targetState = torrents.isEmpty() && !showDesktop,
                         transitionSpec = {
                             (fadeIn(tween(180, easing = motionEase)) +
                                 scaleIn(initialScale = 0.985f, animationSpec = tween(180, easing = motionEase))) togetherWith
@@ -613,7 +645,7 @@ fun TorrentsScreen(
                     ) { isEmpty ->
                         if (isEmpty) {
                             EmptyTorrentsState(
-                                showArtwork = isQueueEmpty && torrents.isEmpty(),
+                                showArtwork = isQueueEmpty && torrents.isEmpty() && desktopQueue.jobs.isEmpty(),
                                 onAddTorrent = { fabExpanded = true },
                                 onOpenTorrent = onOpenTorrentFilePicker,
                                 includeFooterSpacer = showFloatingNavSpacer,
@@ -630,6 +662,36 @@ fun TorrentsScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
+                                if (showDesktop) {
+                                    item(key = "desktop_transfers_header") {
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("PC transfers", style = MaterialTheme.typography.titleMedium)
+                                                val status = when {
+                                                    !desktopQueue.connected -> "Paired PC offline"
+                                                    desktopQueue.scope == null -> "Update Droplet PC to view its transfers here"
+                                                    desktopJobs.isEmpty() && desktopQueue.scope == "all" -> "The PC queue is empty"
+                                                    desktopJobs.isEmpty() -> "Torrents you send to the PC appear here"
+                                                    else -> null
+                                                }
+                                                status?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                            }
+                                            TextButton(onClick = onOpenDesktop) { Text("Connection") }
+                                        }
+                                    }
+                                    items(desktopJobs, key = { "pc:${it.id}" }) { job ->
+                                        DesktopTransferCard(job, desktopQueue.connected && desktopActionPending == null,
+                                            onPauseOrResume = { onDesktopAction(job.id, if (job.state == "Paused")
+                                                DesktopJobAction.Resume else DesktopJobAction.Pause) },
+                                            onStop = { stopDesktopJob = job }, modifier = Modifier.animateItem())
+                                    }
+                                    if (torrents.isNotEmpty()) item(key = "local_transfers_header") {
+                                        Text("On this device", Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                                            style = MaterialTheme.typography.titleMedium)
+                                    }
+                                }
                                 items(torrents, key = { it.infoHash }) { item ->
                                     TorrentCard(
                                         item = item,
@@ -768,6 +830,63 @@ fun TorrentsScreen(
                 onSetGlobalRateLimits(downKiB, upKiB)
             }
         )
+    }
+}
+
+internal fun visibleDesktopTransfers(jobs: List<DesktopJob>, filter: TorrentFilter, sort: TorrentSort, query: String): List<DesktopJob> {
+    val matching = jobs.filter { job ->
+        val stateMatches = when (filter) {
+            TorrentFilter.ALL -> true
+            TorrentFilter.DOWNLOADING -> job.state in setOf("Downloading", "Fetching metadata", "Checking", "Allocating")
+            else -> job.state.equals(filter.label, ignoreCase = true)
+        }
+        stateMatches && job.name.contains(query.trim(), ignoreCase = true)
+    }
+    return when (sort) {
+        TorrentSort.NAME -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        TorrentSort.PROGRESS -> matching.sortedByDescending { it.progress }
+        TorrentSort.DOWNLOAD_SPEED -> matching.sortedByDescending { it.downloadBytesPerSecond ?: 0 }
+        TorrentSort.UPLOAD_SPEED -> matching.sortedByDescending { it.uploadBytesPerSecond ?: 0 }
+        else -> matching
+    }
+}
+
+@Composable
+private fun DesktopTransferCard(job: DesktopJob, enabled: Boolean, onPauseOrResume: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth().testTag("desktop_transfer_${job.id}"), MaterialTheme.shapes.large,
+        color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Computer, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Text("PC", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(job.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val paused = job.state == "Paused"
+                IconButton(onClick = onPauseOrResume, enabled = enabled) {
+                    Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = if (paused) "Resume PC transfer" else "Pause PC transfer")
+                }
+                IconButton(onClick = onStop, enabled = enabled) {
+                    Icon(Icons.Default.Stop, contentDescription = "Stop PC transfer")
+                }
+            }
+            val progress = job.progress.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            Text("${job.state} · ${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant)
+            if (job.downloadBytesPerSecond != null && job.uploadBytesPerSecond != null) {
+                Text("↓ ${Formatters.formatSpeed(job.downloadBytesPerSecond)}    ↑ ${Formatters.formatSpeed(job.uploadBytesPerSecond)}",
+                    style = MonoTelemetryStyle, color = colors.onSurfaceVariant)
+            }
+            job.message?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+        }
     }
 }
 

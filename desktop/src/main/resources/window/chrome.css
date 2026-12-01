@@ -1,0 +1,25 @@
+.desktop-title-bar {
+    -droplet-title: #101826;
+    -droplet-title-text: #edf4ff;
+    -droplet-title-line: #28384a;
+    -fx-background-color: -droplet-title;
+    -fx-border-color: transparent transparent -droplet-title-line transparent;
+    -fx-min-height: 39px;
+    -fx-pref-height: 39px;
+    -fx-max-height: 39px;
+    -fx-padding: 0 6px 0 6px;
+}
+.title-drag-area { -fx-padding: 0 0 0 8px; }
+.title-drag-area .label { -fx-text-fill: -droplet-title-text; -fx-font-size: 12px; -fx-font-weight: bold; }
+.title-button {
+    -fx-min-width: 42px;
+    -fx-pref-height: 32px;
+    -fx-background-insets: 0;
+    -fx-background-color: transparent;
+    -fx-background-radius: 6px;
+    -fx-padding: 0;
+}
+.title-button SVGPath { -fx-stroke: -droplet-title-text; -fx-stroke-width: 1.15px; -fx-fill: transparent; }
+.title-button:hover, .title-button:focused { -fx-background-color: derive(-droplet-title, 18%); }
+.title-button.title-close:hover { -fx-background-color: #b93245; }
+.title-button.title-close:hover SVGPath { -fx-stroke: #ffffff; }

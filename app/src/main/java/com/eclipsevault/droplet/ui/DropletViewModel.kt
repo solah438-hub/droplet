@@ -15,6 +15,7 @@ import com.eclipsevault.droplet.DropletApplication
 import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.core.backup.BackupManager
 import com.eclipsevault.droplet.core.desktop.DesktopJobRequest
+import com.eclipsevault.droplet.core.desktop.DesktopJobAction
 import com.eclipsevault.droplet.core.torrent.AddTorrentOutcome
 import com.eclipsevault.droplet.core.network.NetworkDiagnostics
 import com.eclipsevault.droplet.core.network.NetworkDiagnosticsReport
@@ -118,18 +119,38 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val rssHistory = app.getSharedPreferences("rss_queue_history", Context.MODE_PRIVATE)
     private val rssAutoQueueLock = kotlinx.coroutines.sync.Mutex()
     val desktopConnected = app.desktopHandoff.connected
+    val desktopHomeQueue = app.desktopHandoff.homeQueue
+    private val _desktopActionPending = MutableStateFlow<String?>(null)
+    val desktopActionPending = _desktopActionPending.asStateFlow()
+
+    fun controlDesktopTransfer(id: String, action: DesktopJobAction) {
+        if (!_desktopActionPending.compareAndSet(null, id)) return
+        viewModelScope.launch {
+            try {
+                app.desktopHandoff.control(id, action)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _snackbarMessage.tryEmit(failure.message ?: "Could not control the PC transfer")
+            } finally {
+                try { refreshDesktopQueue() } finally { _desktopActionPending.value = null }
+            }
+        }
+    }
+
+    private suspend fun refreshDesktopQueue() {
+        try {
+            app.desktopHandoff.jobs()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // DesktopHandoff clears the authorized queue when the connection is lost.
+        }
+    }
 
     suspend fun monitorDesktopConnection() {
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            if (app.desktopHandoff.isPaired) {
-                try {
-                    app.desktopHandoff.jobs()
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // DesktopHandoff publishes the disconnected state for a failed probe.
-                }
-            }
+            if (app.desktopHandoff.isPaired) refreshDesktopQueue()
             delay(4_000)
         }
     }

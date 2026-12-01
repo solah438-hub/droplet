@@ -9,9 +9,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.Base64;
 import java.util.function.LongConsumer;
 
 final class DesktopUpdates {
@@ -86,6 +88,28 @@ final class DesktopUpdates {
     }
 
     static String name(String version) { return "DropletDesktop-" + version + "-windows-x64.exe"; }
+
+    static void installAfterExit(Path installer) throws IOException {
+        installAfterExit(installer, ProcessHandle.current().pid());
+    }
+
+    static void installAfterExit(Path installer, long clientPid) throws IOException {
+        if (!Files.isRegularFile(installer)) throw new IOException("The verified installer is missing");
+        String windows = System.getenv("SystemRoot");
+        if (windows == null) throw new IOException("Windows PowerShell is unavailable");
+        Path powershell = Path.of(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        String path = Base64.getEncoder().encodeToString(installer.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8));
+        var script = """
+            $ErrorActionPreference='Stop'
+            $client=Get-Process -Id %d -ErrorAction SilentlyContinue
+            if($null -ne $client) { $client.WaitForExit() }
+            $installer=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
+            Start-Process -FilePath $installer
+            """.formatted(clientPid, path);
+        String encoded = Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
+        new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    }
 
     static int compare(String first, String second) {
         String[] a = first.split("\\."), b = second.split("\\.");

@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
+import javafx.geometry.Point3D;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.image.Image;
@@ -16,11 +17,15 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.input.PickResult;
 import javafx.scene.input.TransferMode;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 import javafx.scene.web.WebView;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import javafx.util.Duration;
 import netscape.javascript.JSObject;
 import java.awt.*;
@@ -55,6 +60,7 @@ public final class ModernDesktop {
         private String previewPage = "transfers";
         private boolean closing;
         private WindowsFrame.Palette frame;
+        private DesktopTitleBar titleBar;
 
         @Override public void start(Stage stage) {
             window = stage;
@@ -76,6 +82,23 @@ public final class ModernDesktop {
                     Platform.exit();
                     return;
                 }
+                if (capture == null && !params.contains("--pairing-launcher") &&
+                    DesktopFiles.read(location.resolve("settings.json"), DesktopSettings.class, new DesktopSettings()).pairEnabled) {
+                    Path compatible = new WindowsPairingFirewall().compatibleLauncher();
+                    if (compatible != null) {
+                        var launch = new java.util.ArrayList<String>();
+                        launch.add(compatible.toString());
+                        launch.add("--pairing-launcher");
+                        launch.addAll(params);
+                        try {
+                            new ProcessBuilder(launch).start();
+                            Platform.exit();
+                            return;
+                        } catch (IOException unavailable) {
+                            // Start normally so the owner can restore firewall access in Mobile pairing.
+                        }
+                    }
+                }
                 session = new DesktopSession(location, this::showNotification);
                 if (capture == null) {
                     activation = new DesktopActivation(location.resolve("activation.json"), paths ->
@@ -83,21 +106,34 @@ public final class ModernDesktop {
                 }
                 Platform.setImplicitExit(false);
                 configureWebView();
+                stage.initStyle(StageStyle.UNDECORATED);
                 stage.setTitle("Droplet PC");
-                stage.getIcons().add(new Image(Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png"))));
-                stage.setScene(new Scene(view, capture == null ? 1310 : 1336, capture == null ? 810 : 812));
+                var logo = new Image(Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png")));
+                stage.getIcons().add(logo);
+                titleBar = new DesktopTitleBar(stage, logo, stage::hide, this::closeWindow);
+                var root = new VBox(titleBar, view);
+                VBox.setVgrow(view, Priority.ALWAYS);
+                view.setMinHeight(0);
+                var scene = new Scene(root, capture == null ? 1310 : 1336, capture == null ? 849 : 851);
+                scene.getStylesheets().add(Objects.requireNonNull(ModernDesktop.class.getResource("/window/chrome.css")).toExternalForm());
+                titleBar.installResize(stage, scene);
+                stage.setScene(scene);
                 stage.setMinWidth(820);
                 stage.setMinHeight(590);
-                stage.setOnShown(event -> { if (frame != null) frame.apply(stage.getTitle()); publishVisibility(); });
+                stage.setOnShown(event -> {
+                    if (frame != null) frame.apply(stage.getTitle());
+                    view.requestFocus();
+                    publishVisibility();
+                });
                 stage.setOnHidden(event -> publishVisibility());
                 stage.iconifiedProperty().addListener((value, was, now) -> publishVisibility());
                 stage.focusedProperty().addListener((value, was, now) -> publishVisibility());
                 stage.setOnCloseRequest(event -> {
                     event.consume();
-                    if (session.closeToTray() && tray != null && capture == null) stage.hide();
-                    else shutdown();
+                    closeWindow();
                 });
                 if (capture == null) setupTray();
+                titleBar.setTrayAvailable(tray != null);
                 if (!params.contains("--background") || tray == null) stage.show();
                 var tick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.seconds(4), event -> {
                     if (session.idleExit() && !window.isShowing()) shutdown();
@@ -111,6 +147,11 @@ public final class ModernDesktop {
                 alert.showAndWait();
                 shutdown();
             }
+        }
+
+        private void closeWindow() {
+            if (session.closeToTray() && tray != null && capture == null) window.hide();
+            else shutdown();
         }
 
         private void configureWebView() throws IOException {
@@ -207,10 +248,23 @@ public final class ModernDesktop {
         }
 
         public final class Bridge {
+            public boolean checkNativeTitleBar() {
+                if (smokeReport == null || titleBar == null) return false;
+                var widgets = titleBar.getChildren();
+                return widgets.size() == 5 && "Minimize".equals(widgets.get(1).getAccessibleText()) &&
+                    "Minimize to tray".equals(widgets.get(2).getAccessibleText()) &&
+                    "Maximize".equals(widgets.get(3).getAccessibleText());
+            }
             public void checkNativeSecondaryClick(double x, double y) {
                 if (smokeReport == null || closing) return;
-                Platform.runLater(() -> view.fireEvent(new MouseEvent(MouseEvent.MOUSE_RELEASED, x, y, x, y,
-                    MouseButton.SECONDARY, 1, false, false, false, false, false, false, false, false, true, true, null)));
+                Platform.runLater(() -> {
+                    var location = view.localToScene(x, y);
+                    var screen = view.localToScreen(x, y);
+                    var hit = new PickResult(view, new Point3D(x, y, 0), 1);
+                    view.fireEvent(new MouseEvent(MouseEvent.MOUSE_RELEASED, location.getX(), location.getY(),
+                        screen.getX(), screen.getY(), MouseButton.SECONDARY, 1, false, false, false, false,
+                        false, false, false, false, true, true, hit));
+                });
             }
             public void checkNativeShortcut(String key) {
                 if (smokeReport == null || closing) return;
@@ -232,7 +286,7 @@ public final class ModernDesktop {
                 final JsonObject payload;
                 try { payload = JsonParser.parseString(json).getAsJsonObject(); }
                 catch (RuntimeException invalid) { reply(sequence, false, "Invalid Droplet request"); return; }
-                if (Set.of("picker", "copy", "clipboard", "minimize", "minimizeToTray", "quit", "frameTheme").contains(action)) {
+                if (Set.of("picker", "copy", "clipboard", "quit", "frameTheme").contains(action)) {
                     dispatchWindow(sequence, action, payload);
                     return;
                 }
@@ -265,14 +319,9 @@ public final class ModernDesktop {
                         case "frameTheme" -> {
                             frame = new WindowsFrame.Palette(DesktopSession.b(input,"dark"),
                                 DesktopSession.s(input,"background"), DesktopSession.s(input,"text"), DesktopSession.s(input,"border"));
+                            if (titleBar != null) titleBar.apply(frame);
                             if (window.isShowing()) frame.apply(window.getTitle());
                             reply(sequence, true, true);
-                        }
-                        case "minimize" -> { window.setIconified(true); reply(sequence, true, true); }
-                        case "minimizeToTray" -> {
-                            if (tray == null) { reply(sequence, false, "The Windows notification area is unavailable."); break; }
-                            reply(sequence, true, true);
-                            window.hide();
                         }
                         case "quit" -> shutdown();
                     }
@@ -343,7 +392,7 @@ public final class ModernDesktop {
             try {
                 String error = String.valueOf(view.getEngine().executeScript("window.dropletUiError || ''"));
                 if (!error.isBlank()) System.err.println("Droplet window: " + error);
-                WritableImage image = view.snapshot(null, null);
+                WritableImage image = window.getScene().getRoot().snapshot(null, null);
                 int width = (int) image.getWidth(), height = (int) image.getHeight();
                 var output = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
                 var pixels = image.getPixelReader();

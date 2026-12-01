@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 3"
+    const val VERSION_CODENAME = "Vaavu Patch 4"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,13 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.3", versionCode = 29, releaseDate = "2026-12-01", codename = "Vaavu Patch 3", isCurrent = true,
+            versionName = "1.11.4", versionCode = 30, releaseDate = "2026-12-01", codename = "Vaavu Patch 4", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.NEW, listOf(
+                "View and control authorized PC transfers from the Torrents home screen."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.3", versionCode = 29, releaseDate = "2026-12-01", codename = "Vaavu Patch 3", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.NEW, listOf(
                 "Send torrents directly to Droplet PC from Torrent Search.",
                 "Follow and control the desktop transfers your phone can access.",

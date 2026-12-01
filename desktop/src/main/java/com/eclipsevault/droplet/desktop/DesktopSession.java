@@ -77,10 +77,7 @@ final class DesktopSession implements AutoCloseable {
         snapshot();
         clock.scheduleWithFixedDelay(this::tick, 1, 1, TimeUnit.SECONDS);
         if (settings.pairEnabled) networkJobs.execute(() -> {
-            String access = pairingFirewallStatus();
-            if (access.equals("needsPermission") || access.equals("blocked")) {
-                alert.accept("Mobile pairing needs network access", "Open Mobile pairing to allow local connections through Windows Firewall.");
-            } else restorePairing();
+            if (!pairingFirewallStatus().equals("blocked")) restorePairing();
         });
     }
 
@@ -97,8 +94,9 @@ final class DesktopSession implements AutoCloseable {
         if (closed) return;
         try {
             var prefs = settings;
-            if (prefs.pairEnabled && ticks % 15 == 0 && (pairing.running() ||
-                List.of("allowed", "unavailable", "unknown").contains(firewallState))) networkJobs.execute(this::restorePairing);
+            if (prefs.pairEnabled && ticks % 15 == 0 && !firewallState.equals("blocked")) {
+                networkJobs.execute(this::restorePairing);
+            }
             if (ticks % 50 == 0) networkJobs.execute(power::sampleNetwork);
             String rule = power.rule(prefs, automation.sample(power.metered()));
             var complete = engine.maintain(rule);
@@ -600,7 +598,7 @@ final class DesktopSession implements AutoCloseable {
                 bytes -> updateProgress = new UpdateProgress("downloading", bytes, release.size()),
                 () -> updateProgress = new UpdateProgress("verifying", release.size(), release.size()));
             updateProgress = new UpdateProgress("installing", release.size(), release.size());
-            new ProcessBuilder(file.toString()).start();
+            DesktopUpdates.installAfterExit(file);
             return true;
         } catch (Exception failure) {
             updateProgress = new UpdateProgress("failed", 0, 0);
@@ -751,8 +749,8 @@ final class DesktopSession implements AutoCloseable {
         try (var input = DesktopSession.class.getResourceAsStream("/desktop.properties")) {
             Properties props = new Properties();
             if (input != null) props.load(input);
-            return props.getProperty("version", "1.11.3");
-        } catch (IOException failure) { return "1.11.3"; }
+            return props.getProperty("version", "1.11.4");
+        } catch (IOException failure) { return "1.11.4"; }
     }
 
     @Override public synchronized void close() {

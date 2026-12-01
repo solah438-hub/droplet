@@ -3,6 +3,7 @@ package com.eclipsevault.droplet.desktop;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -11,23 +12,46 @@ final class WindowsPairingFirewall {
     private static final String RULE_PREFIX = "Droplet.MobilePairing.";
     private final String setup;
     private final Path powershell;
+    private final Path launcher;
 
     WindowsPairingFirewall() {
-        String program = ProcessHandle.current().info().command().orElse("");
+        this(ProcessHandle.current().info().command().map(Path::of).orElse(null));
+    }
+
+    private WindowsPairingFirewall(Path program) {
         String windows = System.getenv("SystemRoot");
-        if (windows == null || program.isBlank() ||
-            !Path.of(program).getFileName().toString().matches("(?i)Droplet(?:Desktop| PC)\\.exe")) {
+        if (windows == null || program == null ||
+            !program.getFileName().toString().matches("(?i)Droplet(?:Desktop| PC)\\.exe")) {
             powershell = null;
             setup = "";
+            launcher = null;
             return;
         }
         powershell = Path.of(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-        var path = Path.of(program).toAbsolutePath().normalize().toString();
+        launcher = program.toAbsolutePath().normalize();
+        setup = setupFor(launcher);
+    }
+
+    private static String setupFor(Path launcher) {
+        var path = launcher.toString();
         var bytes = path.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
         var name = RULE_PREFIX + java.util.HexFormat.of().formatHex(TransferEngine.digest("SHA-256", bytes), 0, 12);
         String path64 = Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8));
-        setup = "$ErrorActionPreference='Stop'; $name='" + name + "'; $port=" + MobilePairing.PORT + "; " +
+        return "$ErrorActionPreference='Stop'; $name='" + name + "'; $port=" + MobilePairing.PORT + "; " +
             "$program=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + path64 + "')); ";
+    }
+
+    private Path alternateLauncher() {
+        if (launcher == null) return null;
+        boolean modern = launcher.getFileName().toString().equalsIgnoreCase("Droplet PC.exe");
+        Path alternate = launcher.resolveSibling(modern ? "DropletDesktop.exe" : "Droplet PC.exe");
+        return Files.isRegularFile(alternate) ? alternate : null;
+    }
+
+    Path compatibleLauncher() {
+        Path alternate = alternateLauncher();
+        if (alternate == null || !"needsPermission".equals(status())) return null;
+        return "allowed".equals(new WindowsPairingFirewall(alternate).status()) ? alternate : null;
     }
 
     String status() {
@@ -61,9 +85,10 @@ final class WindowsPairingFirewall {
     synchronized String allow() throws IOException {
         if (powershell == null) throw new IOException("Install Droplet for Windows to set up firewall access");
         if ("allowed".equals(status())) return "allowed";
-        var elevated = setup + """
-            try {
-                $policy=New-Object -ComObject HNetCfg.FwPolicy2
+        var addRule = """
+            if(-not @($policy.Rules | Where-Object { $_.Name -eq $name -and $_.Enabled -and
+                $_.Action -eq 1 -and $_.Direction -eq 1 -and $_.ApplicationName -eq $program -and
+                $_.Protocol -eq 6 -and $_.LocalPorts -eq "$port" -and $_.RemoteAddresses -eq 'LocalSubnet' }).Count) {
                 $rule=New-Object -ComObject HNetCfg.FWRule
                 $rule.Name=$name
                 $rule.Description='Allow Droplet Desktop pairing on the local subnet only.'
@@ -78,9 +103,11 @@ final class WindowsPairingFirewall {
                 $rule.EdgeTraversal=$false
                 $rule.Enabled=$true
                 $policy.Rules.Add($rule)
-                exit 0
-            } catch { exit 1 }
+            }
             """;
+        Path alternate = alternateLauncher();
+        var elevated = "$ErrorActionPreference='Stop'; try { $policy=New-Object -ComObject HNetCfg.FwPolicy2; " +
+            setup + addRule + (alternate == null ? "" : setupFor(alternate) + addRule) + " exit 0 } catch { exit 1 }";
         run("$ErrorActionPreference='Stop'; $ps=Join-Path $PSHOME 'powershell.exe'; " +
             "$process=Start-Process -FilePath $ps -Verb RunAs -WindowStyle Hidden -Wait -PassThru " +
             "-ArgumentList '-NoProfile -NonInteractive -EncodedCommand " + encode(elevated) + "'; exit $process.ExitCode", 120);

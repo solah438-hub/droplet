@@ -762,8 +762,14 @@ private fun DropletAppShell(
                     ) {
                         composable<TorrentsRoute> {
                             val isWideLayout = useWideDetailLayout
+                            val desktopQueue by viewModel.desktopHomeQueue.collectAsStateWithLifecycle()
+                            val desktopActionPending by viewModel.desktopActionPending.collectAsStateWithLifecycle()
                             TorrentsScreen(
                                 torrents = torrents,
+                                desktopQueue = desktopQueue,
+                                desktopActionPending = desktopActionPending,
+                                onDesktopAction = viewModel::controlDesktopTransfer,
+                                onOpenDesktop = { context.startActivity(Intent(context, DesktopHandoffActivity::class.java)) },
                                 isQueueEmpty = isQueueEmpty,
                                 sessionStats = sessionStats,
                                 searchQuery = searchQuery,

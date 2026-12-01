@@ -70,13 +70,15 @@ async function runUiSmoke() {
     const downloading=getComputedStyle($('.queue-item[data-state=Downloading]'),'::after').animationName;
     const seeding=getComputedStyle($('.queue-item[data-state=Seeding]'),'::after').animationName;
     const row=$('.queue-item[data-state=Downloading]').getBoundingClientRect();
-    const area=screen.getBoundingClientRect();
+    const area=livingCanvas.getBoundingClientRect();
     const inside=livingBrush.getImageData(Math.floor((row.x-area.x+28)*livingScale),
       Math.floor((row.y-area.y+22)*livingScale),1,1).data[3];
     const outside=livingBrush.getImageData(2,2,1,1).data[3];
+    const sidebar=livingBounds.some(([x,y,w,h])=> x<120 && y>20 && w>100 && h>20);
+    const heading=livingBounds.some(([x,y,w,h])=> x>165 && y<77 && w>100 && h>20);
     const base=getComputedStyle($('.living-home-background i'));
     if(downloading!=='state-download' || seeding!=='state-seed' || base.animationName!=='home-current' ||
-       inside===0 || outside!==0) {
+       inside===0 || outside!==0 || !sidebar || !heading) {
       stop('Living Theme must render inside a queue row, leave the background clear, and animate states separately');
     }
     window.dropletWindowFocus(false);
@@ -119,7 +121,7 @@ async function runUiSmoke() {
     $('[data-action=addSourcesMenu]').click();
     if(!(await settle('.context-menu')).textContent.includes('Open .torrent file')) stop('Add torrent sources are missing');
     closeContextMenu();
-    if(await settle('.window-controls [data-action=minimizeWindow] + [data-action=hideWindow]')==null) stop('Missing tray control');
+    if(!window.dropletBackend.checkNativeTitleBar()) stop('Tray control must be adjacent to Minimize in the window title bar');
     navigate('search',{},false);
     $('#public-source').focus();
     await new Promise(resolve=>setTimeout(resolve,120));

@@ -28,8 +28,6 @@ const glyphs = {
   back:'m14 5-7 7 7 7',
   next:'m10 5 7 7-7 7',
   chevron:'m5 9 7 7 7-7',
-  minimize:'M5 16h14',
-  tray:'M4 13v6h16v-6m-16 0h4l2 3h4l2-3h4M12 4v7m-3-3 3 3 3-3',
   close:'m6 6 12 12M18 6 6 18',
   refresh:'M20 8v5h-5M4 16v-5h5m-4 0a7 7 0 0 1 12-4l3 3M4 14l3 3a7 7 0 0 0 12-4',
   movie:'M4 4h16v16H4ZM4 9h16M9 4v5m6-5v5',
@@ -70,27 +68,36 @@ function layoutLivingSurfaces() {
   if(document.body.dataset.living!=='true' || !ui.visible || livingFrame) return;
   livingFrame=requestAnimationFrame(()=>{
     livingFrame=0;
-    const area=screen.getBoundingClientRect(), bounds=[];
+    const area=livingCanvas.getBoundingClientRect(), viewport=screen.getBoundingClientRect(), bounds=[];
     livingScale=Math.min(.65,800/Math.max(1,area.width));
     const width=Math.round(area.width*livingScale), height=Math.round(area.height*livingScale);
     if(livingCanvas.width!==width) livingCanvas.width=width;
     if(livingCanvas.height!==height) livingCanvas.height=height;
-    const add=(areaNode,rail)=>{
+    const add=(areaNode,clip=area)=>{
       const box=areaNode.getBoundingClientRect();
-      if(!box.width || !box.height || box.bottom<=area.top || box.top>=area.bottom ||
-        box.right<=area.left || box.left>=area.right) return;
-      const left=rail?Math.max(box.left,rail.left):box.left;
-      const right=rail?Math.min(box.right,rail.right):box.right;
-      if(right<=left) return;
-      bounds.push([left-area.left,box.top-area.top,right-left,box.height,
-        parseFloat(getComputedStyle(areaNode).borderTopLeftRadius) || 0]);
+      const left=Math.max(box.left,clip.left), right=Math.min(box.right,clip.right);
+      const top=Math.max(box.top,clip.top), bottom=Math.min(box.bottom,clip.bottom);
+      if(right<=left || bottom<=top) return;
+      bounds.push([box.left-area.left,box.top-area.top,box.width,box.height,
+        parseFloat(getComputedStyle(areaNode).borderTopLeftRadius) || 0,
+        left-area.left,top-area.top,right-left,bottom-top]);
     };
-    screen.querySelectorAll('.panel:not(.queue-list),.metric,.poster-grid .poster,.hero,.detail-hero,.detail-overview,.queue-item')
-      .forEach(node=>add(node,null));
-    screen.querySelectorAll('.shelf-track').forEach(rail=>{
-      const box=rail.getBoundingClientRect();
-      if(box.bottom>area.top && box.top<area.bottom) rail.querySelectorAll('.poster').forEach(node=>add(node,box));
-    });
+    livingCanvas.classList.toggle('dialog-light',!overlay.hidden);
+    if (!overlay.hidden) {
+      overlay.querySelectorAll('.dialog').forEach(node=>add(node));
+    } else {
+      document.querySelectorAll('.rail .brand,.nav-item,.rail-bottom,.topbar .page-heading,.topbar .top-actions > *')
+        .forEach(node=>add(node));
+      screen.querySelectorAll('.panel:not(.queue-list):not(.settings-menu):not(#settings-fields),#settings-groups button,.settings-field,#settings-fields .panel-heading,.metric,.poster-grid .poster,.hero,.detail-hero,.detail-overview,.queue-item,.shelf-head')
+        .forEach(node=>add(node,viewport));
+      screen.querySelectorAll('.shelf-track').forEach(rail=>{
+        const track=rail.getBoundingClientRect();
+        if(track.bottom<=viewport.top || track.top>=viewport.bottom) return;
+        const clip={left:Math.max(track.left,viewport.left),right:Math.min(track.right,viewport.right),
+          top:Math.max(track.top,viewport.top),bottom:Math.min(track.bottom,viewport.bottom)};
+        rail.querySelectorAll('.poster').forEach(node=>add(node,clip));
+      });
+    }
     livingBounds=bounds;
     if(!livingAnimation) livingAnimation=requestAnimationFrame(paintLivingTheme);
   });
@@ -149,20 +156,23 @@ function paintLivingTheme(time) {
   livingBrush.save();
   livingBrush.scale(livingScale,livingScale);
   livingBrush.beginPath();
-  livingBounds.forEach(([x,y,w,h,r])=>{
-    if(livingBrush.roundRect) livingBrush.roundRect(x,y,w,h,Math.min(r,w/2,h/2));
-    else livingBrush.rect(x,y,w,h);
+  livingBounds.forEach(([x,y,w,h,r,left,top,width,height])=>{
+    if(livingBrush.roundRect && x===left && y===top && w===width && h===height) livingBrush.roundRect(x,y,w,h,Math.min(r,w/2,h/2));
+    else livingBrush.rect(left,top,width,height);
   });
   livingBrush.clip();
   drawLivingScene(livingBrush,width/livingScale,height/livingScale,document.body.dataset.scene,livingPhase);
   livingBrush.restore();
 }
-new MutationObserver(records=>{
+const livingLayoutObserver=new MutationObserver(records=>{
   if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1))) layoutLivingSurfaces();
-}).observe(screen,{childList:true,subtree:true});
+});
+livingLayoutObserver.observe($('#app'),{childList:true,subtree:true});
+livingLayoutObserver.observe(overlay,{childList:true,subtree:true});
 screen.addEventListener('scroll',layoutLivingSurfaces,true);
 window.addEventListener('resize',layoutLivingSurfaces);
 screen.addEventListener('animationend',event=>{if(event.target.classList.contains('page')) layoutLivingSurfaces();});
+overlay.addEventListener('animationend',event=>{if(event.target.classList.contains('dialog')) layoutLivingSurfaces();});
 document.addEventListener('visibilitychange',layoutLivingSurfaces);
 if(typeof ResizeObserver==='function') new ResizeObserver(layoutLivingSurfaces).observe(screen);
 const listeners = new Map();
@@ -214,10 +224,8 @@ async function perform(task, control) {
   finally { if (control && control.isConnected) control.disabled = false; }
 }
 function top(title, subtitle, actions = '') {
-  topbar.innerHTML = '<div><h1>' + e(title) + '</h1>' + (subtitle ? '<p>' + e(subtitle) + '</p>' : '') +
-    '</div><div class="top-actions">' + actions + '<div class="window-controls" role="group" aria-label="Window controls">'+
-    iconBtn('Minimize to taskbar','minimizeWindow','minimize')+
-    iconBtn('Minimize to tray','hideWindow','tray')+'</div></div>';
+  topbar.innerHTML = '<div class="page-heading"><h1>' + e(title) + '</h1>' + (subtitle ? '<p>' + e(subtitle) + '</p>' : '') +
+    '</div><div class="top-actions">' + actions + '</div>';
 }
 function applyPreferences(prefs) {
   ui.prefs = prefs;
@@ -317,8 +325,6 @@ function detailsRow(head, description, action = '') {
 }
 const actionHandlers = {
   goBack, closeDialog:dismiss,
-  minimizeWindow:()=>api('minimize'),
-  hideWindow:()=>api('minimizeToTray'),
   copy: async (value,control) => { await api('copy',{text:value}); notice('Copied'); },
   goSettings: () => navigate('settings',{}),
   routeDesktop: () => navigate('pairing',{})

@@ -71,11 +71,11 @@
 
 | 1. Allow the connection | 2. Pair your phone | 3. Send a torrent |
 | --- | --- | --- |
-| Connect both devices to the same network. In **Droplet PC → Mobile pairing**, choose the Wi-Fi or Ethernet adapter and select **Allow local network**. Approve the Windows prompt. | Open **Android → Settings → Desktop handoff**. Scan the Windows QR, paste the pairing link, or enter the displayed HTTPS address and a generated access token. | Choose **Send to PC** from a torrent preview or details. It appears while the PC is reachable. Follow its progress from **Desktop handoff** on Android. |
+| Connect both devices to the same network. In **Droplet PC → Mobile pairing**, choose the Wi-Fi or Ethernet adapter and select **Allow local network**. Approve the Windows prompt. | Open **Android → Settings → Desktop handoff**. Scan the Windows QR, paste the pairing link, or enter the displayed HTTPS address and a generated access token. | Choose **Send to PC** from a torrent preview or details. It appears while the PC is reachable. Follow progress under **PC transfers** on the Android Torrents home screen. |
 
 Each phone gets its own revocable credential. QR codes and pairing links are single-use and expire after three minutes. If the PC’s address changes, use **Update PC address** on Android to reconnect with the saved credential. The Windows firewall rule is limited to Droplet PC on TCP 46327 from the local subnet. Guest Wi-Fi, VPN routing, or an existing firewall block can still prevent access.
 
-**Send to PC** is available directly in Android Torrent Search while connected and adds the transfer to the PC queue. The handoff dashboard displays progress and speeds, and lets the phone pause, resume, or stop its transfers. Stopping removes the torrent from the PC queue and keeps downloaded files. The PC owner can give a trusted phone full queue access under **Mobile pairing → Paired devices → Permissions**.
+**Send to PC** is available directly in Android Torrent Search while connected and adds the transfer to the PC queue. Cards marked **PC** on the Torrents home screen show progress and speeds, and let the phone pause, resume, or stop its transfers. Stopping removes the torrent from the PC queue and keeps downloaded files. The PC owner can give a trusted phone full queue access under **Mobile pairing → Paired devices → Permissions**.
 
 Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview Dusk, Ember Bloom, Polar Glass, or Solar Eclipse before applying it in Living Theme settings.
 

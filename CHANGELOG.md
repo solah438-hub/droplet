@@ -3,6 +3,13 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.11.4] - 2026-12-01 — Vaavu Patch 4
+
+- Android shows authorized PC transfers on the Torrents home screen, with a PC badge, progress, rates, and transfer controls. Desktop handoff manages the connection.
+- Windows restores saved pairing credentials and permissions on startup, including upgrades that change the installed launcher.
+- The Windows installer waits for Droplet PC to exit after downloading and verification.
+- Minimize to Tray now sits beside Minimize in the Windows title bar. The shared Living Theme animation extends across individual navigation, page, settings, and dialog cards.
+
 ## [1.11.3] - 2026-12-01 — Vaavu Patch 3
 
 - Added direct **Send to PC** from Android Torrent Search and Pause, Resume, and Stop controls in Desktop handoff.

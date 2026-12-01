@@ -4,7 +4,7 @@ Droplet for Android can pair to a desktop or NAS over HTTPS, send a torrent with
 
 ## Droplet for Windows QR pairing
 
-Droplet PC listens on the selected private IPv4 adapter over TCP port **46327**. Select **Allow local network** in Mobile pairing and approve the Windows administrator prompt. Droplet creates a rule for its executable and the local subnet on that port. Opening the same app from a different installation path may require permission again. An administrator-managed policy or an explicit firewall block takes precedence.
+Droplet PC listens on the selected private IPv4 adapter over TCP port **46327**. Select **Allow local network** in Mobile pairing and approve the Windows administrator prompt. Droplet creates rules for its installed launchers and the local subnet on that port. Regular updates retain the existing TLS identity, credentials, and permissions. Opening the app from a different installation path may require firewall approval again. An administrator-managed policy or an explicit firewall block takes precedence.
 
 Android scans or pastes a URI of the form:
 
@@ -50,7 +50,7 @@ Requests have `Accept: application/json` and `Authorization: Bearer <token>`. A 
 }
 ```
 
-Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 0 to 1. The message and speed fields are optional. Keep the complete response below 256 KiB and return only jobs visible to the token. Android polls while the handoff dashboard is open and checks reachability while its main window is in the foreground.
+Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 0 to 1. The message and speed fields are optional. Keep the complete response below 256 KiB and return only jobs visible to the token. Android polls authorized transfers while its main window is in the foreground and displays them on the Torrents home screen.
 
 `POST /api/v1/jobs/<id>/action` accepts `{"action":"pause"}`, `{"action":"resume"}`, or `{"action":"stop"}`. Stop removes a job and preserves its files. Return 404 for a job outside the caller's scope. Older jobs without an owner are visible only to full-queue devices.
 

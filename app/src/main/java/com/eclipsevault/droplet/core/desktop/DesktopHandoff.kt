@@ -73,6 +73,13 @@ enum class DesktopJobAction(val wire: String) {
     Pause("pause"), Resume("resume"), Stop("stop")
 }
 
+data class DesktopHomeQueue(
+    val paired: Boolean = false,
+    val connected: Boolean = false,
+    val scope: String? = null,
+    val jobs: List<DesktopJob> = emptyList()
+)
+
 @Serializable
 private data class DesktopActionRequest(val action: String)
 
@@ -91,6 +98,8 @@ class DesktopHandoff(context: Context) {
     val connected = _connected.asStateFlow()
     private val _queueScope = MutableStateFlow<String?>(null)
     val queueScope = _queueScope.asStateFlow()
+    private val _homeQueue = MutableStateFlow(DesktopHomeQueue(paired = isPaired))
+    val homeQueue = _homeQueue.asStateFlow()
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -160,6 +169,7 @@ class DesktopHandoff(context: Context) {
         prefs.edit().clear().apply()
         _connected.value = false
         _queueScope.value = null
+        _homeQueue.value = DesktopHomeQueue()
     }
 
     suspend fun reconnectAt(server: String): List<DesktopJob> = withContext(Dispatchers.IO) {
@@ -169,13 +179,17 @@ class DesktopHandoff(context: Context) {
 
     suspend fun jobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
         val endpoint = address
+        val credential = prefs.getString("token", null)
         try {
             val result = listJobs(parseAddress(endpoint), readToken(), prefs.getString("pin", null))
-            if (isPaired && address == endpoint) scopedJobs(result) else emptyList()
+            if (credential != null && address == endpoint && prefs.getString("token", null) == credential) {
+                scopedJobs(result)
+            } else emptyList()
         } catch (failure: Exception) {
-            if (address == endpoint) {
+            if (address == endpoint && prefs.getString("token", null) == credential) {
                 _connected.value = false
                 _queueScope.value = null
+                _homeQueue.value = DesktopHomeQueue(paired = isPaired)
             }
             throw failure
         }
@@ -202,7 +216,9 @@ class DesktopHandoff(context: Context) {
         val scope = result.scope?.takeIf { it == "own" || it == "all" }
         _queueScope.value = scope
         _connected.value = true
-        return if (scope == null) emptyList() else result.jobs
+        val jobs = if (scope == null) emptyList() else result.jobs
+        _homeQueue.value = DesktopHomeQueue(paired = true, connected = true, scope = scope, jobs = jobs)
+        return jobs
     }
 
     private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5): DesktopJobList {

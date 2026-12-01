@@ -56,15 +56,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .topbar h1 { font-weight:680; font-size:24px; line-height:1.15; letter-spacing:-.045em; margin:0; }
 .topbar p { font-size:12px; margin:4px 0 0; color:var(--soft); }
 .top-actions,.actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.window-controls { display:flex; align-items:center; gap:3px; border-left:1px solid var(--line); padding-left:9px; margin-left:4px; }
-.window-controls .icon-button { border-color:transparent; border-radius:7px; width:32px; min-height:32px; background:transparent; color:var(--muted); }
-.window-controls .icon-button:hover { color:var(--accent); background:var(--raised); }
 #screen { min-height:0; min-width:0; flex:1; overflow:auto; position:relative; outline:none; }
 .page { min-height:100%; padding:25px 27px 30px; position:relative; animation:page-in 250ms var(--ease) both; }
-.living-backdrop { display:none; position:absolute; top:77px; left:0; width:100%; height:calc(100% - 77px); pointer-events:none; z-index:3; }
+.living-backdrop { display:none; position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; }
+.living-backdrop.dialog-light { z-index:22; }
 body[data-living="true"] .living-backdrop { display:block; }
+body[data-living="true"] .rail .brand,
+body[data-living="true"] .rail .nav-item,
+body[data-living="true"] .rail-bottom,
+body[data-living="true"] .page-heading,
+body[data-living="true"] .shelf-head,
+body[data-living="true"] .settings-field,
+body[data-living="true"] #settings-fields .panel-heading,
+body[data-living="true"] #settings-groups button {
+  border:1px solid var(--line); border-radius:10px; background:var(--surface);
+}
+body[data-living="true"] .rail .brand { width:100%; padding:8px; margin-bottom:7px; }
+body[data-living="true"] .rail .nav-item { margin:4px 0; }
+body[data-living="true"] .rail .nav-item[aria-current="page"],
+body[data-living="true"] .rail .nav-item:hover { background:var(--accent-tint); }
+body[data-living="true"] .rail-bottom { padding:8px; }
+body[data-living="true"] .page-heading,body[data-living="true"] .shelf-head { padding:6px 10px; }
+body[data-living="true"] .settings-menu,body[data-living="true"] #settings-fields { background:transparent; border-color:transparent; }
+body[data-living="true"] .settings-field { padding:9px 12px; margin-bottom:6px; }
+body[data-living="true"] #settings-fields .panel-heading { padding:9px 12px; }
+body[data-living="true"] #settings-groups button { margin-bottom:4px; }
 .living-home-background { display:none; position:absolute; inset:77px 0 0; pointer-events:none; overflow:hidden; }
-body[data-living="true"][data-page="transfers"] .living-home-background { display:block; }
+body[data-living="true"] .living-home-background { display:block; }
 .living-home-background i { position:absolute; inset:-12%; opacity:.44; background:radial-gradient(ellipse at 31% 65%,var(--home-near,rgba(52,171,223,.25)),transparent 52%),radial-gradient(ellipse at 80% 21%,var(--home-far,rgba(111,102,230,.2)),transparent 51%); animation:home-current var(--home-duration,16s) ease-in-out infinite alternate; }
 body[data-scene="Aurora"] .living-home-background { --home-near:rgba(58,204,153,.25); --home-far:rgba(68,125,233,.2); --home-x:6%; --home-y:13%; --home-duration:14s; }
 body[data-scene="Dusk"] .living-home-background { --home-near:rgba(201,101,154,.26); --home-far:rgba(132,88,207,.23); --home-x:-12%; --home-y:10%; --home-duration:19s; }

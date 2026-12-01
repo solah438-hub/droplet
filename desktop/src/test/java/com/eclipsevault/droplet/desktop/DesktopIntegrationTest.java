@@ -40,6 +40,7 @@ public final class DesktopIntegrationTest {
         String hash = TorrentInfo.bdecode(torrent).infoHashes().getV1().toHex();
         String request = DesktopFiles.JSON.toJson(new TransferEngine.Request(hash, "Fixture", null,
             Base64.getEncoder().encodeToString(torrent), List.of(6), "Test", true, true));
+        String originalPin, revokedToken, persistedToken;
         try (var engine = new TransferEngine(directory, settings); var pairing = new MobilePairing(directory, engine)) {
             pairing.start(InetAddress.getByName("127.0.0.1"), 0);
             var first = qr(pairing.payload());
@@ -50,6 +51,9 @@ public final class DesktopIntegrationTest {
             var second = qr(pairing.payload());
             var secondClient = new Phone(second);
             String tokenTwo = secondClient.enroll(second.get("ticket"), "Test Android two");
+            originalPin = first.get("pin");
+            revokedToken = tokenOne;
+            persistedToken = tokenTwo;
             assertNotEquals(tokenOne, tokenTwo);
             assertEquals(2, pairing.devices().size());
             assertEquals(200, firstClient.call("jobs", tokenOne, request).code);
@@ -89,6 +93,29 @@ public final class DesktopIntegrationTest {
             assertEquals("Paused", reopened.jobs().getFirst().state());
             assertEquals("Test Android two", persisted.devices().getFirst().name());
             assertFalse(persisted.devices().getFirst().fullQueue());
+            persisted.start(InetAddress.getByName("127.0.0.1"), 0);
+            var phone = new Phone(Map.of("pin", originalPin, "url", persisted.address()));
+            assertEquals(200, phone.call("jobs", persistedToken, null).code);
+            assertEquals(401, phone.call("jobs", revokedToken, null).code);
+        }
+    }
+
+    @Test public void installerWaitsForTheClientToExit() throws Exception {
+        Path marker = files.getRoot().toPath().resolve("installer-started");
+        Path installer = files.newFile("test installer.cmd").toPath();
+        Files.writeString(installer, "@echo released>\"%~dp0installer-started\"\r\n", StandardCharsets.US_ASCII);
+        Path powershell = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        Process client = new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 20").start();
+        try {
+            DesktopUpdates.installAfterExit(installer, client.pid());
+            Thread.sleep(1300);
+            assertTrue(client.isAlive());
+            assertFalse(Files.exists(marker));
+            client.destroy();
+            for (int attempt = 0; attempt < 60 && Files.notExists(marker); attempt++) Thread.sleep(100);
+            assertTrue("Installer should launch after the client exits", Files.exists(marker));
+        } finally {
+            if (client.isAlive()) client.destroyForcibly();
         }
     }
 

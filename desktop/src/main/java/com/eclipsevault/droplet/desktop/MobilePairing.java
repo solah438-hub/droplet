@@ -112,7 +112,6 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized List<Device> devices() { return List.copyOf(devices.values()); }
-    synchronized boolean running() { return server != null; }
     synchronized String boundIp() { return server == null ? "" : server.getAddress().getAddress().getHostAddress(); }
 
     synchronized void revoke(String id) throws IOException {
