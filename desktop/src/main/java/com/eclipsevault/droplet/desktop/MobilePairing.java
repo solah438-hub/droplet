@@ -1,0 +1,293 @@
+package com.eclipsevault.droplet.desktop;
+
+import com.google.gson.JsonParseException;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpsServer;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.security.cert.Certificate;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+
+final class MobilePairing implements AutoCloseable {
+    static final int PORT = 46327;
+    private static final int MAX_REQUEST = 12 * 1024 * 1024;
+    private static final int MAX_RESPONSE = 250 * 1024;
+    private static final String JOBS = "/api/v1/jobs";
+    private static final String PAIR = "/api/v1/pair";
+    private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
+    private final TransferEngine engine;
+    private final Path data;
+    private final SecureRandom random = new SecureRandom();
+    private HttpsServer server;
+    private ExecutorService workers;
+    private final Map<String, Device> devices = new LinkedHashMap<>();
+    private final Map<String, Instant> tickets = new HashMap<>();
+    private String pin;
+
+    record Device(String id, String name, String hash, String pairedAt) {
+        @Override public String toString() { return name + "  ·  " + pairedAt.substring(0, 10); }
+    }
+
+    MobilePairing(Path data, TransferEngine engine) throws IOException {
+        this.data = data;
+        this.engine = engine;
+        for (Device device : DesktopFiles.read(data.resolve("paired-devices.json"), Device[].class, new Device[0])) {
+            devices.put(device.id, device);
+        }
+    }
+
+    synchronized void start(InetAddress address, int port) throws Exception {
+        close();
+        SSLContext context = identity();
+        HttpsServer next = HttpsServer.create(new InetSocketAddress(address, port), 12);
+        next.setHttpsConfigurator(new HttpsConfigurator(context));
+        next.createContext(JOBS, this::request);
+        next.createContext(PAIR, this::enroll);
+        workers = Executors.newFixedThreadPool(4);
+        next.setExecutor(workers);
+        next.start();
+        server = next;
+    }
+
+    synchronized String payload() {
+        if (server == null) throw new IllegalStateException("Start local pairing first");
+        var address = server.getAddress();
+        String url = "https://" + address.getAddress().getHostAddress() + ":" + address.getPort() + "/";
+        tickets.clear();
+        String ticket = randomSecret();
+        tickets.put(secretHash(ticket), Instant.now().plusSeconds(180));
+        return "droplet://desktop?v=2&url=" + URLEncoder.encode(url, StandardCharsets.UTF_8) +
+            "&ticket=" + ticket + "&pin=" + pin;
+    }
+
+    synchronized List<Device> devices() { return List.copyOf(devices.values()); }
+    synchronized boolean running() { return server != null; }
+
+    synchronized void revoke(String id) throws IOException {
+        Device removed = devices.remove(id);
+        try { saveDevices(); }
+        catch (IOException error) {
+            if (removed != null) devices.put(id, removed);
+            throw error;
+        }
+    }
+
+    private String randomSecret() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return BASE64.encodeToString(bytes);
+    }
+
+    private static String secretHash(String secret) {
+        return BASE64.encodeToString(TransferEngine.digest("SHA-256", secret.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private void saveDevices() throws IOException {
+        DesktopFiles.write(data.resolve("paired-devices.json"), devices.values());
+    }
+
+    private synchronized String exchange(String ticket, String applicant) throws IOException {
+        if (!ticket.matches("[A-Za-z0-9_-]{43}")) return null;
+        String ticketHash = secretHash(ticket);
+        Instant expires = tickets.get(ticketHash);
+        if (expires == null || expires.isBefore(Instant.now())) return null;
+        if (devices.size() >= 64) throw new IOException("Revoke an old device before adding another");
+        String token = randomSecret();
+        String id = UUID.randomUUID().toString();
+        String label = applicant.replaceAll("\\p{Cntrl}", "").strip();
+        if (label.isBlank()) label = "Android device";
+        var device = new Device(id, label.substring(0, Math.min(label.length(), 80)), secretHash(token), Instant.now().toString());
+        devices.put(id, device);
+        try { saveDevices(); }
+        catch (IOException failure) { devices.remove(id); throw failure; }
+        tickets.remove(ticketHash);
+        return token;
+    }
+
+    private synchronized boolean authorized(String offered) {
+        if (offered == null || !offered.matches("Bearer [A-Za-z0-9_-]{43}")) return false;
+        byte[] actual = secretHash(offered.substring(7)).getBytes(StandardCharsets.UTF_8);
+        return devices.values().stream().anyMatch(device ->
+            MessageDigest.isEqual(actual, device.hash.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private void enroll(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            if (!exchange.getRequestMethod().equals("POST") || !exchange.getRequestURI().getRawPath().equals(PAIR)) {
+                respond(exchange, 404, Map.of("error", "Unknown route"));
+                return;
+            }
+            byte[] body = exchange.getRequestBody().readNBytes(2049);
+            if (body.length > 2048) { respond(exchange, 413, Map.of("error", "Pairing request is too large")); return; }
+            try {
+                var request = com.google.gson.JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                String token = exchange(DesktopOnline.string(request, "ticket"), DesktopOnline.string(request, "name"));
+                if (token == null) respond(exchange, 401, Map.of("error", "Open a fresh QR code on the PC"));
+                else respond(exchange, 201, Map.of("token", token));
+            } catch (IllegalStateException | JsonParseException invalid) {
+                respond(exchange, 400, Map.of("error", "Invalid pairing request"));
+            }
+        }
+    }
+
+    private SSLContext identity() throws Exception {
+        Path storePath = data.resolve("pairing-identity.p12");
+        Path passwordPath = data.resolve("pairing-identity-password");
+        Files.createDirectories(data);
+        if (!Files.exists(passwordPath)) {
+            byte[] password = new byte[24];
+            random.nextBytes(password);
+            DesktopFiles.atomicWrite(passwordPath, BASE64.encode(password));
+        }
+        char[] password = Files.readString(passwordPath).toCharArray();
+        try {
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            if (Files.exists(storePath)) {
+                try (var stream = Files.newInputStream(storePath)) { store.load(stream, password); }
+            } else {
+                store.load(null, password);
+                var generator = KeyPairGenerator.getInstance("EC");
+                generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"), random);
+                var keys = generator.generateKeyPair();
+                var name = new X500Name("CN=Droplet Desktop");
+                var now = Instant.now();
+                var certificate = new JcaX509CertificateConverter().getCertificate(
+                    new JcaX509v3CertificateBuilder(name, new BigInteger(120, random).add(BigInteger.ONE),
+                        Date.from(now.minus(1, ChronoUnit.DAYS)), Date.from(now.plus(3650, ChronoUnit.DAYS)),
+                        name, keys.getPublic()).build(new JcaContentSignerBuilder("SHA256withECDSA").build(keys.getPrivate()))
+                );
+                store.setKeyEntry("droplet", keys.getPrivate(), password, new Certificate[]{certificate});
+                var bytes = new ByteArrayOutputStream();
+                store.store(bytes, password);
+                DesktopFiles.atomicWrite(storePath, bytes.toByteArray());
+            }
+            var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            keyManagers.init(store, password);
+            pin = BASE64.encodeToString(TransferEngine.digest("SHA-256", store.getCertificate("droplet").getPublicKey().getEncoded()));
+            var tls = SSLContext.getInstance("TLS");
+            tls.init(keyManagers.getKeyManagers(), null, random);
+            return tls;
+        } finally {
+            Arrays.fill(password, '\0');
+        }
+    }
+
+    private void request(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            if (!exchange.getRequestURI().getRawPath().equals(JOBS) || exchange.getRequestURI().getRawQuery() != null) {
+                respond(exchange, 404, Map.of("error", "Unknown route"));
+                return;
+            }
+            if (!authorized(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                respond(exchange, 401, Map.of("error", "Pair with this PC again"));
+                return;
+            }
+            try {
+                switch (exchange.getRequestMethod()) {
+                    case "GET" -> list(exchange);
+                    case "POST" -> {
+                        byte[] bytes = exchange.getRequestBody().readNBytes(MAX_REQUEST + 1);
+                        if (bytes.length > MAX_REQUEST) {
+                            respond(exchange, 413, Map.of("error", "Torrent request is too large"));
+                            return;
+                        }
+                        var request = DesktopFiles.JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), TransferEngine.Request.class);
+                        if (request == null || request.infoHash() == null || !request.infoHash().matches("(?i)[0-9a-f]{40}|[0-9a-f]{64}")) {
+                            throw new IllegalArgumentException("Include the expected v1 or v2 info hash");
+                        }
+                        if ((request.name() != null && request.name().length() > 512) ||
+                            (request.category() != null && request.category().length() > 128)) {
+                            throw new IllegalArgumentException("Torrent label is too long");
+                        }
+                        respond(exchange, 200, engine.add(request, null, false, false));
+                    }
+                    default -> {
+                        exchange.getResponseHeaders().set("Allow", "GET, POST");
+                        respond(exchange, 405, Map.of("error", "Use GET or POST"));
+                    }
+                }
+            } catch (IllegalArgumentException | JsonParseException invalid) {
+                respond(exchange, 400, Map.of("error", TransferEngine.friendly(invalid)));
+            } catch (RuntimeException unexpected) {
+                respond(exchange, 500, Map.of("error", "The desktop torrent engine could not complete the request"));
+            }
+        }
+    }
+
+    private void list(HttpExchange exchange) throws IOException {
+        var payload = new StringBuilder("{\"jobs\":[");
+        int size = 12;
+        var jobs = engine.jobs();
+        for (int i = jobs.size() - 1; i >= 0; i--) {
+            var text = DesktopFiles.JSON.toJson(jobs.get(i));
+            size += text.getBytes(StandardCharsets.UTF_8).length + 1;
+            if (size > MAX_RESPONSE) break;
+            if (payload.length() > 9) payload.append(',');
+            payload.append(text);
+        }
+        send(exchange, 200, payload.append("]}").toString());
+    }
+
+    private static void respond(HttpExchange exchange, int code, Object value) throws IOException {
+        send(exchange, code, DesktopFiles.JSON.toJson(value));
+    }
+
+    private static void send(HttpExchange exchange, int code, String json) throws IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(code, body.length);
+        exchange.getResponseBody().write(body);
+    }
+
+    static List<InetAddress> addresses() throws SocketException {
+        List<InetAddress> result = new ArrayList<>();
+        for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            if (!network.isUp() || network.isLoopback()) continue;
+            for (InetAddress address : Collections.list(network.getInetAddresses())) {
+                if (address instanceof Inet4Address && address.isSiteLocalAddress()) result.add(address);
+            }
+        }
+        return result;
+    }
+
+    static BufferedImage qr(String payload) throws Exception {
+        var matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 320, 320, Map.of(EncodeHintType.MARGIN, 4));
+        var image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < matrix.getHeight(); y++) for (int x = 0; x < matrix.getWidth(); x++) {
+            image.setRGB(x, y, matrix.get(x, y) ? 0x0B1429 : 0xFFFFFF);
+        }
+        return image;
+    }
+
+    @Override public synchronized void close() {
+        tickets.clear();
+        if (server != null) { server.stop(0); server = null; }
+        if (workers != null) { workers.shutdownNow(); workers = null; }
+    }
+}

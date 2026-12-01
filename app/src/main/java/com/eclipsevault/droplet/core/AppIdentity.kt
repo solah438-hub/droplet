@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Lhaviyani Patch 4"
+    const val VERSION_CODENAME = "Vaavu"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,15 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.10.4", versionCode = 25, releaseDate = "2026-11-29", codename = "Lhaviyani Patch 4", isCurrent = true,
+            versionName = "1.11.0", versionCode = 26, releaseDate = "2026-12-01", codename = "Vaavu", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.NEW, listOf(
+                "Pair with Droplet for Windows by scanning its QR code.",
+                "Send a torrent to a reachable PC directly from its file preview or details.",
+                "Follow desktop transfer speeds and progress from Android."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.10.4", versionCode = 25, releaseDate = "2026-11-29", codename = "Lhaviyani Patch 4", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Saved torrent matches, full TMDB details, and loaded episodes are available after restarting Droplet.",
                 "Swiping back in TMDB Full Details returns to the same torrent.",

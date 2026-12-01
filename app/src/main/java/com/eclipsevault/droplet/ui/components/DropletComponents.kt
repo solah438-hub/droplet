@@ -1217,6 +1217,7 @@ fun TorrentPreviewDialog(
     initialStartNow: Boolean = true,
     categories: List<CategoryEntity> = emptyList(),
     initialCategory: String = "",
+    onSendToDesktop: ((Set<Int>, Boolean, Boolean, String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (
         savePath: String,
@@ -1578,6 +1579,12 @@ fun TorrentPreviewDialog(
             }
         },
         confirmButton = {
+            if (onSendToDesktop != null) {
+                TextButton(
+                    onClick = { onSendToDesktop(selectedIndices, sequential, startImmediately, selectedCategory) },
+                    enabled = selectedIndices.isNotEmpty()
+                ) { Text("Send to PC") }
+            }
             Button(
                 onClick = {
                     onConfirm(savePath, selectedIndices, sequential, startImmediately, selectedCategory, skipHashCheck)

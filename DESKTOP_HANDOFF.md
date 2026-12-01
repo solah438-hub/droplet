@@ -2,7 +2,20 @@
 
 Droplet for Android can pair to a desktop or NAS over HTTPS, send a torrent with its file priorities and category, and display progress. The desktop application owns torrent execution and storage.
 
-## Pairing
+## Droplet for Windows QR pairing
+
+The Windows client listens on the selected private IPv4 adapter over TCP port **46327**. Android scans a URI of the form:
+
+```text
+droplet://desktop?v=2&url=<URL-encoded-HTTPS-base>&ticket=<one-use-ticket>&pin=<base64url-SHA256-SPKI>
+```
+
+- The PC creates a new ticket when the user shows a QR. The ticket is single-use and expires after three minutes. The TLS identity is stable across app restarts.
+- Android checks the certificate validity and TLS public key against the scanned pin before sending a ticket or a bearer token. The pin applies only to the paired PC.
+- Android sends `POST /api/v1/pair` with JSON `{"ticket":"…","name":"Phone model"}`. The server returns HTTP 201 and `{"token":"…" }`. Each phone gets a different token. Replayed or expired tickets return 401.
+- Windows stores token digests and revokes devices individually. Use a fresh QR for each phone. Keep the PC address stable for continued use, or pair again after an address change.
+
+## Manual pairing
 
 Expose a base URL such as `https://downloads.example.net/` and give the user a revocable, high-entropy access token. The Android app appends `api/v1/jobs` to the base URL. A base path such as `https://example.net/droplet/` is supported. Serve the API without redirects using a TLS certificate trusted by Android.
 
@@ -20,13 +33,15 @@ Requests have `Accept: application/json` and `Authorization: Bearer <token>`. A 
       "name": "Linux ISO",
       "state": "Downloading",
       "progress": 0.42,
-      "message": "Connected to eight peers"
+      "message": "Connected to eight peers",
+      "downloadBytesPerSecond": 2260992,
+      "uploadBytesPerSecond": 163840
     }
   ]
 }
 ```
 
-Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 0 to 1. The `message` is optional. Keep the complete response below 256 KiB and return only jobs visible to the token.
+Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 0 to 1. The message and speed fields are optional. Keep the complete response below 256 KiB and return only jobs visible to the token. Android polls while the handoff dashboard is open and checks reachability while its main window is in the foreground.
 
 ## Accept a torrent
 
@@ -40,6 +55,8 @@ Keep `id` stable. Use a short, user-facing `state` and a progress fraction from 
 | `torrentBase64` | Optional Base64-encoded `.torrent` metadata. Android includes it when available and the binary is at most 8 MiB. |
 | `filePriorities` | Optional file-indexed array of libtorrent priorities from 0 to 7. Zero skips that file. Apply after metadata arrives if only a magnet was provided. |
 | `category` | Optional category name. Resolve it to a destination using desktop preferences. |
+| `startPaused` | Optional. A true value queues the torrent paused. |
+| `sequential` | Optional. Apply the requested sequential download setting when supplied. |
 
 At least one source is present. When both are supplied, use the validated `.torrent` metadata to preserve ordering and private-tracker rules. Repeated POSTs for the same torrent should return the existing job. Use the supplied hash and the torrent engine's v1/v2 aliases for deduplication.
 
@@ -51,4 +68,5 @@ Return 401 for an invalid token, 403 for a token without access, and 400 for inv
 - Submit a magnet and a `.torrent` file. Confirm file priorities and the selected category on the desktop.
 - Submit the same torrent twice. Confirm the job ID stays the same.
 - Change a job's progress on the desktop and confirm the Android list refreshes.
-- Revoke the access token and verify that Android reports the authentication error.
+- Pair two phones with different QR codes. Reuse the same code and verify that enrollment is rejected.
+- Revoke one phone and verify that the other still reaches the transfer queue. Confirm that Android hides **Send to PC** when reachability fails.

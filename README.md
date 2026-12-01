@@ -1,15 +1,17 @@
 <div align="center">
   <h1>Droplet</h1>
-  <p><strong>A native BitTorrent client for Android</strong></p>
-  <p>Manage transfers, inspect the swarm, and play video or audio while it downloads.</p>
+  <p><strong>BitTorrent for Android and Windows</strong></p>
+  <p>Manage transfers, inspect the swarm, and play media while it downloads. Send torrents from your phone straight to your PC.</p>
   <p>
     <a href="https://github.com/solah438-hub/droplet/releases/latest"><img alt="Download the latest signed APK on GitHub" src="https://img.shields.io/github/v/release/solah438-hub/droplet?label=Download%20APK&amp;style=for-the-badge&amp;color=087DAD"></a>
     <img alt="Android 7.0 and later" src="https://img.shields.io/badge/Android-7.0%2B-268A5B?style=for-the-badge">
+    <a href="https://github.com/solah438-hub/droplet/releases/latest"><img alt="Find the Windows x64 installer on GitHub" src="https://img.shields.io/badge/Windows-x64-375DBF?style=for-the-badge"></a>
   </p>
   <p>
     <a href="#install-and-update">Install</a> ·
     <a href="#screenshots">Screenshots</a> ·
     <a href="#features">Features</a> ·
+    <a href="#pair-android-with-windows">Pair devices</a> ·
     <a href="#optional-setup">Optional setup</a> ·
     <a href="#build-locally">Build</a> ·
     <a href="CHANGELOG.md">Changelog</a>
@@ -19,13 +21,38 @@
 
 ## Install and update
 
+### Android
+
 1. Download the signed `Droplet-<version>.apk` from [the latest GitHub release](https://github.com/solah438-hub/droplet/releases/latest).
 2. Open the APK on Android. If prompted, allow installation from the app you used to open the file.
 3. For future releases, use **Settings → Updates** to check availability, read release notes, download the APK, and confirm installation in Android. Optional daily reminders check about every 24 hours when the device has a network connection.
 
 Magnets, torrent search, and the transfer queue work without a TMDB key. On first install, choose between the standard technical Torrent Details layout and the TMDB Media layout. You can change this preference later in **Settings → Media & playback**.
 
+### Windows
+
+Download `DropletDesktop-<version>-windows-x64.exe` from [the latest GitHub release](https://github.com/solah438-hub/droplet/releases/latest) and run the per-user installer. It bundles its Java runtime and the Windows libtorrent engine. Find updates and release notes under **Settings → Updates**. Droplet verifies the installer’s size and SHA-256 digest against GitHub before offering to open it.
+
+Move between Torrents, Search, Discover, Mobile pairing, and Settings from the sidebar. Select a torrent to open its resizable detail pane. The Windows system tray provides transfer rates and quick pause/resume controls. On a laptop, **Settings → Power** controls AC-only transfers, low-battery pausing, metered limits, active hours, and sleep prevention. Windows playback uses your browser and its supported codecs.
+
+[Windows feature and verification checklist](docs/desktop-verification.md)
+
+## Pair Android with Windows
+
+1. Put the phone and PC on the same local network. In Windows Droplet, open **Mobile pairing**, select the PC’s local address, and choose **Show new QR**. If Windows Firewall prompts you, allow the app on the private network.
+2. On Android, open **Settings → Desktop handoff → Scan desktop QR**. Scan the one-use code before it expires. The phone verifies the PC’s encrypted connection against the TLS identity in the code.
+3. Open a torrent preview or an existing torrent’s details, then choose **Send to PC**. Android shows the action while the paired desktop is reachable. The PC uses its own folders and queue and receives the selected priorities and category.
+4. Follow transfer progress in Android’s **Desktop handoff** dashboard. To connect another phone, generate a new QR. Each phone receives its own credential and can be revoked independently in Windows.
+
+Manual pairing to third-party HTTPS servers remains available. [API contract and integration checks](DESKTOP_HANDOFF.md)
+
 ## Screenshots
+
+### Windows dashboard
+
+![Droplet for Windows showing the transfer queue, progress and an activity chart](docs/screenshots/desktop-dashboard.png)
+
+### Android
 
 Select any screenshot to view it at full size.
 
@@ -101,7 +128,7 @@ Droplet uses the TMDB API and is unaffiliated with TMDB.
 - Enable a separate HTTP and HTTPS download queue managed by Android.
 - Back up settings, the torrent queue, and file priorities to JSON. Remap download folders during restore.
 - Check folder-level disk usage and unavailable downloads in **Storage dashboard**. Review cached files before removing them. **Transfer analytics** shows recent and monthly transfer totals by network type and exports CSV.
-- Pair with a compatible desktop or NAS over HTTPS. Send torrent metadata and file priorities, then follow the remote job from Android. [Read the desktop server contract.](DESKTOP_HANDOFF.md)
+- Scan a PC’s QR code or pair manually with a compatible HTTPS server. Send torrent metadata and file priorities, then follow the remote job from Android. [Read the desktop server contract.](DESKTOP_HANDOFF.md)
 
 ### Appearance and home-screen widgets
 
@@ -117,7 +144,7 @@ Droplet uses the TMDB API and is unaffiliated with TMDB.
 | **Online subtitles** | In **Settings → Media & playback**, enable Online subtitles and save an OpenSubtitles.com API key, a SubDL key, or both. The player shows online search only while enabled. |
 | **Living Theme** | Turn it on under **Settings → Living Theme**. It starts off. |
 | **Direct downloads** | Enable it in **Settings → Direct downloads** to show the HTTP and HTTPS queue in the Torrents menu. |
-| **Desktop handoff** | Open **Settings → Desktop handoff** and pair with a desktop or NAS that implements the [handoff server contract](DESKTOP_HANDOFF.md). |
+| **Desktop handoff** | Open **Settings → Desktop handoff** and scan the Windows QR code, or pair with another server that implements the [handoff contract](DESKTOP_HANDOFF.md). |
 
 ## Build locally
 
@@ -129,18 +156,27 @@ Use JDK 21 and Android SDK Platform **36.1**. Droplet targets Android 16 and run
 
 On Windows, run `gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. Build and dependency settings are in [app/build.gradle.kts](app/build.gradle.kts).
 
+To test and package the Windows client, put the WiX 3 `candle.exe` and `light.exe` tools on PATH and use a Windows x64 JDK 21:
+
+```powershell
+.\gradlew.bat :desktop:test :desktop:packageWindows
+```
+
+Use `:desktop:installDist` for a development launcher or `:desktop:run` to launch from Gradle. The generated installer is in `desktop/build/installer/`.
+On a machine with limited system-drive space, set `TEMP` and `TMP` to a folder on the build drive and pass `-PdropletDesktopBuildDir=D:/DropletBuild/desktop` to redirect the Windows build output.
+
 <details>
 <summary>Publish a signed release</summary>
 
 1. Increase `versionCode` and set a new three-part `versionName` in [app/build.gradle.kts](app/build.gradle.kts). Update the in-app release history and the [changelog](CHANGELOG.md).
 2. Set `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` for the release certificate already used by the installed APK. The configured alias is `upload`.
 3. Run `./gradlew :app:testDebugUnitTest :app:assembleRelease`. Verify the resulting signed APK with Android SDK `apksigner verify --print-certs`.
-4. Publish a stable GitHub release tagged `v<versionName>` with the signed asset named `Droplet-<versionName>.apk`. The updater verifies the asset SHA-256 digest, package name, version code, and signing certificate.
+4. Build the Windows package for the same version. Publish a stable GitHub release tagged `v<versionName>` with `Droplet-<versionName>.apk` and `DropletDesktop-<versionName>-windows-x64.exe`. The Android updater checks the APK digest, package name, version code, and signing certificate. Windows checks the installer digest and size.
 
 </details>
 
 ---
 
-Created by **Ahmed Solah**. Built with Kotlin, Jetpack Compose, Room, DataStore, and libtorrent4j.
+Created by **Ahmed Solah**. Android uses Kotlin, Jetpack Compose, Room, and DataStore. Windows uses Java and Swing. Both use libtorrent4j.
 
 [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/solah438-hub/droplet/issues)

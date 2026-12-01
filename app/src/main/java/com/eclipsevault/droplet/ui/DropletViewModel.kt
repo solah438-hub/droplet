@@ -117,7 +117,22 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val streamServer = app.torrentStreamServer
     private val rssHistory = app.getSharedPreferences("rss_queue_history", Context.MODE_PRIVATE)
     private val rssAutoQueueLock = kotlinx.coroutines.sync.Mutex()
-    val desktopPaired: Boolean get() = app.desktopHandoff.isPaired
+    val desktopConnected = app.desktopHandoff.connected
+
+    suspend fun monitorDesktopConnection() {
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            if (app.desktopHandoff.isPaired) {
+                try {
+                    app.desktopHandoff.jobs()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // DesktopHandoff publishes the disconnected state for a failed probe.
+                }
+            }
+            delay(4_000)
+        }
+    }
     val playback = DropletPlayback(app)
     val storageOperations = engine.storageOperations
     private var playbackPlaylist: List<TorrentFileItem> = emptyList()
@@ -2128,6 +2143,37 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
             File(trimmed)
         }
         engine.moveTorrentStorage(infoHash, dir, relink)
+    }
+
+    fun sendPreviewToDesktop(
+        preview: ParsedTorrentFilePreview,
+        selectedIndices: Set<Int>,
+        sequential: Boolean,
+        startImmediately: Boolean,
+        category: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val magnet = preview.magnetUri.takeIf { it.isNotBlank() }
+                val bytes = preview.rawBytes.takeIf { it.isNotEmpty() && it.size <= 8 * 1024 * 1024 }
+                check(magnet != null || bytes != null) { "Torrent metadata is unavailable for handoff" }
+                val priorities = List((preview.files.maxOfOrNull { it.index } ?: -1) + 1) { index ->
+                    if (index in selectedIndices) 4 else 0
+                }
+                val job = app.desktopHandoff.send(DesktopJobRequest(
+                    infoHash = preview.infoHash, name = preview.name, magnet = magnet,
+                    torrentBase64 = bytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
+                    filePriorities = priorities, category = category.takeIf { it.isNotBlank() },
+                    startPaused = !startImmediately, sequential = sequential
+                ))
+                if (_pendingTorrentPreview.value === preview) dismissTorrentPreview()
+                _snackbarMessage.tryEmit("Sent ${job.name} to desktop")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _snackbarMessage.tryEmit("Desktop handoff failed: ${failure.message}")
+            }
+        }
     }
 
     fun sendToDesktop(infoHash: String) {

@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## [1.11.0] - 2026-12-01 — Vaavu
+
+- Introduced Droplet for Windows x64 with a native libtorrent engine, desktop transfer dashboard, and in-app GitHub updates.
+- Pair multiple Android phones using independent one-use QR codes. Revoke each phone separately.
+- Send transfers from Android’s torrent preview or details to a reachable PC, and follow live desktop progress and speeds.
+
 ## [1.10.4] - 2026-11-29 — Lhaviyani Patch 4
 
 - Keep torrent matches, full TMDB details, and loaded seasons and episodes on the device between launches.

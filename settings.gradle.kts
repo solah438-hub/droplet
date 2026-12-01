@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Droplet"
 
 include(":app")
+include(":desktop")

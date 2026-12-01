@@ -1,0 +1,251 @@
+package com.eclipsevault.droplet.desktop;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.BeforeClass;
+import org.junit.rules.TemporaryFolder;
+import org.libtorrent4j.TorrentBuilder;
+import org.libtorrent4j.TorrentInfo;
+
+import javax.net.ssl.*;
+import java.io.IOException;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.time.LocalTime;
+import java.util.*;
+
+import static org.junit.Assert.*;
+
+public final class DesktopIntegrationTest {
+    @Rule public TemporaryFolder files = new TemporaryFolder();
+
+    @BeforeClass public static void loadEngine() throws IOException {
+        NativeTorrent.prepare(Path.of("build", "test-native"));
+    }
+
+    @Test public void phonesReceiveIndependentCredentialsAndCanSendOnePersistentJob() throws Exception {
+        Path directory = files.newFolder().toPath();
+        Path downloads = files.newFolder().toPath();
+        var settings = config(downloads);
+        Path payload = files.newFile("legal-fixture.txt").toPath();
+        Files.writeString(payload, "An original Droplet test fixture");
+        byte[] torrent = new TorrentBuilder().path(payload.toFile()).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode();
+        String hash = TorrentInfo.bdecode(torrent).infoHashes().getV1().toHex();
+        String request = DesktopFiles.JSON.toJson(new TransferEngine.Request(hash, "Fixture", null,
+            Base64.getEncoder().encodeToString(torrent), List.of(6), "Test", true, true));
+        try (var engine = new TransferEngine(directory, settings); var pairing = new MobilePairing(directory, engine)) {
+            pairing.start(InetAddress.getByName("127.0.0.1"), 0);
+            var first = qr(pairing.payload());
+            var firstClient = new Phone(first);
+            assertEquals(401, firstClient.call("jobs", null, null).code);
+            String tokenOne = firstClient.enroll(first.get("ticket"), "Test Android one");
+            assertEquals(401, firstClient.call("pair", null, object(Map.of("ticket", first.get("ticket"), "name", "Replay"))).code);
+            var second = qr(pairing.payload());
+            var secondClient = new Phone(second);
+            String tokenTwo = secondClient.enroll(second.get("ticket"), "Test Android two");
+            assertNotEquals(tokenOne, tokenTwo);
+            assertEquals(2, pairing.devices().size());
+            assertEquals(200, firstClient.call("jobs", tokenOne, request).code);
+            Reply repeat = secondClient.call("jobs", tokenTwo, request);
+            assertEquals(200, repeat.code);
+            assertEquals(hash, repeat.json.get("id").getAsString());
+            assertEquals("Paused", repeat.json.get("state").getAsString());
+            assertEquals(1, engine.jobs().size());
+            assertEquals(6, engine.files(hash).getFirst().priority());
+            assertTrue(engine.saved(hash).sequential);
+            assertEquals("Test", engine.saved(hash).category);
+            pairing.revoke(pairing.devices().getFirst().id());
+            assertEquals(401, firstClient.call("jobs", tokenOne, null).code);
+            assertEquals(1, secondClient.call("jobs", tokenTwo, null).json.getAsJsonArray("jobs").size());
+            var wrong = new HashMap<>(second);
+            wrong.put("pin", wrong.get("pin").startsWith("a") ? "b" + wrong.get("pin").substring(1) : "a" + wrong.get("pin").substring(1));
+            assertThrows(SSLHandshakeException.class, () -> new Phone(wrong).call("jobs", tokenTwo, null));
+        }
+        try (var reopened = new TransferEngine(directory, settings); var persisted = new MobilePairing(directory, reopened)) {
+            assertEquals(hash, reopened.jobs().getFirst().id());
+            assertEquals("Paused", reopened.jobs().getFirst().state());
+            assertEquals("Test Android two", persisted.devices().getFirst().name());
+        }
+    }
+
+    @Test public void nativeWindowsEngineDownloadsTheOriginalFixtureOverLoopback() throws Exception {
+        Path seed = files.newFolder().toPath(), destination = files.newFolder().toPath();
+        Path source = seed.resolve("original-bytes.bin");
+        byte[] bytes = new byte[96 * 1024];
+        new Random(764L).nextBytes(bytes);
+        Files.write(source, bytes);
+        var builder = new TorrentBuilder().path(source.toFile()).pieceSize(16384).flags(TorrentBuilder.V1_ONLY);
+        byte[] torrent = builder.generate().entry().bencode();
+        try (var seeder = new TransferEngine(files.newFolder().toPath(), config(seed))) {
+            var r = DesktopAutomation.torrentBytes("Fixture", torrent);
+            var seeded = seeder.add(r, seed, false, true);
+            await(() -> seeder.listenPort() > 0 && seeder.jobs().getFirst().state().equals("Seeding"));
+            try (var receiver = new TransferEngine(files.newFolder().toPath(), config(destination))) {
+                var job = receiver.add(r, destination, false, false);
+                assertEquals(seeded.id(), job.id());
+                await(() -> !receiver.jobs().getFirst().state().equals("Checking"));
+                receiver.peer(job.id(), "127.0.0.1", seeder.listenPort());
+                await(() -> receiver.jobs().getFirst().progress() >= .999f);
+                assertArrayEquals(bytes, Files.readAllBytes(destination.resolve(source.getFileName())));
+            }
+        }
+    }
+
+    @Test public void updaterAcceptsOnlyANewerMatchingAssetAndScheduleWrapsMidnight() {
+        String plain = """
+            {"draft":false,"prerelease":false,"tag_name":"v1.11.1","body":"Notes","assets":[{
+            "name":"DropletDesktop-1.11.1-windows-x64.exe","size":42,
+            "browser_download_url":"https://github.com/solah438-hub/droplet/releases/download/v1.11.1/DropletDesktop-1.11.1-windows-x64.exe",
+            "digest":"sha256:%s"}]}
+            """.formatted("a".repeat(64));
+        assertEquals("1.11.1", DesktopUpdates.parse(plain, "1.11.0").version());
+        assertNull(DesktopUpdates.parse(plain.replace("github.com", "other.invalid"), "1.11.0"));
+        assertNull(DesktopUpdates.parse(plain, "1.11.1"));
+        assertTrue(TransferEngine.inside("22:00-06:00", LocalTime.of(1, 30)));
+        assertFalse(TransferEngine.inside("22:00-06:00", LocalTime.of(11, 0)));
+    }
+
+    @Test public void createsAndQueuesV2AndHybridMetadataAndRetainsFilePriorities() throws Exception {
+        Path temp = files.newFolder().toPath();
+        Path source = temp.resolve("file.txt");
+        Files.writeString(source, "Original content used to exercise v2 metadata");
+        byte[] v2 = new TorrentBuilder().path(source.toFile()).flags(TorrentBuilder.V2_ONLY).generate().entry().bencode();
+        byte[] hybrid = new TorrentBuilder().path(source.toFile()).comment("Hybrid").generate().entry().bencode();
+        var v2Info = TorrentInfo.bdecode(v2);
+        var hybridInfo = TorrentInfo.bdecode(hybrid);
+        assertTrue(v2Info.hasV2());
+        assertFalse(v2Info.hasV1());
+        assertTrue(hybridInfo.hasV2());
+        assertTrue(hybridInfo.hasV1());
+        Path data = files.newFolder().toPath();
+        Path folder = files.newFolder().toPath();
+        String id;
+        try (var engine = new TransferEngine(data, config(folder))) {
+            id = engine.add(DesktopAutomation.torrentBytes("V2 fixture", v2), folder, true, false).id();
+            assertEquals(64, id.length());
+            engine.filePriority(id, 0, 7);
+            assertArrayEquals(v2, engine.export(id));
+        }
+        try (var engine = new TransferEngine(data, config(folder))) {
+            assertEquals(id, engine.jobs().getFirst().id());
+            assertEquals(7, engine.files(id).getFirst().priority());
+        }
+    }
+
+    @Test public void watchFolderRssAndDirectDownloadsRunAgainstLocalData() throws Exception {
+        Path data = files.newFolder().toPath(), downloads = files.newFolder().toPath(), watch = files.newFolder().toPath();
+        Path payload = files.newFile("watched.txt").toPath();
+        Files.writeString(payload, "Droplet watch-folder fixture");
+        byte[] torrent = new TorrentBuilder().path(payload.toFile()).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode();
+        Files.write(watch.resolve("fixture.torrent"), torrent);
+        var settings = config(downloads);
+        settings.watchFolder = watch.toString();
+        settings.removeImported = true;
+        byte[] body = "Original direct download contents".getBytes(StandardCharsets.UTF_8);
+        var web = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 3);
+        web.createContext("/original.txt", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        web.createContext("/test.rss", exchange -> {
+            byte[] feed = ("<rss><channel><item><title>Match Me</title><link>magnet:?xt=urn:btih:" +
+                "f".repeat(40) + "</link></item><item><title>Unrelated</title><link>magnet:?xt=urn:btih:" +
+                "b".repeat(40) + "</link></item></channel></rss>").getBytes(StandardCharsets.UTF_8);
+            try (exchange) {
+                exchange.sendResponseHeaders(200, feed.length);
+                exchange.getResponseBody().write(feed);
+            }
+        });
+        web.start();
+        var online = new DesktopOnline(data.resolve("media"));
+        try (var engine = new TransferEngine(data, settings); var automation = new DesktopAutomation(data, engine, online)) {
+            automation.scan(settings);
+            assertEquals(1, engine.jobs().size());
+            assertFalse(Files.exists(watch.resolve("fixture.torrent")));
+            String root = "http://127.0.0.1:" + web.getAddress().getPort();
+            settings.rssUrl = root + "/test.rss";
+            settings.rssRule = "^Match";
+            assertEquals(1, automation.feed(settings, false).size());
+            assertEquals(1, engine.jobs().size());
+            automation.feed(settings, true);
+            assertEquals(2, engine.jobs().size());
+            automation.addDirect(root + "/original.txt", downloads);
+            await(() -> automation.directJobs().getFirst().state().equals("Complete"));
+            assertArrayEquals(body, Files.readAllBytes(downloads.resolve("original.txt")));
+        } finally {
+            web.stop(0);
+        }
+    }
+
+    private static DesktopSettings config(Path download) {
+        var settings = new DesktopSettings();
+        settings.downloadFolder = download.toString();
+        settings.listenInterface = "127.0.0.1";
+        settings.randomPort = true;
+        settings.dht = false; settings.upnp = false; settings.lsd = false; settings.webTrackers = false;
+        return settings;
+    }
+    private static void await(java.util.function.BooleanSupplier condition) throws InterruptedException {
+        for (int i = 0; i < 100 && !condition.getAsBoolean(); i++) Thread.sleep(180);
+        assertTrue("Timed out waiting for the native torrent engine", condition.getAsBoolean());
+    }
+    private static String object(Map<String, String> payload) { return DesktopFiles.JSON.toJson(payload); }
+    private static Map<String, String> qr(String payload) {
+        Map<String, String> fields = new HashMap<>();
+        for (String part : payload.substring(payload.indexOf('?') + 1).split("&")) {
+            var pair = part.split("=", 2);
+            fields.put(pair[0], URLDecoder.decode(pair[1], StandardCharsets.UTF_8));
+        }
+        return fields;
+    }
+
+    private record Reply(int code, JsonObject json) {}
+    private static final class Phone {
+        final String url;
+        final SSLContext context;
+        Phone(Map<String, String> scanned) throws Exception {
+            url = scanned.get("url");
+            byte[] pin = Base64.getUrlDecoder().decode(scanned.get("pin"));
+            var trust = new X509TrustManager() {
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                public void checkClientTrusted(X509Certificate[] chain, String auth) throws CertificateException { throw new CertificateException(); }
+                public void checkServerTrusted(X509Certificate[] chain, String auth) throws CertificateException {
+                    if (!MessageDigest.isEqual(pin, TransferEngine.digest("SHA-256", chain[0].getPublicKey().getEncoded()))) {
+                        throw new CertificateException("Wrong pairing identity");
+                    }
+                }
+            };
+            context = SSLContext.getInstance("TLS");
+            context.init(null, new TrustManager[]{trust}, null);
+        }
+        String enroll(String ticket, String name) throws IOException {
+            var reply = call("pair", null, object(Map.of("ticket", ticket, "name", name)));
+            assertEquals(201, reply.code);
+            return reply.json.get("token").getAsString();
+        }
+        Reply call(String path, String token, String body) throws IOException {
+            var connection = (HttpsURLConnection) URI.create(url + "api/v1/" + path).toURL().openConnection();
+            connection.setConnectTimeout(5000); connection.setReadTimeout(5000);
+            connection.setSSLSocketFactory(context.getSocketFactory());
+            connection.setHostnameVerifier((host, session) -> host.equals("127.0.0.1"));
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
+            if (body != null) {
+                connection.setRequestMethod("POST"); connection.setDoOutput(true);
+                try (var output = connection.getOutputStream()) { output.write(body.getBytes(StandardCharsets.UTF_8)); }
+            }
+            int code = connection.getResponseCode();
+            try (var stream = code >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
+                return new Reply(code, JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject());
+            } finally { connection.disconnect(); }
+        }
+    }
+}

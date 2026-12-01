@@ -36,8 +36,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.eclipsevault.droplet.DropletApplication
 import com.eclipsevault.droplet.core.desktop.DesktopJob
+import com.eclipsevault.droplet.core.Formatters
 import com.eclipsevault.droplet.data.settings.DropletSettings
 import com.eclipsevault.droplet.ui.theme.DropletTheme
+import com.eclipsevault.droplet.ui.components.QrScannerDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -57,6 +59,25 @@ class DesktopHandoffActivity : ComponentActivity() {
             var jobs by remember { mutableStateOf<List<DesktopJob>>(emptyList()) }
             var error by remember { mutableStateOf<String?>(null) }
             var busy by remember { mutableStateOf(false) }
+            var scanPairingCode by remember { mutableStateOf(false) }
+            val connect: (String?) -> Unit = { qr ->
+                busy = true
+                error = null
+                lifecycleScope.launch {
+                    try {
+                        jobs = if (qr == null) desktop.pair(address, token) else desktop.pairFromQr(qr)
+                        address = desktop.address
+                        token = ""
+                        paired = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
             LaunchedEffect(paired) {
                 if (!paired) return@LaunchedEffect
                 while (true) {
@@ -68,7 +89,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                     } catch (failure: Exception) {
                         error = failure.message
                     }
-                    delay(15_000)
+                    delay(if (error == null) 3_000 else 10_000)
                 }
             }
             DropletTheme(settings.themeMode, settings.dynamicColor, settings.livingAppearance) {
@@ -103,13 +124,21 @@ class DesktopHandoffActivity : ComponentActivity() {
                                             progress = { job.progress.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f },
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                        val down = job.downloadBytesPerSecond
+                                        val up = job.uploadBytesPerSecond
+                                        if (down != null && up != null) {
+                                            Text("↓ ${Formatters.formatSpeed(down)}    ↑ ${Formatters.formatSpeed(up)}",
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                         job.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     }
                                 }
                             }
                         } else {
                             Text("Connect a desktop or NAS", style = MaterialTheme.typography.headlineSmall)
-                            Text("Enter the address and access token from your compatible desktop app.")
+                            Text("Open Mobile pairing in Droplet for Windows, then scan its QR code on the same network.")
+                            Button(onClick = { scanPairingCode = true }, enabled = !busy) { Text("Scan desktop QR") }
+                            Text("For a compatible server with trusted HTTPS, enter its address and token.")
                             OutlinedTextField(
                                 address, { address = it }, label = { Text("Desktop HTTPS address") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -120,28 +149,18 @@ class DesktopHandoffActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Button(
-                                onClick = {
-                                    busy = true
-                                    error = null
-                                    lifecycleScope.launch {
-                                        try {
-                                            jobs = desktop.pair(address, token)
-                                            token = ""
-                                            paired = true
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (failure: Exception) {
-                                            error = failure.message
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                },
+                                onClick = { connect(null) },
                                 enabled = !busy && address.isNotBlank() && token.isNotBlank()
                             ) { Text(if (busy) "Connecting…" else "Connect desktop") }
                         }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
+                }
+                if (scanPairingCode) {
+                    QrScannerDialog(onQrDecoded = { payload ->
+                        scanPairingCode = false
+                        connect(payload)
+                    }, onDismiss = { scanPairingCode = false })
                 }
             }
         }

@@ -187,7 +187,7 @@ data class TorrentDetailActions(
     val onRetryStorageExport: (String) -> Unit = {},
     val onRelinkStorage: (String, String) -> Unit = { _, _ -> },
     val onRetryTransfer: (String) -> Unit = {},
-    val onDesktopHandoff: (String) -> Unit = {},
+    val onDesktopHandoff: ((String) -> Unit)? = null,
     val pauseReason: String? = null,
     val storageOperations: Map<String, StorageOperationUi> = emptyMap(),
     val onSetSeedLimits: (String, Float, Int) -> Unit = { _, _, _ -> },
@@ -949,10 +949,12 @@ private fun OverviewAndTmdbTab(
             modifier = Modifier.fillMaxWidth()
         ) { Text("Relink existing files") }
 
-        OutlinedButton(
-            onClick = { actions.onDesktopHandoff(s.infoHash) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Send to desktop") }
+        actions.onDesktopHandoff?.let { send ->
+            OutlinedButton(
+                onClick = { send(s.infoHash) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Send to PC") }
+        }
 
         if (details.safExportPending && s.progress >= 1f) {
             OutlinedButton(

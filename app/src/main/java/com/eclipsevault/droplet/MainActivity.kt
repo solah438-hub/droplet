@@ -73,6 +73,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -274,6 +277,13 @@ private fun DropletAppShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val nowPlaying by viewModel.playback.state.collectAsStateWithLifecycle()
     val storageOperations by viewModel.storageOperations.collectAsStateWithLifecycle()
+    val desktopConnected by viewModel.desktopConnected.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.monitorDesktopConnection()
+        }
+    }
     val nextEpisode by viewModel.nextEpisodeAvailable.collectAsStateWithLifecycle()
     val musicPlaylist by viewModel.musicPlaylist.collectAsStateWithLifecycle()
 
@@ -490,7 +500,7 @@ private fun DropletAppShell(
         )
     }
 
-    val detailActions = remember(viewModel, context, sessionStats.pausedByRuleReason, storageOperations) {
+    val detailActions = remember(viewModel, context, sessionStats.pausedByRuleReason, storageOperations, desktopConnected) {
         TorrentDetailActions(
             pauseReason = sessionStats.pausedByRuleReason,
             storageOperations = storageOperations,
@@ -568,10 +578,7 @@ private fun DropletAppShell(
             onRetryStorageExport = viewModel::retryStorageExport,
             onRelinkStorage = { hash, destination -> viewModel.moveTorrentStorage(hash, destination, relink = true) },
             onRetryTransfer = viewModel::retryTransfer,
-            onDesktopHandoff = { hash ->
-                if (viewModel.desktopPaired) viewModel.sendToDesktop(hash)
-                else context.startActivity(Intent(context, DesktopHandoffActivity::class.java))
-            },
+            onDesktopHandoff = (viewModel::sendToDesktop).takeIf { desktopConnected },
             onSetSeedLimits = { hash, ratio, mins -> viewModel.setTorrentSeedLimits(hash, ratio, mins) },
             onConnectPeer = { hash, ip, port -> viewModel.connectPeer(hash, ip, port) },
             onBanPeerIp = { ip -> viewModel.banPeerIp(ip) },
@@ -1118,6 +1125,9 @@ private fun DropletAppShell(
             initialStartNow = viewModel.previewInitialStartNow(preview),
             categories = categories,
             initialCategory = viewModel.previewInitialCategory(preview),
+            onSendToDesktop = if (desktopConnected) { indices, sequential, start, category ->
+                viewModel.sendPreviewToDesktop(preview, indices, sequential, start, category)
+            } else null,
             onDismiss = viewModel::dismissTorrentPreview,
             onConfirm = { savePath, selectedIndices, seq, startNow, category, skipHashCheck ->
                 viewModel.confirmAddTorrentPreview(
