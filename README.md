@@ -83,7 +83,7 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-The [Remote Access Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.8-preview) adds a hosted relay for paired phones and a Windows engine service designed to start before sign-in. Run the Windows setup launcher once, then test the connection in Android’s **Desktop handoff** settings. Android can receive later previews through its opt-in **Preview updates** switch. The public relay passed live forwarding and reconnect tests. A mobile-data test from the target PC after reboot is still pending. [Setup and verification](relay/README.md)
+The [Remote Access Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.9-preview) adds a hosted relay for paired phones and a Windows engine service designed to start before sign-in. Run the Windows setup launcher once, then test the connection in Android’s **Desktop handoff** settings. Android can receive later previews through its opt-in **Preview updates** switch. The public relay passed live forwarding and reconnect tests. A mobile-data test from the target PC after reboot is still pending. [Setup and verification](relay/README.md)
 
 ## Transfer tools on both platforms
 

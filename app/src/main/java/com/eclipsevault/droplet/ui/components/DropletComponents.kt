@@ -31,6 +31,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,7 +96,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import com.eclipsevault.droplet.ui.icons.LucideIcon
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -104,9 +106,13 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -297,6 +303,19 @@ fun FloatingPillNavBar(
     modifier: Modifier = Modifier
 ) {
     val semantic = DropletThemeTokens.semantic
+    val tabCount = if (exploreLabel == null) 2 else 3
+    val selectedTab = when {
+        isSettingsSelected -> tabCount - 1
+        isSearchSelected && exploreLabel != null -> 1
+        isTorrentsSelected -> 0
+        else -> -1
+    }
+    val indicatorPosition = animateFloatAsState(
+        selectedTab.coerceAtLeast(0).toFloat(),
+        spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMedium),
+        label = "floating_nav_indicator"
+    )
+    val indicatorColor = MaterialTheme.colorScheme.primaryContainer
 
     // Transparent wrapper so scrolling content remains clearly visible around the floating pill
     Box(
@@ -321,8 +340,21 @@ fun FloatingPillNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .selectableGroup()
+                    .drawBehind {
+                        if (selectedTab >= 0) {
+                            val width = size.width / tabCount
+                            val logicalTab = indicatorPosition.value.coerceIn(0f, (tabCount - 1).toFloat())
+                            val index = if (layoutDirection == LayoutDirection.Rtl) tabCount - 1 - logicalTab else logicalTab
+                            drawRoundRect(
+                                color = indicatorColor,
+                                topLeft = Offset(index * width, 0f),
+                                size = Size(width, size.height),
+                                cornerRadius = CornerRadius(size.height / 2f)
+                            )
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PillNavItem(
@@ -336,10 +368,11 @@ fun FloatingPillNavBar(
                 ) { tint, tap ->
                     Icon(
                         imageVector = DropletIcons.Download,
-                        contentDescription = stringResource(R.string.nav_torrents),
+                        contentDescription = null,
                         tint = tint,
                         modifier = Modifier.size(22.dp),
-                        tapSignal = tap
+                        tapSignal = tap,
+                        tapDurationMillis = 260
                     )
                 }
 
@@ -353,7 +386,8 @@ fun FloatingPillNavBar(
                         onLongClick = onCustomAppLongClick,
                         modifier = Modifier.weight(1f).testTag("nav_custom_app")
                     ) { tint, tap ->
-                        Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp), tapSignal = tap)
+                        Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp),
+                            tapSignal = tap, tapDurationMillis = 260)
                     }
                 }
 
@@ -368,10 +402,11 @@ fun FloatingPillNavBar(
                 ) { tint, tap ->
                     Icon(
                         imageVector = DropletIcons.Settings,
-                        contentDescription = stringResource(R.string.nav_settings),
+                        contentDescription = null,
                         tint = tint,
                         modifier = Modifier.size(22.dp),
-                        tapSignal = tap
+                        tapSignal = tap,
+                        tapDurationMillis = 260
                     )
                 }
             }
@@ -393,21 +428,32 @@ private fun PillNavItem(
 ) {
     val colors = MaterialTheme.colorScheme
     val contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
-    val selection = animateFloatAsState(if (selected) 1f else 0f, tween(140, easing = FastOutSlowInEasing), label = "pill_selection")
     var tapSignal by remember { mutableIntStateOf(0) }
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(if (pressed) 0.95f else 1f, tween(100), label = "floating_nav_press")
+    val activate = { tapSignal++; onClick() }
+    val gesture = if (onLongClick == null) {
+        Modifier.selectable(selected, interactions, indication = null, role = Role.Tab, onClick = activate)
+    } else {
+        Modifier
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                interactionSource = interactions, indication = null, role = Role.Tab,
+                onClick = activate, onLongClick = onLongClick
+            )
+    }
 
     Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .drawBehind { drawRect(lerp(Color.Transparent, colors.primaryContainer, selection.value)) }
-            .combinedClickable(
-                onClick = { tapSignal++; onClick() },
-                onLongClick = onLongClick
-            )
+        modifier = modifier.heightIn(min = 48.dp).then(gesture),
+        contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
+                .graphicsLayer {
+                    scaleX = pressScale.value
+                    scaleY = pressScale.value
+                }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically

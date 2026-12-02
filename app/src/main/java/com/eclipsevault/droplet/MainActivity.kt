@@ -72,6 +72,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.zIndex
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -288,7 +291,9 @@ private fun DropletAppShell(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val torrents by viewModel.filteredTorrents.collectAsStateWithLifecycle()
     val isQueueEmpty by viewModel.isQueueEmpty.collectAsStateWithLifecycle()
-    val sessionStats by viewModel.sessionStats.collectAsStateWithLifecycle()
+    val sessionStats = viewModel.sessionStats.collectAsStateWithLifecycle()
+    val pauseReason by remember(sessionStats) { derivedStateOf { sessionStats.value.pausedByRuleReason } }
+    val hasActiveDownloads by remember(sessionStats) { derivedStateOf { sessionStats.value.downloadingCount > 0 } }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
     val selectedCategoryFilter by viewModel.selectedCategoryFilter.collectAsStateWithLifecycle()
@@ -387,8 +392,10 @@ private fun DropletAppShell(
     val discoverScroll by rememberUpdatedState(rememberSectionScroll(discoverOwner))
     val settingsScroll by rememberUpdatedState(rememberSectionScroll(settingsOwner))
     val searchSelected = currentDest?.hasRoute<DiscoverRoute>() == true
-    val isTopLevel = currentDest?.hasRoute<TorrentsRoute>() == true ||
-        currentDest?.hasRoute<SettingsRoute>() == true || searchSelected
+    fun isRoot(destination: NavDestination?): Boolean =
+        destination?.hasRoute<TorrentsRoute>() == true ||
+            destination?.hasRoute<SettingsRoute>() == true || destination?.hasRoute<DiscoverRoute>() == true
+    val isTopLevel = isRoot(currentDest)
 
     LaunchedEffect(currentDest?.route) {
         if (currentDest?.hasRoute<TorrentDetailRoute>() != true && currentDest?.hasRoute<TorrentsRoute>() != true) {
@@ -417,8 +424,10 @@ private fun DropletAppShell(
     val isDiscoverDestination = searchSelected || currentDest?.hasRoute<DiscoverShelfRoute>() == true ||
         currentDest?.hasRoute<DiscoverTitleRoute>() == true
     val showDiscoverShortcut = settings.showDiscoverInNavigation
-    val customAppIntent = settings.customAppPackage.takeIf { it.isNotBlank() }
-        ?.let(context.packageManager::getLaunchIntentForPackage)
+    val customAppIntent = remember(context, settings.customAppPackage, installedApps) {
+        settings.customAppPackage.takeIf { it.isNotBlank() }
+            ?.let(context.packageManager::getLaunchIntentForPackage)
+    }
     val exploreLabel = when {
         showDiscoverShortcut && customAppIntent != null -> "Explore"
         showDiscoverShortcut -> "Discover"
@@ -435,7 +444,7 @@ private fun DropletAppShell(
     }
 
     val openDiscover: () -> Unit = {
-        if (discoverConfigured && !searchSelected) {
+        if (discoverConfigured && navController.currentDestination?.hasRoute<DiscoverRoute>() != true) {
             navController.navigate(DiscoverRoute) {
                 popUpTo(TorrentsRoute)
                 launchSingleTop = true
@@ -495,9 +504,9 @@ private fun DropletAppShell(
         )
     }
 
-    val detailActions = remember(viewModel, context, sessionStats.pausedByRuleReason, storageOperations, desktopConnected) {
+    val detailActions = remember(viewModel, context, pauseReason, storageOperations, desktopConnected) {
         TorrentDetailActions(
-            pauseReason = sessionStats.pausedByRuleReason,
+            pauseReason = pauseReason,
             storageOperations = storageOperations,
             onTogglePause = { hash, wasPaused ->
                 if (wasPaused) viewModel.resumeTorrent(hash) else viewModel.pauseTorrent(hash)
@@ -671,46 +680,20 @@ private fun DropletAppShell(
                         startDestination = TorrentsRoute,
                         modifier = Modifier.weight(1f).fillMaxSize(),
                         enterTransition = {
-                            val toSettings = targetState.destination.hasRoute<SettingsRoute>()
-                            val fromSettings = initialState.destination.hasRoute<SettingsRoute>()
-                            val toTorrents = targetState.destination.hasRoute<TorrentsRoute>()
-                            val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
-                            when {
-                                fromTorrents && toSettings -> {
-                                    slideInHorizontally(tween(190, easing = navEase)) { it / 6 } +
-                                        fadeIn(tween(170, easing = navEase)) +
-                                        scaleIn(initialScale = 0.985f, animationSpec = tween(190, easing = navEase))
-                                }
-                                fromSettings && toTorrents -> {
-                                    slideInHorizontally(tween(190, easing = navEase)) { -it / 6 } +
-                                        fadeIn(tween(170, easing = navEase)) +
-                                        scaleIn(initialScale = 0.985f, animationSpec = tween(190, easing = navEase))
-                                }
-                                else -> {
-                                    slideInHorizontally(tween(210, easing = navEase)) { it / 4 } +
-                                        fadeIn(tween(180, easing = navEase)) +
-                                        scaleIn(initialScale = 0.98f, animationSpec = tween(210, easing = navEase))
-                                }
+                            if (isRoot(initialState.destination) && isRoot(targetState.destination)) {
+                                fadeIn(tween(125, easing = navEase))
+                            } else {
+                                slideInHorizontally(tween(210, easing = navEase)) { it / 4 } +
+                                    fadeIn(tween(180, easing = navEase)) +
+                                    scaleIn(initialScale = 0.98f, animationSpec = tween(210, easing = navEase))
                             }
                         },
                         exitTransition = {
-                            val toSettings = targetState.destination.hasRoute<SettingsRoute>()
-                            val fromSettings = initialState.destination.hasRoute<SettingsRoute>()
-                            val toTorrents = targetState.destination.hasRoute<TorrentsRoute>()
-                            val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
-                            when {
-                                fromTorrents && toSettings -> {
-                                    slideOutHorizontally(tween(170, easing = navEase)) { -it / 6 } +
-                                        fadeOut(tween(130, easing = navEase))
-                                }
-                                fromSettings && toTorrents -> {
-                                    slideOutHorizontally(tween(170, easing = navEase)) { it / 6 } +
-                                        fadeOut(tween(130, easing = navEase))
-                                }
-                                else -> {
-                                    slideOutHorizontally(tween(200, easing = navEase)) { -it / 10 } +
-                                        fadeOut(tween(140, easing = navEase))
-                                }
+                            if (isRoot(initialState.destination) && isRoot(targetState.destination)) {
+                                fadeOut(tween(75, easing = navEase))
+                            } else {
+                                slideOutHorizontally(tween(200, easing = navEase)) { -it / 10 } +
+                                    fadeOut(tween(140, easing = navEase))
                             }
                         },
                         popEnterTransition = {
@@ -771,7 +754,7 @@ private fun DropletAppShell(
                                 onPasteToDesktop = (viewModel::sendClipboardMagnetToDesktop).takeIf { desktopConnected },
                                 miniPlayerVisible = nowPlaying?.expanded == false,
                                 isQueueEmpty = isQueueEmpty,
-                                sessionStats = sessionStats,
+                                sessionStats = sessionStats.value,
                                 searchQuery = searchQuery,
                                 selectedFilter = selectedFilter,
                                 selectedSort = selectedSort,
@@ -1045,20 +1028,20 @@ private fun DropletAppShell(
             // Floating transparent-backed pill navigation bar on compact top-level screens
             AnimatedVisibility(
                 visible = !useNavRail && isTopLevel,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter)
+                enter = slideInVertically(tween(155)) { it / 6 } + fadeIn(tween(130)),
+                exit = slideOutVertically(tween(105)) { it / 6 } + fadeOut(tween(95)),
+                modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
             ) {
                 FloatingPillNavBar(
                     isTorrentsSelected = currentDest?.hasRoute<TorrentsRoute>() == true,
                     isSettingsSelected = currentDest?.hasRoute<SettingsRoute>() == true,
-                    hasActiveDownloads = sessionStats.downloadingCount > 0,
+                    hasActiveDownloads = hasActiveDownloads,
                     isSearchSelected = searchSelected,
                     exploreLabel = exploreLabel,
                     exploreIcon = exploreIcon,
                     onSelectTorrents = {
                         fabDismissSignal++
-                        if (currentDest?.hasRoute<TorrentsRoute>() != true) navController.navigate(TorrentsRoute) {
+                        if (navController.currentDestination?.hasRoute<TorrentsRoute>() != true) navController.navigate(TorrentsRoute) {
                             popUpTo(TorrentsRoute)
                             launchSingleTop = true
                         }
@@ -1071,7 +1054,7 @@ private fun DropletAppShell(
                     },
                     onSelectSettings = {
                         fabDismissSignal++
-                        if (currentDest?.hasRoute<SettingsRoute>() != true) navController.navigate(SettingsRoute) {
+                        if (navController.currentDestination?.hasRoute<SettingsRoute>() != true) navController.navigate(SettingsRoute) {
                             popUpTo(TorrentsRoute)
                             launchSingleTop = true
                         }

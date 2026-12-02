@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.9 preview - 2026-12-02 — Vaavu Patch 9
+
+- Relay tests now have a 25-second deadline. HTTPS requests cancel when their transport deadline expires so a stalled request can’t stop fallback.
+- The floating bottom bar keeps its design with larger tap targets, a sliding selection pill, and shorter icon motion. Main tabs use a short fade when switching.
+
 ## 1.11.8 preview - 2026-12-02 — Vaavu Patch 8
 
 - Android uses the system’s default network route for relay connections. The mobile-data path tries Android’s HTTP/3-capable engine on supported versions, with standard HTTPS as a fallback.

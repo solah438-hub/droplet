@@ -65,7 +65,7 @@ internal class RelaySocketFactory(
     private val preferHttps: Boolean,
     private val androidHttps: RelayHttpTransport?
 ) : SocketFactory() {
-    private val standardHttps = OkHttpRelayTransport(outer.newBuilder().retryOnConnectionFailure(false).build())
+    private val standardHttps = OkHttpRelayTransport(outer)
     override fun createSocket(): Socket = object : Socket() {
         override fun connect(endpoint: SocketAddress, timeout: Int) {
             if (endpoint !is InetSocketAddress || !endpoint.address.isLoopbackAddress) {

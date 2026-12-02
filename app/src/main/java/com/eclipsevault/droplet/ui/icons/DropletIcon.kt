@@ -48,7 +48,8 @@ internal fun DropletIcon(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
-    tapSignal: Int? = null
+    tapSignal: Int? = null,
+    tapDurationMillis: Int = 560
 ) {
     val phase = remember { Animatable(1f) }
     val flip = imageVector.mirror && LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -59,7 +60,7 @@ internal fun DropletIcon(
     LaunchedEffect(tapSignal) {
         if (tapSignal != null && tapSignal > 0) {
             phase.snapTo(0f)
-            phase.animateTo(1f, tween(560, easing = LinearEasing))
+            phase.animateTo(1f, tween(tapDurationMillis, easing = LinearEasing))
         }
     }
     val taps = if (tapSignal != null) Modifier else Modifier.pointerInput(Unit) {
@@ -68,7 +69,7 @@ internal fun DropletIcon(
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (waitForUpOrCancellation(PointerEventPass.Initial) != null) launch {
                     phase.snapTo(0f)
-                    phase.animateTo(1f, tween(560, easing = LinearEasing))
+                    phase.animateTo(1f, tween(tapDurationMillis, easing = LinearEasing))
                 }
             }
         }

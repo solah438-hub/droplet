@@ -11,6 +11,9 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
@@ -32,6 +35,7 @@ import okio.ByteString.Companion.toByteString
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
+import java.net.Inet4Address
 import java.net.NoRouteToHostException
 import java.net.Proxy
 import java.security.KeyStore
@@ -39,6 +43,7 @@ import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.FutureTask
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -216,17 +221,28 @@ class DesktopHandoff(context: Context) {
     suspend fun jobs(): List<DesktopJob> = jobRefresh.withLock { fetchJobs() }
 
     /** Uses the exact same relay and PC credentials as cellular handoff, even on the LAN. */
-    suspend fun testRelay() = jobRefresh.withLock {
-        withContext(Dispatchers.IO) {
-            val pin = prefs.getString("pin", null)
-            val credential = requireNotNull(prefs.getString("token", null)) { "Pair with Droplet PC first." }
-            val token = readToken()
-            if (relayAccess(pin) == null) refreshRelay(parseAddress(address), token, pin, credential)
-            val (endpoint, network) = relayAccess(pin)
-                ?: throw IOException("Remote access hasn’t synced to this phone. On the PC, open Mobile pairing and confirm Remote access is set up. Then connect the phone on the PC’s Wi-Fi and retry.")
-            listJobs(endpoint, token, pin, 23, network)
-            Unit
+    suspend fun testRelay() {
+        val completed = withTimeoutOrNull(25_000) {
+            suspendCancellableCoroutine<Unit> { waiting ->
+                val task = FutureTask {
+                    waiting.resumeWith(runCatching { probeRelay() })
+                }
+                waiting.invokeOnCancellation { task.cancel(true) }
+                Dispatchers.IO.asExecutor().execute(task)
+            }
+            true
         }
+        if (completed == null) throw IOException("The relay test reached its 25-second limit. Droplet couldn’t verify the PC on this network.")
+    }
+
+    private fun probeRelay() {
+        val pin = prefs.getString("pin", null)
+        val credential = requireNotNull(prefs.getString("token", null)) { "Pair with Droplet PC first." }
+        val token = readToken()
+        if (relayAccess(pin) == null) refreshRelay(parseAddress(address), token, pin, credential)
+        val (endpoint, network) = relayAccess(pin)
+            ?: throw IOException("Remote access hasn’t synced to this phone. On the PC, open Mobile pairing and confirm Remote access is set up. Then connect the phone on the PC’s Wi-Fi and retry.")
+        execute(request(endpoint, token).build(), network, 22)
     }
 
     private suspend fun fetchJobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
@@ -326,7 +342,14 @@ class DesktopHandoff(context: Context) {
         val key = RemoteConnectionKey(pin, route, network, usesCellular(network))
         remoteClient?.takeIf { it.first == key }?.let { return endpoint to it.second }
         remoteClient?.second?.connectionPool?.evictAll()
-        val outer = relayOuter.newBuilder().connectionPool(ConnectionPool()).build()
+        val outer = relayOuter.newBuilder().connectionPool(ConnectionPool()).apply {
+            if (key.cellular) {
+                dns(object : Dns {
+                    override fun lookup(hostname: String) = Dns.SYSTEM.lookup(hostname)
+                        .sortedBy { if (it is Inet4Address) 0 else 1 }
+                })
+            }
+        }.build()
         val nativeTransport = if (key.cellular) androidRelayHttps else null
         val tunneled = transport(endpoint, pin).newBuilder().connectionPool(ConnectionPool())
             .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular, androidHttps = nativeTransport))

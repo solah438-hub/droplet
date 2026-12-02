@@ -1,20 +1,42 @@
 package com.eclipsevault.droplet.core.desktop
 
 import okhttp3.HttpUrl
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Socket
 import java.net.ProtocolException
+import java.net.SocketTimeoutException
+import java.io.InterruptedIOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 internal data class RelayHttpReply(val status: Int, val body: ByteArray)
+
+internal fun <T> awaitRelayReply(result: CompletableFuture<T>, timeoutMillis: Long, cancel: () -> Unit): T =
+    try {
+        result.get(timeoutMillis, TimeUnit.MILLISECONDS)
+    } catch (expired: TimeoutException) {
+        cancel()
+        throw SocketTimeoutException("Relay request timed out").apply { initCause(expired) }
+    } catch (interrupted: InterruptedException) {
+        cancel()
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException("Relay request interrupted").apply { initCause(interrupted) }
+    } catch (failed: ExecutionException) {
+        throw failed.cause as? IOException ?: IOException("Relay request failed", failed.cause)
+    }
 
 internal interface RelayHttpTransport {
     fun request(
@@ -35,14 +57,28 @@ internal class OkHttpRelayTransport(private val client: OkHttpClient) : RelayHtt
         val network = if (method == "POST" && payload?.isEmpty() == true) client else streamClient
         val call = network.newCall(request)
         call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
-        return call.execute().use { response ->
-            val bytes = if (maxBytes > 0 && response.isSuccessful) {
-                val source = response.body?.source() ?: throw ProtocolException("Missing relay data")
-                if (source.request(maxBytes + 1L)) throw ProtocolException("Unexpected relay response size")
-                source.readByteArray()
-            } else ByteArray(0)
-            RelayHttpReply(response.code, bytes)
-        }
+        val result = CompletableFuture<RelayHttpReply>()
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                result.completeExceptionally(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    result.complete(response.use {
+                        val bytes = if (maxBytes > 0 && it.isSuccessful && it.code != 204) {
+                            val source = it.body?.source() ?: throw ProtocolException("Missing relay data")
+                            if (source.request(maxBytes + 1L)) throw ProtocolException("Unexpected relay response size")
+                            source.readByteArray()
+                        } else ByteArray(0)
+                        RelayHttpReply(it.code, bytes)
+                    })
+                } catch (failure: IOException) {
+                    result.completeExceptionally(failure)
+                }
+            }
+        })
+        return awaitRelayReply(result, timeoutMillis, call::cancel)
     }
 }
 

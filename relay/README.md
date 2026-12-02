@@ -4,7 +4,7 @@
 
 1. Download the [Droplet Remote Setup launcher](https://github.com/solah438-hub/droplet/releases/download/v1.11.6-preview/Droplet-Remote-Setup.exe) on the Windows PC. Use the Windows account that owns your Droplet settings. Quit Droplet from its tray menu if it is already running.
 2. Paste the private, one-time setup code supplied by the relay operator and select **Set up remote access**. The launcher downloads and verifies the Windows preview if needed. Complete the installer and approve the Windows prompt to enable startup before sign-in.
-3. Install the signed [Android preview APK](https://github.com/solah438-hub/droplet/releases/tag/v1.11.8-preview). Open the paired phone once while both devices are on the same network. If this is a new pairing, use **Mobile pairing** on Windows and **Desktop handoff** on Android.
+3. Install the signed [Android preview APK](https://github.com/solah438-hub/droplet/releases/tag/v1.11.9-preview). Open the paired phone once while both devices are on the same network. If this is a new pairing, use **Mobile pairing** on Windows and **Desktop handoff** on Android.
 
 The code expires after 72 hours. If you cancel the Windows prompt after activation, reopen the launcher to continue using the saved configuration. If the launcher reports that it cannot reach the relay, it checks connectivity before redeeming the code.
 
@@ -12,7 +12,7 @@ If the PC was set up with the earlier launcher, run the updated launcher and sel
 
 On Android 1.11.6 or newer, open **Settings → Desktop handoff → Test remote access** while still on Wi-Fi. This tests the relay directly. If it reports the PC is offline, open **Mobile pairing** on Windows and check whether the PC has connected to the relay. Use **Settings → Updates → Preview updates** to receive newer Android prereleases after installing the first build that supports this option.
 
-On mobile data, Android 1.11.8 uses the system’s default route. On supported versions, it can try Android’s HTTP/3-capable engine before standard HTTPS. After updating Android, turn off Wi-Fi and run **Test remote access** again. If it fails, share the DNS, TLS, timeout, or HTTPS result shown in the app.
+On mobile data, Android uses the system’s default route. On supported versions, it can try Android’s HTTP/3-capable engine before standard HTTPS. Android 1.11.9 adds deadlines to both connections and caps **Test remote access** at 25 seconds. After updating Android, turn off Wi-Fi and run the test again. If it fails, share the DNS, TLS, timeout, or HTTPS result shown in the app.
 
 ### Issuing a setup code
 
