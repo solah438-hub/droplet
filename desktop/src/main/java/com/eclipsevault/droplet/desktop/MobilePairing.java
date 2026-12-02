@@ -9,6 +9,9 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpsServer;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.GeneralName;
+import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
@@ -47,6 +50,10 @@ final class MobilePairing implements AutoCloseable {
     private final SecureRandom random = new SecureRandom();
     private HttpsServer server;
     private ExecutorService workers;
+    private HttpsServer relayListener;
+    private ExecutorService relayWorkers;
+    private RelayHost relayHost;
+    private RelayHost.Config relayConfig;
     private final Map<String, Device> devices = new LinkedHashMap<>();
     private final Map<String, Instant> tickets = new HashMap<>();
     private String pin;
@@ -67,12 +74,13 @@ final class MobilePairing implements AutoCloseable {
 
     synchronized void start(InetAddress address, int port) throws Exception {
         if (server != null && server.getAddress().getAddress().equals(address)) return;
-        close();
+        stopLan();
         SSLContext context = identity();
         HttpsServer next = HttpsServer.create(new InetSocketAddress(address, port), 12);
         next.setHttpsConfigurator(new HttpsConfigurator(context));
         next.createContext(JOBS, this::request);
         next.createContext(PAIR, this::enroll);
+        next.createContext("/api/v1/relay", this::relayCredentials);
         next.createContext("/api/v1/health", exchange -> {
             try (exchange) {
                 if ("GET".equals(exchange.getRequestMethod()) &&
@@ -85,6 +93,55 @@ final class MobilePairing implements AutoCloseable {
         next.setExecutor(workers);
         next.start();
         server = next;
+    }
+
+    synchronized void startRelay(RelayHost.Config config) throws Exception {
+        if (config.equals(relayConfig)) return;
+        stopRelay();
+        var listener = HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 12);
+        try {
+            listener.setHttpsConfigurator(new HttpsConfigurator(identity()));
+            listener.createContext(JOBS, this::request);
+            relayWorkers = Executors.newFixedThreadPool(8);
+            listener.setExecutor(relayWorkers);
+            listener.start();
+            relayHost = new RelayHost(config, listener.getAddress().getPort());
+            relayListener = listener;
+            relayConfig = config;
+        } catch (Exception failed) {
+            listener.stop(0);
+            if (relayWorkers != null) relayWorkers.shutdownNow();
+            relayWorkers = null;
+            throw failed;
+        }
+    }
+
+    synchronized boolean relayConnected() { return relayHost != null && relayHost.connected(); }
+    synchronized boolean relayConfigured() { return relayConfig != null; }
+
+    synchronized void stopRelay() {
+        if (relayHost != null) { relayHost.close(); relayHost = null; }
+        if (relayListener != null) { relayListener.stop(0); relayListener = null; }
+        if (relayWorkers != null) { relayWorkers.shutdownNow(); relayWorkers = null; }
+        relayConfig = null;
+    }
+
+    private void relayCredentials(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            if (!"GET".equals(exchange.getRequestMethod()) || !"/api/v1/relay".equals(exchange.getRequestURI().getRawPath()) ||
+                exchange.getRequestURI().getRawQuery() != null) {
+                respond(exchange, 404, Map.of("error", "Unknown route"));
+                return;
+            }
+            synchronized (this) {
+                var device = authenticate(exchange.getRequestHeaders().getFirst("Authorization"));
+                if (device == null) respond(exchange, 401, Map.of("error", "Pair with this PC again"));
+                else {
+                    var config = relayConfig;
+                    respond(exchange, 200, config == null ? null : Map.of("origin", config.origin(), "route", config.route(), "phone", config.phone()));
+                }
+            }
+        }
     }
 
     synchronized String payload() {
@@ -199,6 +256,7 @@ final class MobilePairing implements AutoCloseable {
         Path passwordPath = data.resolve("pairing-identity-password");
         Files.createDirectories(data);
         if (!Files.exists(passwordPath)) {
+            if (Files.exists(storePath)) throw new IOException("The saved PC identity password is missing");
             byte[] password = new byte[24];
             random.nextBytes(password);
             DesktopFiles.atomicWrite(passwordPath, BASE64.encode(password));
@@ -208,22 +266,18 @@ final class MobilePairing implements AutoCloseable {
             KeyStore store = KeyStore.getInstance("PKCS12");
             if (Files.exists(storePath)) {
                 try (var stream = Files.newInputStream(storePath)) { store.load(stream, password); }
+                var certificate = (java.security.cert.X509Certificate) store.getCertificate("droplet");
+                if (certificate.getSubjectAlternativeNames() == null ||
+                    certificate.getNotAfter().toInstant().isBefore(Instant.now().plus(30, ChronoUnit.DAYS))) {
+                    var privateKey = (java.security.PrivateKey) store.getKey("droplet", password);
+                    saveCertificate(store, storePath, password, privateKey, certificate.getPublicKey());
+                }
             } else {
                 store.load(null, password);
                 var generator = KeyPairGenerator.getInstance("EC");
                 generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"), random);
                 var keys = generator.generateKeyPair();
-                var name = new X500Name("CN=Droplet Desktop");
-                var now = Instant.now();
-                var certificate = new JcaX509CertificateConverter().getCertificate(
-                    new JcaX509v3CertificateBuilder(name, new BigInteger(120, random).add(BigInteger.ONE),
-                        Date.from(now.minus(1, ChronoUnit.DAYS)), Date.from(now.plus(3650, ChronoUnit.DAYS)),
-                        name, keys.getPublic()).build(new JcaContentSignerBuilder("SHA256withECDSA").build(keys.getPrivate()))
-                );
-                store.setKeyEntry("droplet", keys.getPrivate(), password, new Certificate[]{certificate});
-                var bytes = new ByteArrayOutputStream();
-                store.store(bytes, password);
-                DesktopFiles.atomicWrite(storePath, bytes.toByteArray());
+                saveCertificate(store, storePath, password, keys.getPrivate(), keys.getPublic());
             }
             var keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
             keyManagers.init(store, password);
@@ -234,6 +288,27 @@ final class MobilePairing implements AutoCloseable {
         } finally {
             Arrays.fill(password, '\0');
         }
+    }
+
+    record TlsIdentity(SSLContext context, String pin) {}
+
+    synchronized TlsIdentity serviceIdentity() throws Exception {
+        return new TlsIdentity(identity(), pin);
+    }
+
+    private void saveCertificate(KeyStore store, Path path, char[] password, java.security.PrivateKey privateKey,
+                                 java.security.PublicKey publicKey) throws Exception {
+        var name = new X500Name("CN=Droplet Desktop");
+        var now = Instant.now();
+        var certificate = new JcaX509CertificateConverter().getCertificate(
+            new JcaX509v3CertificateBuilder(name, new BigInteger(120, random).add(BigInteger.ONE),
+                Date.from(now.minus(1, ChronoUnit.DAYS)), Date.from(now.plus(3650, ChronoUnit.DAYS)), name, publicKey)
+                .addExtension(Extension.subjectAlternativeName, false, new GeneralNames(new GeneralName(GeneralName.iPAddress, "127.0.0.1")))
+                .build(new JcaContentSignerBuilder("SHA256withECDSA").build(privateKey)));
+        store.setKeyEntry("droplet", privateKey, password, new Certificate[]{certificate});
+        var bytes = new ByteArrayOutputStream();
+        store.store(bytes, password);
+        DesktopFiles.atomicWrite(path, bytes.toByteArray());
     }
 
     private void request(HttpExchange exchange) throws IOException {
@@ -409,9 +484,14 @@ final class MobilePairing implements AutoCloseable {
         return image;
     }
 
-    @Override public synchronized void close() {
+    synchronized void stopLan() {
         tickets.clear();
         if (server != null) { server.stop(0); server = null; }
         if (workers != null) { workers.shutdownNow(); workers = null; }
+    }
+
+    @Override public synchronized void close() {
+        stopLan();
+        stopRelay();
     }
 }

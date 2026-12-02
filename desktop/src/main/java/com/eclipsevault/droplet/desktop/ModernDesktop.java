@@ -41,12 +41,16 @@ public final class ModernDesktop {
     private ModernDesktop() {}
 
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].startsWith("--engine-service=")) {
+            WindowsEngineService.dispatch(Path.of(args[0].substring("--engine-service=".length())));
+            return;
+        }
         Application.launch(DropletWindow.class, args);
     }
 
     public static final class DropletWindow extends Application {
         private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
-        private DesktopSession session;
+        private DesktopBackend session;
         private DesktopActivation activation;
         private Stage window;
         private WebView view;
@@ -82,7 +86,8 @@ public final class ModernDesktop {
                     Platform.exit();
                     return;
                 }
-                if (capture == null && !params.contains("--pairing-launcher") &&
+                boolean useService = capture == null && Files.exists(location.resolve(DesktopServiceBridge.ENABLED));
+                if (capture == null && !useService && !params.contains("--pairing-launcher") &&
                     DesktopFiles.read(location.resolve("settings.json"), DesktopSettings.class, new DesktopSettings()).pairEnabled) {
                     Path compatible = new WindowsPairingFirewall().compatibleLauncher();
                     if (compatible != null) {
@@ -99,7 +104,7 @@ public final class ModernDesktop {
                         }
                     }
                 }
-                session = new DesktopSession(location, this::showNotification);
+                session = useService ? new DesktopServiceBridge.Client(location) : new DesktopSession(location, this::showNotification);
                 if (capture == null) {
                     activation = new DesktopActivation(location.resolve("activation.json"), paths ->
                         Platform.runLater(() -> { window.show(); window.toFront(); openSources(List.of(paths)); }));
@@ -299,7 +304,7 @@ public final class ModernDesktop {
                         var result = session.command(action, payload);
                         Platform.runLater(() -> {
                             reply(sequence, true, result);
-                            if (action.equals("updateApply")) shutdown();
+                            if (action.equals("updateApply") || action.equals("remoteServiceInstall")) shutdown();
                         });
                     } catch (Exception rejected) {
                         Platform.runLater(() -> reply(sequence, false, TransferEngine.friendly(rejected)));

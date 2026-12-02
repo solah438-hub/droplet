@@ -97,6 +97,10 @@ class DesktopHandoff(context: Context) {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
     private var pinnedClient: Pair<String, OkHttpClient>? = null
+    private val relayOuter = client.newBuilder().pingInterval(25, TimeUnit.SECONDS).build()
+    private var remoteClient: Pair<Pair<String, RelayRoute>, OkHttpClient>? = null
+    @Volatile private var remoteActive = false
+    private var lastRelayRefresh = -1L
     private val _connected = MutableStateFlow(false)
     val connected = _connected.asStateFlow()
     private val _queueScope = MutableStateFlow<String?>(null)
@@ -163,14 +167,17 @@ class DesktopHandoff(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
         val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(accessToken.toByteArray()), Base64.NO_WRAP)
         check(prefs.edit().putString("endpoint", endpoint.toString()).putString("token", sealed)
-            .putString("pin", identity).commit()) {
+            .putString("pin", identity).remove("relay").commit()) {
             "Could not save the desktop pairing"
         }
+        remoteActive = false
+        refreshRelay(endpoint, accessToken, identity, sealed)
         scopedJobs(jobs)
     }
 
     fun unpair() {
         prefs.edit().clear().apply()
+        remoteActive = false
         _connected.value = false
         _queueScope.value = null
         _homeQueue.value = DesktopHomeQueue()
@@ -187,8 +194,27 @@ class DesktopHandoff(context: Context) {
         val endpoint = address
         val credential = prefs.getString("token", null)
         try {
-            val result = listJobs(parseAddress(endpoint), readToken(), prefs.getString("pin", null))
+            val local = parseAddress(endpoint)
+            val token = readToken()
+            val pin = prefs.getString("pin", null)
+            val remote = relayAccess(pin)
+            var usedRelay = remoteActive && remote != null
+            val result = try {
+                if (usedRelay && remote != null) listJobs(remote.first, token, pin, 12, remote.second)
+                else listJobs(local, token, pin, if (remote != null) 2 else 5)
+            } catch (failed: IOException) {
+                if (remote == null) throw failed
+                usedRelay = !usedRelay
+                if (usedRelay) listJobs(remote.first, token, pin, 12, remote.second)
+                else listJobs(local, token, pin)
+            }
             if (credential != null && address == endpoint && prefs.getString("token", null) == credential) {
+                remoteActive = usedRelay
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (!usedRelay && (lastRelayRefresh < 0 || now - lastRelayRefresh >= 30_000)) {
+                    lastRelayRefresh = now
+                    refreshRelay(local, token, pin, credential)
+                }
                 scopedJobs(result)
             } else emptyList()
         } catch (cancelled: CancellationException) {
@@ -204,20 +230,56 @@ class DesktopHandoff(context: Context) {
     }
 
     suspend fun send(job: DesktopJobRequest): DesktopJob = withContext(Dispatchers.IO) {
-        val endpoint = parseAddress(address)
+        val (endpoint, network) = activeAccess()
         val body = json.encodeToString(job)
         val request = request(endpoint, readToken()).post(body.toRequestBody(JSON_TYPE)).build()
-        json.decodeFromString<DesktopJob>(execute(request, transport(endpoint, prefs.getString("pin", null))))
+        json.decodeFromString<DesktopJob>(execute(request, network))
     }
 
     suspend fun control(id: String, action: DesktopJobAction) = withContext(Dispatchers.IO) {
         check(_queueScope.value in setOf("own", "all")) { "Update Droplet PC to control transfers" }
         require(id.matches(Regex("[a-f0-9]{40}|[a-f0-9]{64}"))) { "Invalid desktop transfer ID" }
-        val endpoint = parseAddress(address)
+        val (endpoint, network) = activeAccess()
         val url = endpoint.newBuilder().addPathSegments("api/v1/jobs").addPathSegment(id).addPathSegment("action").build()
         val body = json.encodeToString(DesktopActionRequest(action.wire)).toRequestBody(JSON_TYPE)
-        execute(request(endpoint, readToken()).url(url).post(body).build(), transport(endpoint, prefs.getString("pin", null)))
+        execute(request(endpoint, readToken()).url(url).post(body).build(), network)
         Unit
+    }
+
+    private fun activeAccess(): Pair<HttpUrl, OkHttpClient> {
+        val pin = prefs.getString("pin", null)
+        if (remoteActive) return checkNotNull(relayAccess(pin)) { "Remote connection changed. Retry the connection." }
+        val endpoint = parseAddress(address)
+        return endpoint to transport(endpoint, pin)
+    }
+
+    private fun refreshRelay(endpoint: HttpUrl, token: String, pin: String?, encryptedToken: String) {
+        if (pin == null) return
+        val url = endpoint.newBuilder().addPathSegments("api/v1/relay").build()
+        val update = runCatching {
+            val body = execute(request(endpoint, token).url(url).build(), transport(endpoint, pin), 2)
+            val route = json.decodeFromString<RelayRoute?>(body)
+            route?.socketUrl()
+            route
+        }
+        if (update.isFailure || prefs.getString("token", null) != encryptedToken) return
+        prefs.edit().putString("relay", update.getOrNull()?.let { seal(json.encodeToString(it)) }).apply()
+    }
+
+    @Synchronized
+    private fun relayAccess(pin: String?): Pair<HttpUrl, OkHttpClient>? {
+        if (pin == null) return null
+        val sealed = prefs.getString("relay", null) ?: return null
+        val route = runCatching { json.decodeFromString<RelayRoute>(unseal(sealed)) }.getOrNull() ?: return null
+        val endpoint = parseAddress("https://droplet-relay.invalid")
+        val key = pin to route
+        val cached = remoteClient?.takeIf { it.first == key }?.second
+        return endpoint to (cached ?: transport(endpoint, pin).newBuilder()
+            .socketFactory(RelaySocketFactory(relayOuter, route)).proxy(Proxy.NO_PROXY)
+            .dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
+            })
+            .retryOnConnectionFailure(false).build().also { remoteClient = key to it })
     }
 
     private fun scopedJobs(result: DesktopJobList): List<DesktopJob> {
@@ -229,8 +291,8 @@ class DesktopHandoff(context: Context) {
         return jobs
     }
 
-    private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5): DesktopJobList {
-        val network = transport(endpoint, pin)
+    private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5,
+                         network: OkHttpClient = transport(endpoint, pin)): DesktopJobList {
         val firstRequest = request(endpoint, token).build()
         val first = json.decodeFromString<DesktopJobList>(execute(firstRequest, network, timeoutSeconds))
         if (first.scope !in setOf("own", "all") || first.next == null) return first
@@ -315,7 +377,17 @@ class DesktopHandoff(context: Context) {
 
     private fun readToken(): String {
         val raw = prefs.getString("token", null) ?: error("Pair a desktop in Settings first")
-        val encoded = Base64.decode(raw, Base64.NO_WRAP)
+        return unseal(raw)
+    }
+
+    private fun seal(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun unseal(value: String): String {
+        val encoded = Base64.decode(value, Base64.NO_WRAP)
         check(encoded.size > 12) { "Pair the desktop again" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(128, encoded.copyOf(12)))

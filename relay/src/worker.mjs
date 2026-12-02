@@ -1,0 +1,180 @@
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const ROUTE = /^[a-f0-9]{32}$/;
+const FRAME_HEADER = 17;
+const FRAME_LIMIT = 32_768;
+const CLIENT_LIMIT = 8;
+const OPEN = 1, DATA = 2, CLOSE = 3;
+
+function randomHex(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function token() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+async function digest(value) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+}
+
+function equal(left, right) {
+  if (!left || !right || left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left[i] ^ right[i];
+  return difference === 0;
+}
+
+function bearer(request) {
+  const header = request.headers.get("Authorization") || "";
+  const value = header.startsWith("Bearer ") ? header.slice(7) : "";
+  return TOKEN.test(value) ? value : "";
+}
+
+function response(body, status = 200) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") return response({ service: "droplet-relay", version: 1 });
+    const credential = bearer(request);
+
+    // Provisioning is an operator action. Public clients cannot allocate rooms.
+    const revoke = url.pathname.match(/^\/v1\/provision\/([a-f0-9]{32})$/);
+    if ((url.pathname === "/v1/provision" && request.method === "POST") || (revoke && request.method === "DELETE")) {
+      if (!credential || !TOKEN.test(env.PROVISION_TOKEN || "") ||
+          !equal(await digest(credential), await digest(env.PROVISION_TOKEN))) return response({ error: "Unauthorized" }, 401);
+      if (revoke) return env.ROOMS.getByName(revoke[1]).fetch("https://internal/provision", { method: "DELETE" });
+      const route = randomHex(16), host = token(), phone = token();
+      const room = env.ROOMS.getByName(route);
+      const result = await room.fetch("https://internal/provision", {
+        method: "POST", body: JSON.stringify({ host, phone })
+      });
+      if (!result.ok) return response({ error: "Could not provision room" }, 503);
+      return response({ route, host, phone }, 201);
+    }
+
+    const match = url.pathname.match(/^\/v1\/rooms\/([a-f0-9]{32})\/(host|phone)$/);
+    if (!match || request.method !== "GET") return response({ error: "Unknown route" }, 404);
+    if (!credential) return response({ error: "Unauthorized" }, 401);
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return response({ error: "WebSocket required" }, 426);
+    return env.ROOMS.getByName(match[1]).fetch(request);
+  }
+};
+
+// Hibernating sockets retain routing attachments while the object is idle.
+export class RelayRoom {
+  constructor(state) {
+    this.state = state;
+  }
+
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/provision" && request.method === "DELETE") {
+      await this.state.storage.delete("credentials");
+      for (const socket of this.state.getWebSockets()) this.end(socket, 1008, "Room revoked");
+      return response({ revoked: true });
+    }
+    if (path === "/provision" && request.method === "POST") {
+      const { host, phone } = await request.json();
+      if (!TOKEN.test(host) || !TOKEN.test(phone)) return response({ error: "Invalid credentials" }, 400);
+      const keys = { host: await digest(host), phone: await digest(phone) };
+      return this.state.storage.transaction(async transaction => {
+        if (await transaction.get("credentials")) return response({ error: "Already provisioned" }, 409);
+        await transaction.put("credentials", keys);
+        return response({ ready: true }, 201);
+      });
+    }
+
+    const role = path.split("/").at(-1);
+    if (role !== "host" && role !== "phone") return response({ error: "Unknown role" }, 404);
+    const credential = bearer(request);
+    const proof = credential ? await digest(credential) : null;
+    const keys = await this.state.storage.get("credentials");
+    if (!proof || !keys || !equal(keys[role], proof)) {
+      return response({ error: "Unauthorized" }, 401);
+    }
+
+    const current = this.state.getWebSockets("host").find(socket => socket.readyState === 1);
+    if (role === "phone" && !current) return response({ error: "PC is offline" }, 503);
+    if (role === "phone" && this.state.getWebSockets("phone").length >= CLIENT_LIMIT) {
+      return response({ error: "PC is busy" }, 429);
+    }
+
+    const [client, server] = Object.values(new WebSocketPair());
+    const id = randomHex(16);
+    if (role === "host") {
+      // Complete the old generation before accepting a replacement.
+      for (const socket of this.state.getWebSockets()) this.end(socket, 1012, "PC session replaced");
+    }
+    this.state.acceptWebSocket(server, [role, id]);
+    server.serializeAttachment({ role, id, host: role === "phone" ? current.deserializeAttachment().id : id });
+    if (role === "phone" && !this.send(current, frame(OPEN, id))) this.end(server, 1012, "PC disconnected");
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketMessage(socket, message) {
+    const source = socket.deserializeAttachment();
+    if (!source || !(message instanceof ArrayBuffer)) return this.end(socket, 1003, "Binary frames required");
+    const bytes = new Uint8Array(message);
+    if (source.role === "phone") {
+      if (!bytes.length || bytes.length > FRAME_LIMIT) return this.end(socket, 1009, "Invalid frame size");
+      const host = this.state.getWebSockets(source.host)[0];
+      if (!this.send(host, frame(DATA, source.id, bytes))) this.end(socket, 1012, "PC disconnected");
+      return;
+    }
+    if (bytes.length < FRAME_HEADER || bytes.length > FRAME_HEADER + FRAME_LIMIT ||
+        (bytes[0] !== DATA && bytes[0] !== CLOSE) ||
+        (bytes[0] === DATA && bytes.length === FRAME_HEADER) ||
+        (bytes[0] === CLOSE && bytes.length !== FRAME_HEADER)) {
+      return this.end(socket, 1002, "Invalid frame");
+    }
+    const id = Array.from(bytes.subarray(1, FRAME_HEADER), b => b.toString(16).padStart(2, "0")).join("");
+    if (!ROUTE.test(id)) return;
+    const phone = this.state.getWebSockets(id)[0];
+    if (!phone || phone.deserializeAttachment()?.host !== source.id) return;
+    if (bytes[0] === CLOSE) this.end(phone, 1000, "Stream ended");
+    else this.send(phone, bytes.slice(FRAME_HEADER));
+  }
+
+  webSocketClose(socket, code) {
+    this.disconnect(socket);
+    this.end(socket, code === 1000 ? 1000 : 1012, "Disconnected");
+  }
+
+  webSocketError(socket) {
+    this.disconnect(socket);
+    this.end(socket, 1011, "Transport error");
+  }
+
+  disconnect(socket) {
+    const source = socket.deserializeAttachment();
+    if (!source) return;
+    if (source.role === "host") {
+      for (const phone of this.state.getWebSockets("phone")) {
+        if (phone.deserializeAttachment()?.host === source.id) this.end(phone, 1012, "PC disconnected");
+      }
+    } else {
+      this.send(this.state.getWebSockets(source.host)[0], frame(CLOSE, source.id));
+    }
+  }
+
+  send(socket, bytes) {
+    if (socket?.readyState !== 1) return false;
+    try { socket.send(bytes); return true; } catch { return false; }
+  }
+
+  end(socket, code, reason) {
+    try { socket.close(code, reason); } catch { /* socket already closed */ }
+  }
+}
+
+function frame(kind, id, data = new Uint8Array()) {
+  const bytes = new Uint8Array(FRAME_HEADER + data.length);
+  bytes[0] = kind;
+  for (let i = 0; i < 16; i++) bytes[i + 1] = Number.parseInt(id.slice(i * 2, i * 2 + 2), 16);
+  bytes.set(data, FRAME_HEADER);
+  return bytes;
+}

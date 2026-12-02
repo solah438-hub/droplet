@@ -30,6 +30,32 @@ public final class DesktopIntegrationTest {
         NativeTorrent.prepare(Path.of("build", "test-native"));
     }
 
+    @Test public void uiReattachesToRestartedHeadlessEngineWithoutChangingPcIdentity() throws Exception {
+        Path directory = files.newFolder().toPath();
+        var settings = config(files.newFolder().toPath());
+        settings.dailyUpdates = false;
+        DesktopFiles.write(directory.resolve("settings.json"), settings);
+        String pin;
+        try (var ui = new DesktopServiceBridge.Client(directory)) {
+            try (var engine = new DesktopSession(directory, (title, body) -> {}, true);
+                 var listening = new DesktopServiceBridge(directory, engine)) {
+                pin = engine.serviceIdentity().pin();
+                ui.refreshStatus();
+                assertTrue(((JsonObject) ui.command("state", new JsonObject())).has("version"));
+                var endpoint = DesktopFiles.read(directory.resolve(DesktopServiceBridge.DESCRIPTOR), DesktopServiceBridge.Endpoint.class, null);
+                DesktopFiles.write(directory.resolve(DesktopServiceBridge.DESCRIPTOR),
+                    new DesktopServiceBridge.Endpoint(endpoint.port(), "wrong-token", endpoint.pin()));
+                assertThrows(IOException.class, ui::refreshStatus);
+            }
+            try (var engine = new DesktopSession(directory, (title, body) -> {}, true);
+                 var listening = new DesktopServiceBridge(directory, engine)) {
+                assertEquals(pin, engine.serviceIdentity().pin());
+                ui.refreshStatus();
+                assertFalse(ui.idleExit());
+            }
+        }
+    }
+
     @Test public void phonesReceiveIndependentCredentialsAndCanSendOnePersistentJob() throws Exception {
         Path directory = files.newFolder().toPath();
         Path downloads = files.newFolder().toPath();

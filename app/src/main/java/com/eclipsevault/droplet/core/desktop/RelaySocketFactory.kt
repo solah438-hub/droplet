@@ -1,0 +1,129 @@
+package com.eclipsevault.droplet.core.desktop
+
+import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketAddress
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.SocketFactory
+import kotlin.concurrent.thread
+
+@Serializable
+internal data class RelayRoute(val origin: String, val route: String, val phone: String) {
+    fun socketUrl(): String {
+        val url = requireNotNull(origin.toHttpUrlOrNull())
+        require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
+            url.encodedPath == "/" && url.query == null && url.fragment == null &&
+            route.matches(Regex("[a-f0-9]{32}")) && phone.matches(Regex("[A-Za-z0-9_-]{43}")))
+        return url.newBuilder().addPathSegments("v1/rooms").addPathSegment(route).addPathSegment("phone")
+            .build().toString().replaceFirst("https://", "wss://")
+    }
+}
+
+/** Feeds an ordinary, independently pinned OkHttp TLS session through an outer relay WebSocket. */
+internal class RelaySocketFactory(
+    private val outer: OkHttpClient,
+    private val route: RelayRoute
+) : SocketFactory() {
+    override fun createSocket(): Socket = object : Socket() {
+        override fun connect(endpoint: SocketAddress, timeout: Int) {
+            if (endpoint !is InetSocketAddress || !endpoint.address.isLoopbackAddress) {
+                throw IOException("Unexpected relay destination")
+            }
+            val loopback = InetAddress.getByName("127.0.0.1")
+            val pipe = ServerSocket()
+            try {
+                pipe.bind(InetSocketAddress(loopback, 0), 1)
+                pipe.soTimeout = 2000
+                super.connect(InetSocketAddress(loopback, pipe.localPort), timeout)
+                val peer = pipe.accept()
+                if (!peer.inetAddress.isLoopbackAddress || peer.port != localPort) {
+                    peer.close()
+                    throw IOException("Unexpected local relay connection")
+                }
+                val request = Request.Builder().url(route.socketUrl())
+                    .header("Authorization", "Bearer ${route.phone}").build()
+                try { outer.newWebSocket(request, Stream(peer)) }
+                catch (failure: Exception) { peer.close(); throw failure }
+            } catch (failure: Exception) {
+                close()
+                throw failure
+            } finally {
+                pipe.close()
+            }
+        }
+    }
+
+    override fun createSocket(host: String, port: Int): Socket = error("Use an unconnected relay socket")
+    override fun createSocket(host: InetAddress, port: Int): Socket = error("Use an unconnected relay socket")
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        error("Use an unconnected relay socket")
+    override fun createSocket(address: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket =
+        error("Use an unconnected relay socket")
+
+    private class Stream(private val pipe: Socket) : WebSocketListener() {
+        private val closed = AtomicBoolean()
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            thread(isDaemon = true, name = "droplet-relay-stream") {
+                try {
+                    val input = pipe.getInputStream()
+                    val buffer = ByteArray(CHUNK)
+                    while (!closed.get()) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (webSocket.queueSize() > 512 * 1024 || !webSocket.send(buffer.toByteString(0, count))) {
+                            webSocket.cancel()
+                            return@thread
+                        }
+                    }
+                    webSocket.close(1000, "Stream finished")
+                } catch (_: IOException) {
+                    webSocket.cancel()
+                } finally {
+                    finish()
+                }
+            }
+        }
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            if (bytes.size !in 1..CHUNK) {
+                finish()
+                webSocket.cancel()
+                return
+            }
+            try { pipe.getOutputStream().write(bytes.toByteArray()) }
+            catch (_: IOException) { finish(); webSocket.cancel() }
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            finish()
+            webSocket.cancel()
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            finish()
+            webSocket.close(code, null)
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = finish()
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = finish()
+
+        private fun finish() {
+            if (closed.compareAndSet(false, true)) runCatching { pipe.close() }
+        }
+    }
+
+    private companion object { const val CHUNK = 32_768 }
+}

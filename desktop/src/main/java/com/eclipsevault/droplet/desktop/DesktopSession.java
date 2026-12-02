@@ -18,7 +18,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
-final class DesktopSession implements AutoCloseable {
+final class DesktopSession implements DesktopBackend {
     static final String VERSION = version();
     private final Path data;
     private final FileChannel lockFile;
@@ -39,6 +39,7 @@ final class DesktopSession implements AutoCloseable {
     private final ExecutorService networkJobs = Executors.newVirtualThreadPerTaskExecutor();
     private final Semaphore catalogs = new Semaphore(4);
     private final BiConsumer<String,String> alert;
+    private final boolean serviceMode;
     private final Map<String, ArrayDeque<Long>> history = new HashMap<>();
     private final Set<String> seenErrors = new HashSet<>();
     private final String systemLight = registryValue("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme");
@@ -54,8 +55,13 @@ final class DesktopSession implements AutoCloseable {
     private long lastActivity = System.currentTimeMillis();
 
     DesktopSession(Path data, BiConsumer<String,String> alert) throws Exception {
+        this(data, alert, false);
+    }
+
+    DesktopSession(Path data, BiConsumer<String,String> alert, boolean serviceMode) throws Exception {
         this.data = data;
         this.alert = alert;
+        this.serviceMode = serviceMode;
         boolean freshProfile = Files.notExists(data.resolve("instance.lock")) && Files.notExists(data.resolve("settings.json"));
         Files.createDirectories(data);
         lockFile = FileChannel.open(data.resolve("instance.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -79,12 +85,14 @@ final class DesktopSession implements AutoCloseable {
         if (settings.pairEnabled) networkJobs.execute(() -> {
             if (!pairingFirewallStatus().equals("blocked")) restorePairing();
         });
+        networkJobs.execute(this::restoreRelay);
     }
 
     Path data() { return data; }
-    boolean closeToTray() { return settings.closeToTray; }
-    boolean idleExit() { return idleExit; }
-    String trayText() {
+    MobilePairing.TlsIdentity serviceIdentity() throws Exception { return pairing.serviceIdentity(); }
+    @Override public boolean closeToTray() { return settings.closeToTray; }
+    @Override public boolean idleExit() { return idleExit; }
+    @Override public String trayText() {
         long down = jobs.stream().mapToLong(TransferEngine.Job::downloadBytesPerSecond).sum();
         long up = jobs.stream().mapToLong(TransferEngine.Job::uploadBytesPerSecond).sum();
         return String.format(Locale.ROOT, "Droplet  •  ↓ %.1f MiB/s  ↑ %.1f MiB/s", down / 1048576d, up / 1048576d);
@@ -97,12 +105,13 @@ final class DesktopSession implements AutoCloseable {
             if (prefs.pairEnabled && ticks % 15 == 0 && !firewallState.equals("blocked")) {
                 networkJobs.execute(this::restorePairing);
             }
+            if (ticks % 15 == 0) networkJobs.execute(this::restoreRelay);
             if (ticks % 50 == 0) networkJobs.execute(power::sampleNetwork);
             String rule = power.rule(prefs, automation.sample(power.metered()));
             var complete = engine.maintain(rule);
             snapshot();
             boolean active = jobs.stream().anyMatch(job -> List.of("Downloading", "Fetching metadata", "Seeding").contains(job.state()));
-            power.preventSleep(prefs.keepAwake && active);
+            power.preventSleep((prefs.keepAwake && active) || (serviceMode && pairing.relayConfigured()));
             if (active) lastActivity = System.currentTimeMillis();
             idleExit = prefs.idleStop && !active && System.currentTimeMillis() - lastActivity > 60_000;
             if (prefs.notifyComplete) complete.forEach(item -> alert.accept("Download complete", item.name()));
@@ -151,7 +160,7 @@ final class DesktopSession implements AutoCloseable {
         return jobs;
     }
 
-    Object command(String action, JsonObject request) throws Exception {
+    @Override public Object command(String action, JsonObject request) throws Exception {
         String id = s(request, "id");
         return switch (action) {
             case "state" -> state();
@@ -213,6 +222,7 @@ final class DesktopSession implements AutoCloseable {
             case "pairRevoke" -> { pairing.revoke(id); yield pairingState(false); }
             case "pairPermissions" -> { pairing.setFullQueue(id, b(request, "fullQueue")); yield pairingState(false); }
             case "pairStop" -> { stopPairing(); yield pairingState(false); }
+            case "remoteServiceInstall" -> { RemoteServiceSetup.launch(data); yield true; }
             case "storage" -> storage();
             case "cleanupList" -> cleaning();
             case "cleanup" -> clean(request);
@@ -234,7 +244,11 @@ final class DesktopSession implements AutoCloseable {
             case "updateStatus" -> updateProgress;
             case "updateApply" -> applyUpdate(s(request, "version"));
             case "registerMagnet" -> { registerMagnet(); yield true; }
-            case "openFolder" -> { Desktop.getDesktop().open(Path.of(engine.saved(id).folder).toFile()); yield true; }
+            case "openFolder" -> {
+                var folder = engine.saved(id).folder;
+                if (serviceMode) yield folder;
+                Desktop.getDesktop().open(Path.of(folder).toFile()); yield true;
+            }
             case "openTrailer" -> { openTrailer(s(request, "key")); yield true; }
             case "decodeQrFile" -> decodeQr(s(request, "path"));
             default -> throw new IllegalArgumentException("Unknown Droplet action");
@@ -408,6 +422,8 @@ final class DesktopSession implements AutoCloseable {
         return value;
     }
 
+    record Playback(List<String> files, String subtitle) {}
+
     private Object play(JsonObject request, byte[] subtitle) throws IOException {
         String id = s(request, "id");
         var indexes = new LinkedHashSet<Integer>();
@@ -430,6 +446,8 @@ final class DesktopSession implements AutoCloseable {
             subtitleFile = data.resolve("vlc-subtitles").resolve(hash + (vtt ? ".vtt" : ".srt"));
             DesktopFiles.atomicWrite(subtitleFile, subtitle);
         }
+        if (serviceMode) return new Playback(playlist.stream().map(Path::toString).toList(),
+            subtitleFile == null ? null : subtitleFile.toString());
         VlcPlayback.open(playlist, subtitleFile);
         return true;
     }
@@ -458,9 +476,11 @@ final class DesktopSession implements AutoCloseable {
         var adapters = MobilePairing.adapters();
         String ip = pairing.boundIp();
         if (refreshFirewall || firewallState.equals("checking")) pairingFirewallStatus();
-        return Map.of("addresses", adapters.stream().map(MobilePairing.Adapter::ip).toList(), "adapters", adapters,
-            "active", !ip.isBlank(), "boundIp", ip, "preferred", settings.pairAddress, "devices", devices,
-            "firewall", firewallState, "problem", pairingProblem);
+        return Map.ofEntries(Map.entry("addresses", adapters.stream().map(MobilePairing.Adapter::ip).toList()),
+            Map.entry("adapters", adapters), Map.entry("active", !ip.isBlank()), Map.entry("boundIp", ip),
+            Map.entry("preferred", settings.pairAddress), Map.entry("devices", devices), Map.entry("firewall", firewallState),
+            Map.entry("problem", pairingProblem), Map.entry("remoteConnected", pairing.relayConnected()),
+            Map.entry("remoteConfigured", pairing.relayConfigured()), Map.entry("engineService", serviceMode));
     }
     private synchronized void startPair(String ip) throws Exception {
         if (MobilePairing.adapters().stream().noneMatch(item -> item.ip().equals(ip))) {
@@ -478,7 +498,7 @@ final class DesktopSession implements AutoCloseable {
             var adapters = MobilePairing.adapters();
             if (adapters.stream().anyMatch(item -> item.ip().equals(pairing.boundIp()))) return;
             if (adapters.isEmpty()) {
-                pairing.close();
+                pairing.stopLan();
                 pairingProblem = "The PC is waiting for a local Wi-Fi or Ethernet connection.";
                 return;
             }
@@ -490,10 +510,22 @@ final class DesktopSession implements AutoCloseable {
         }
     }
     private synchronized void stopPairing() throws IOException {
-        pairing.close();
+        pairing.stopLan();
         pairingProblem = "";
         settings.pairEnabled = false;
         saveSettings();
+    }
+
+    private synchronized void restoreRelay() {
+        if (closed) return;
+        try {
+            var config = DesktopFiles.read(data.resolve("relay.json"), RelayHost.Config.class, null);
+            if (config == null) pairing.stopRelay();
+            else pairing.startRelay(config);
+        } catch (Exception failed) {
+            pairing.stopRelay();
+            System.err.println("Droplet remote access could not start. Check its provisioning settings.");
+        }
     }
     private static String qr(String value) throws Exception {
         var out = new ByteArrayOutputStream();
@@ -640,7 +672,7 @@ final class DesktopSession implements AutoCloseable {
             !next.categories.equals(settings.categories)) {
             for (Path folder : paths) Files.createDirectories(folder);
         }
-        if (next.startAtSignIn != settings.startAtSignIn) configureStartup(next.startAtSignIn);
+        if (!serviceMode && next.startAtSignIn != settings.startAtSignIn) configureStartup(next.startAtSignIn);
         next.pairEnabled = settings.pairEnabled;
         next.pairAddress = settings.pairAddress;
         engine.configure(next);
@@ -692,7 +724,7 @@ final class DesktopSession implements AutoCloseable {
         command.environment().put("DROPLET_EXE", exe);
         if (command.start().waitFor() != 0) throw new IOException("Could not set up Windows sign-in.");
     }
-    private void registerMagnet() throws Exception {
+    static void registerMagnet() throws Exception {
         String exe = System.getProperty("jpackage.app-path", "");
         if (exe.isBlank()) throw new IOException("Install Droplet before registering magnet links.");
         String key = "HKCU\\Software\\Classes\\magnet";
@@ -723,7 +755,7 @@ final class DesktopSession implements AutoCloseable {
             return String.format(Locale.ROOT,"#%02x%02x%02x",rgb[0],rgb[1],rgb[2]);
         } catch (RuntimeException unknown) { return ""; }
     }
-    private static void openTrailer(String key) throws IOException {
+    static void openTrailer(String key) throws IOException {
         if (!key.matches("[a-zA-Z0-9_-]{11}")) throw new IllegalArgumentException("No playable trailer was supplied");
         Desktop.getDesktop().browse(URI.create("https://www.youtube.com/watch?v=" + key));
     }

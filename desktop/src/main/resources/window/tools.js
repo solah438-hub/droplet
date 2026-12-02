@@ -2,6 +2,7 @@ const pair = {status:null, ip:'', qr:'', payload:'', manual:null, expires:0, tim
 function showPairing() {
   top('Mobile pairing','Connect Droplet on Android',btn('Refresh devices','refreshPairing','ghost','refresh'));
   page('<div id="pair-status" class="panel pad section">' + wait('Finding local network adapters…') + '</div>' +
+    '<section id="pair-remote" class="panel pad section" hidden></section>' +
     '<div class="duo section"><section class="panel pad"><div class="panel-heading"><h2>Scan a QR code</h2>' + icon('qr') +
     '</div><p class="pair-note">On Android, open Settings → Desktop handoff → Scan desktop QR.</p>' +
     btn('Show new QR','showPairQr','primary','qr') + '<div id="pair-qr"></div></section>' +
@@ -28,6 +29,12 @@ async function updatePairing(quiet = false) {
     const changed=JSON.stringify([status.adapters,status.active,status.firewall,status.problem]) !==
       JSON.stringify([pair.status?.adapters,pair.status?.active,pair.status?.firewall,pair.status?.problem]);
     pair.status = status;
+    const remote = $('#pair-remote');
+    remote.hidden = !status.remoteConfigured;
+    if (!remote.hidden) queueMarkup(remote, '<h2>Remote access</h2><p class="pair-note">' +
+      (status.remoteConnected ? 'This PC is connected to the relay.' : 'Trying to connect to the relay.') + '</p>' +
+      (status.engineService ? '<p class="small muted">Windows starts the engine before sign-in.</p>' :
+      btn('Enable startup before sign-in','remoteServiceInstall','primary','check')));
     if (!status.addresses.includes(pair.ip)) {
       pair.ip = status.addresses.includes(status.preferred) ? status.preferred : status.addresses[0] || '';
       pair.qr=''; pair.payload=''; pair.manual=null;
@@ -45,7 +52,7 @@ async function updatePairing(quiet = false) {
         '<div class="actions"><label for="pair-ip" class="small muted">Network adapter</label><select id="pair-ip">' +
         (status.adapters || []).map(item => '<option value="' + e(item.ip) + '"' + (item.ip===pair.ip?' selected':'') +
           '>' + e(item.label+' · '+item.ip) + '</option>').join('') + '</select>' +
-        (status.active ? btn('Stop service','pairStop','ghost') : '') + '</div></div><div class="network-status row between">' +
+        (status.active ? btn('Stop LAN pairing','pairStop','ghost') : '') + '</div></div><div class="network-status row between">' +
         '<span class="' + (status.firewall==='allowed'?'small muted':'pair-note') + '">' + e(messages[status.firewall] || 'Checking Windows Firewall…') +
         '</span>' + (!['allowed','unavailable','blocked'].includes(status.firewall) ? btn('Allow local network','allowPairingNetwork','primary','check') : '') +
         (status.firewall==='blocked' ? btn('Open firewall settings','pairFirewallSettings','ghost','settings') : '') + '</div>' +
@@ -445,6 +452,10 @@ Object.assign(actionHandlers,{
     if(result.firewall==='allowed') notice('Windows Firewall now allows local pairing.');
   },control),
   pairFirewallSettings:()=>api('pairFirewallSettings'),
+  remoteServiceInstall:()=>dialog('Start Remote Access before sign-in',
+    '<p class="muted">Windows will ask for administrator approval. Droplet PC will close so the service can take ownership of the transfer queue.</p>' +
+    '<footer>' + btn('Cancel','closeDialog','ghost') + btn('Enable','confirmRemoteServiceInstall','primary','check') + '</footer>',{icon:'phone'}),
+  confirmRemoteServiceInstall:(_value, control)=>perform(()=>api('remoteServiceInstall'),control),
   showPairQr:(_key,control) => withPairingPermission(()=>perform(async()=>{
     if (!pair.ip) throw new Error('Choose a local network address first.');
     const ready=await api('pairQr',{ip:pair.ip});

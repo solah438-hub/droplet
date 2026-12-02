@@ -23,3 +23,6 @@ debug.keystore
 *.apk
 /dist/
 /desktop/build/
+/.wrangler/
+/relay/.wrangler/
+/relay/node_modules/

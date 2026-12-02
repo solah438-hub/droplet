@@ -31,6 +31,7 @@ dependencies {
 tasks.processResources {
     from(rootProject.file("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")) { rename("ic_launcher.png", "droplet.png") }
     from(rootProject.file("licenses")) { into("licenses") }
+    from(layout.projectDirectory.file("packaging/Install-RemoteService.ps1")) { into("service") }
 }
 
 tasks.register<Exec>("packageWindows") {
@@ -43,6 +44,8 @@ tasks.register<Exec>("packageWindows") {
     inputs.dir(installDir)
     outputs.dir(outputDir)
     val packageVersion = project.version.toString()
+    val machineInstaller = providers.gradleProperty("dropletMachineInstaller").map { it.toBoolean() }.getOrElse(false)
+    inputs.property("machineInstaller", machineInstaller)
     val association = layout.projectDirectory.file("packaging/torrent.properties").asFile
     val icon = layout.projectDirectory.file("packaging/droplet.ico").asFile
     val legacyLauncher = layout.projectDirectory.file("packaging/legacy-launcher.properties").asFile
@@ -57,8 +60,9 @@ tasks.register<Exec>("packageWindows") {
         "--main-class", application.mainClass.get(), "--vendor", "Ahmed Solah",
         "--add-modules", "java.desktop,java.net.http,jdk.httpserver,java.logging,jdk.crypto.ec,java.xml,jdk.unsupported,jdk.jsobject,java.management,java.scripting,java.naming,jdk.xml.dom",
         "--icon", icon.absolutePath, "--add-launcher", "DropletDesktop=${legacyLauncher.absolutePath}",
-        "--win-per-user-install", "--win-menu", "--win-shortcut",
+        "--win-menu", "--win-shortcut",
         "--file-associations", association.absolutePath,
         "--win-upgrade-uuid", "ef591570-b50d-4674-b283-c531a19c925f"
     )
+    if (!machineInstaller) args("--win-per-user-install")
 }
