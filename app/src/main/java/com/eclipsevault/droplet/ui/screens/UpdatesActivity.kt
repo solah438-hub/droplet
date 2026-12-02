@@ -52,6 +52,7 @@ class UpdatesActivity : ComponentActivity() {
             val settings by app.settingsRepository.settingsFlow.collectAsStateWithLifecycle(DropletSettings())
             val state by updates.ui.collectAsStateWithLifecycle()
             val reminders by updates.reminders.collectAsStateWithLifecycle()
+            val previewUpdates by updates.previewUpdates.collectAsStateWithLifecycle()
             LaunchedEffect(updates) {
                 if (updates.ui.value.release == null) lifecycleScope.launch { updates.check() }
             }
@@ -105,6 +106,22 @@ class UpdatesActivity : ComponentActivity() {
                             state.message?.let { Text(it) }
                             OutlinedButton(onClick = { lifecycleScope.launch { updates.check() } }, enabled = !state.busy) {
                                 Text("Check for updates")
+                            }
+                            OneUiSectionCard {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Preview updates", style = MaterialTheme.typography.titleMedium)
+                                        Text("Include GitHub prereleases when checking for updates.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Switch(checked = previewUpdates, enabled = !state.busy, onCheckedChange = {
+                                        updates.setPreviewUpdates(it)
+                                        lifecycleScope.launch { updates.check() }
+                                    })
+                                }
                             }
                             OneUiSectionCard {
                                 Row(

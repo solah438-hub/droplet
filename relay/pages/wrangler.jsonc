@@ -1,0 +1,6 @@
+{
+  "name": "droplet-pc-relay-562aed74",
+  "compatibility_date": "2026-12-02",
+  "pages_build_output_dir": "./public",
+  "services": [{ "binding": "RELAY", "service": "droplet-relay-562aed74" }]
+}

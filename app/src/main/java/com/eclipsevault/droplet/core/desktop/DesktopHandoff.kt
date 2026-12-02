@@ -92,6 +92,8 @@ private data class DesktopEnrollment(val ticket: String, val name: String)
 @Serializable
 private data class DesktopEnrollmentResult(val token: String)
 
+private class DesktopLanUnavailable(message: String, cause: IOException) : IOException(message, cause)
+
 class DesktopHandoff(context: Context) {
     private val prefs = context.getSharedPreferences("desktop_handoff", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -101,6 +103,8 @@ class DesktopHandoff(context: Context) {
     private var remoteClient: Pair<Pair<String, RelayRoute>, OkHttpClient>? = null
     @Volatile private var remoteActive = false
     private var lastRelayRefresh = -1L
+    private val _relaySaved = MutableStateFlow(prefs.contains("relay"))
+    val relaySaved = _relaySaved.asStateFlow()
     private val _connected = MutableStateFlow(false)
     val connected = _connected.asStateFlow()
     private val _queueScope = MutableStateFlow<String?>(null)
@@ -171,6 +175,7 @@ class DesktopHandoff(context: Context) {
             "Could not save the desktop pairing"
         }
         remoteActive = false
+        _relaySaved.value = false
         refreshRelay(endpoint, accessToken, identity, sealed)
         scopedJobs(jobs)
     }
@@ -178,6 +183,7 @@ class DesktopHandoff(context: Context) {
     fun unpair() {
         prefs.edit().clear().apply()
         remoteActive = false
+        _relaySaved.value = false
         _connected.value = false
         _queueScope.value = null
         _homeQueue.value = DesktopHomeQueue()
@@ -189,6 +195,20 @@ class DesktopHandoff(context: Context) {
     }
 
     suspend fun jobs(): List<DesktopJob> = jobRefresh.withLock { fetchJobs() }
+
+    /** Uses the exact same relay and PC credentials as cellular handoff, even on the LAN. */
+    suspend fun testRelay() = jobRefresh.withLock {
+        withContext(Dispatchers.IO) {
+            val pin = prefs.getString("pin", null)
+            val credential = requireNotNull(prefs.getString("token", null)) { "Pair with Droplet PC first." }
+            val token = readToken()
+            if (relayAccess(pin) == null) refreshRelay(parseAddress(address), token, pin, credential)
+            val (endpoint, network) = relayAccess(pin)
+                ?: throw IOException("Remote access hasn’t synced to this phone. On the PC, open Mobile pairing and confirm Remote access is set up. Then connect the phone on the PC’s Wi-Fi and retry.")
+            listJobs(endpoint, token, pin, 12, network)
+            Unit
+        }
+    }
 
     private suspend fun fetchJobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
         val endpoint = address
@@ -203,15 +223,24 @@ class DesktopHandoff(context: Context) {
                 if (usedRelay && remote != null) listJobs(remote.first, token, pin, 12, remote.second)
                 else listJobs(local, token, pin, if (remote != null) 2 else 5)
             } catch (failed: IOException) {
-                if (remote == null) throw failed
-                usedRelay = !usedRelay
-                if (usedRelay) listJobs(remote.first, token, pin, 12, remote.second)
-                else listJobs(local, token, pin)
+                if (remote == null) {
+                    if (failed !is DesktopLanUnavailable) throw failed
+                    throw IOException("Can’t reach Droplet PC. Remote access hasn’t synced to this phone. Connect on the PC’s Wi-Fi and run Test remote access in Desktop handoff.", failed)
+                }
+                val relayFirst = usedRelay
+                usedRelay = !relayFirst
+                try {
+                    if (usedRelay) listJobs(remote.first, token, pin, 12, remote.second)
+                    else listJobs(local, token, pin, 2)
+                } catch (other: IOException) {
+                    throw if (relayFirst) failed else other
+                }
             }
             if (credential != null && address == endpoint && prefs.getString("token", null) == credential) {
                 remoteActive = usedRelay
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (!usedRelay && (lastRelayRefresh < 0 || now - lastRelayRefresh >= 30_000)) {
+                val refreshInterval = if (remote == null) 5_000 else 30_000
+                if (!usedRelay && (lastRelayRefresh < 0 || now - lastRelayRefresh >= refreshInterval)) {
                     lastRelayRefresh = now
                     refreshRelay(local, token, pin, credential)
                 }
@@ -262,8 +291,10 @@ class DesktopHandoff(context: Context) {
             route?.socketUrl()
             route
         }
-        if (update.isFailure || prefs.getString("token", null) != encryptedToken) return
-        prefs.edit().putString("relay", update.getOrNull()?.let { seal(json.encodeToString(it)) }).apply()
+        val route = update.getOrNull() ?: return
+        if (prefs.getString("token", null) != encryptedToken) return
+        val saved = seal(json.encodeToString(route))
+        if (prefs.edit().putString("relay", saved).commit()) _relaySaved.value = true
     }
 
     @Synchronized
@@ -339,8 +370,12 @@ class DesktopHandoff(context: Context) {
         } catch (failure: IOException) {
             val endpoint = "${request.url.host}:${request.url.port}"
             val message = when (failure) {
-                is InterruptedIOException, is ConnectException, is NoRouteToHostException ->
-                    "Can’t reach $endpoint. Check that both devices are on the same local network and use Allow local network in Droplet for Windows. Guest Wi-Fi and VPNs can block this connection."
+                is RelayConnectionException -> throw failure
+                is InterruptedIOException, is ConnectException, is NoRouteToHostException -> {
+                    if (request.url.host == "droplet-relay.invalid")
+                        throw RelayConnectionException("Remote access timed out. Check that Droplet PC is connected to the relay.", failure)
+                    throw DesktopLanUnavailable("Can’t reach $endpoint. Check that both devices are on the same local network and use Allow local network in Droplet for Windows. Guest Wi-Fi and VPNs can block this connection.", failure)
+                }
                 is SSLException -> "Could not verify the desktop’s HTTPS identity. Use a fresh QR or access token from the PC."
                 else -> throw failure
             }

@@ -15,14 +15,22 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
+internal class RelayConnectionException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
 @Serializable
 internal data class RelayRoute(val origin: String, val route: String, val phone: String) {
     fun socketUrl(): String {
-        val url = requireNotNull(origin.toHttpUrlOrNull())
+        val hostedOrigin = if (origin.trimEnd('/') == "https://droplet-relay-562aed74.roplet.workers.dev")
+            "https://droplet-pc-relay-562aed74.pages.dev" else origin
+        val url = requireNotNull(hostedOrigin.toHttpUrlOrNull())
         require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
             url.encodedPath == "/" && url.query == null && url.fragment == null &&
             route.matches(Regex("[a-f0-9]{32}")) && phone.matches(Regex("[A-Za-z0-9_-]{43}")))
@@ -54,8 +62,25 @@ internal class RelaySocketFactory(
                 }
                 val request = Request.Builder().url(route.socketUrl())
                     .header("Authorization", "Bearer ${route.phone}").build()
-                try { outer.newWebSocket(request, Stream(peer)) }
+                val stream = Stream(peer)
+                val webSocket = try { outer.newWebSocket(request, stream) }
                 catch (failure: Exception) { peer.close(); throw failure }
+                try {
+                    stream.ready.get(if (timeout > 0) timeout.toLong().coerceAtMost(8_000) else 8_000, TimeUnit.MILLISECONDS)
+                } catch (failed: Exception) {
+                    webSocket.cancel()
+                    peer.close()
+                    throw when (failed) {
+                        is ExecutionException -> failed.cause as? IOException
+                            ?: RelayConnectionException("Could not open the Droplet relay connection.", failed)
+                        is TimeoutException -> RelayConnectionException("The phone timed out reaching the Droplet relay. Check its internet connection.", failed)
+                        is InterruptedException -> {
+                            Thread.currentThread().interrupt()
+                            IOException("The relay connection was interrupted.", failed)
+                        }
+                        else -> failed
+                    }
+                }
             } catch (failure: Exception) {
                 close()
                 throw failure
@@ -74,8 +99,10 @@ internal class RelaySocketFactory(
 
     private class Stream(private val pipe: Socket) : WebSocketListener() {
         private val closed = AtomicBoolean()
+        val ready = CompletableFuture<Unit>()
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            ready.complete(Unit)
             thread(isDaemon = true, name = "droplet-relay-stream") {
                 try {
                     val input = pipe.getInputStream()
@@ -118,7 +145,16 @@ internal class RelaySocketFactory(
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = finish()
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = finish()
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            val message = when (response?.code) {
+                401, 404 -> "The relay rejected the saved connection. Open Desktop handoff on the PC’s Wi-Fi to sync it again."
+                429 -> "The PC has too many remote connections. Wait a moment and retry."
+                503 -> "The relay is reachable, but Droplet PC is offline. Check Mobile pairing on Windows for relay status."
+                else -> "The phone could not reach the Droplet relay. Check its internet connection and retry."
+            }
+            ready.completeExceptionally(RelayConnectionException(message, t))
+            finish()
+        }
 
         private fun finish() {
             if (closed.compareAndSet(false, true)) runCatching { pipe.close() }

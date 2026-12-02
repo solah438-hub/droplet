@@ -69,9 +69,11 @@ internal data class GithubAsset(
     val size: Long = 0
 )
 
-internal fun GithubRelease.updateFor(installed: String): AppRelease? {
+internal fun GithubRelease.updateFor(installed: String, includePreviews: Boolean = false): AppRelease? {
     val version = tag.removePrefix("v")
-    if (draft || prerelease || !isNewerVersion(version, installed)) return null
+        .let { if (prerelease && includePreviews && it.endsWith("-preview")) it.removeSuffix("-preview") else it }
+    if (draft || (prerelease && (!includePreviews || tag != "v$version-preview")) ||
+        !isNewerVersion(version, installed)) return null
     val asset = assets.singleOrNull { it.name == "Droplet-$version.apk" } ?: return null
     val digest = asset.digest?.removePrefix("sha256:")?.lowercase() ?: return null
     if (!digest.matches(Regex("[0-9a-f]{64}")) || asset.size !in 1..MAX_APK_SIZE) return null
@@ -81,7 +83,7 @@ internal fun GithubRelease.updateFor(installed: String): AppRelease? {
     return AppRelease(version, body.orEmpty().take(8_000), asset.url, digest, asset.size)
 }
 
-private fun isNewerVersion(candidate: String, installed: String): Boolean {
+internal fun isNewerVersion(candidate: String, installed: String): Boolean {
     fun components(value: String): List<Int>? {
         if (!value.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+"))) return null
         return value.split('.').map { it.toIntOrNull() ?: return null }
@@ -97,6 +99,7 @@ private const val WORK_NAME = "droplet-update-reminder"
 private const val CHANNEL = "droplet_updates"
 private const val NOTIFICATION_ID = 8651
 private const val RELEASE_URL = "https://api.github.com/repos/solah438-hub/droplet/releases/latest"
+private const val PREVIEW_URL = "https://api.github.com/repos/solah438-hub/droplet/releases?per_page=12"
 
 class AppUpdates(private val context: Context) {
     private val prefs = context.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
@@ -110,6 +113,8 @@ class AppUpdates(private val context: Context) {
     val ui = _ui.asStateFlow()
     private val _reminders = MutableStateFlow(prefs.getBoolean("daily_reminders", true))
     val reminders = _reminders.asStateFlow()
+    private val _previewUpdates = MutableStateFlow(prefs.getBoolean("preview_updates", false))
+    val previewUpdates = _previewUpdates.asStateFlow()
 
     fun schedule() {
         val workManager = WorkManager.getInstance(context)
@@ -130,8 +135,17 @@ class AppUpdates(private val context: Context) {
         schedule()
     }
 
+    fun setPreviewUpdates(enabled: Boolean) {
+        if (_ui.value.busy) return
+        prefs.edit().putBoolean("preview_updates", enabled).apply()
+        _previewUpdates.value = enabled
+        _ui.value = UpdateUi()
+        context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+    }
+
     internal suspend fun latestRelease(): AppRelease? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(RELEASE_URL)
+        val includePreviews = _previewUpdates.value
+        val request = Request.Builder().url(if (includePreviews) PREVIEW_URL else RELEASE_URL)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .build()
@@ -139,8 +153,16 @@ class AppUpdates(private val context: Context) {
             if (response.code == 404) return@use null
             if (!response.isSuccessful) throw IOException("GitHub returned HTTP ${response.code}")
             val source = response.body?.source() ?: throw IOException("Missing release information")
-            if (source.request(128 * 1024L + 1L)) throw IOException("Release information is too large")
-            json.decodeFromString<GithubRelease>(source.readUtf8()).updateFor(BuildConfig.VERSION_NAME)
+            val limit = if (includePreviews) 1024 * 1024L else 128 * 1024L
+            if (source.request(limit + 1)) throw IOException("Release information is too large")
+            val body = source.readUtf8()
+            if (includePreviews) {
+                json.decodeFromString<List<GithubRelease>>(body)
+                    .mapNotNull { it.updateFor(BuildConfig.VERSION_NAME, includePreviews = true) }
+                    .reduceOrNull { newest, candidate ->
+                        if (isNewerVersion(candidate.version, newest.version)) candidate else newest
+                    }
+            } else json.decodeFromString<GithubRelease>(body).updateFor(BuildConfig.VERSION_NAME)
         }
     }
 

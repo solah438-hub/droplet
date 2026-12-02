@@ -56,11 +56,15 @@ class DesktopHandoffActivity : ComponentActivity() {
         setContent {
             val settings by app.settingsRepository.settingsFlow.collectAsStateWithLifecycle(DropletSettings())
             val connected by desktop.connected.collectAsStateWithLifecycle()
+            val relaySaved by desktop.relaySaved.collectAsStateWithLifecycle()
             var paired by remember { mutableStateOf(desktop.isPaired) }
             var address by remember { mutableStateOf(desktop.address) }
             var token by remember { mutableStateOf("") }
             var error by remember { mutableStateOf<String?>(null) }
             var busy by remember { mutableStateOf(false) }
+            var testingRelay by remember { mutableStateOf(false) }
+            var relayTestResult by remember { mutableStateOf<String?>(null) }
+            var relayTestPassed by remember { mutableStateOf(false) }
             var scanPairingCode by remember { mutableStateOf(false) }
             var editConnection by remember { mutableStateOf(false) }
             var pastePairingLink by remember { mutableStateOf(false) }
@@ -88,8 +92,8 @@ class DesktopHandoffActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(paired, busy, editConnection) {
-                if (!paired || busy || editConnection) return@LaunchedEffect
+            LaunchedEffect(paired, busy, editConnection, testingRelay) {
+                if (!paired || busy || editConnection || testingRelay) return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
                         try {
@@ -138,8 +142,33 @@ class DesktopHandoffActivity : ComponentActivity() {
                                     paired = false
                                     editConnection = false
                                     error = null
-                                }, enabled = !busy) { Text("Disconnect") }
+                                    relayTestResult = null
+                                }, enabled = !busy && !testingRelay) { Text("Disconnect") }
                                 Text(if (connected) "Connected. View and control PC transfers on the Torrents home screen." else "Reconnecting to the PC. Transfers appear on the Torrents home screen when connected.")
+                                Text(if (relaySaved) "Remote access settings saved." else "Remote access settings haven’t synced.")
+                                OutlinedButton(onClick = {
+                                    testingRelay = true
+                                    relayTestResult = null
+                                    lifecycleScope.launch {
+                                        try {
+                                            desktop.testRelay()
+                                            relayTestPassed = true
+                                            relayTestResult = "Remote access works. Droplet reached the PC through the relay."
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            relayTestPassed = false
+                                            relayTestResult = failure.message ?: "Could not connect through the relay."
+                                        } finally {
+                                            testingRelay = false
+                                        }
+                                    }
+                                }, enabled = !busy && !testingRelay && !editConnection) {
+                                    Text(if (testingRelay) "Testing relay…" else "Test remote access")
+                                }
+                                relayTestResult?.let {
+                                    Text(it, color = if (relayTestPassed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                                }
                             } else {
                                 Text("Connect a desktop or NAS", style = MaterialTheme.typography.headlineSmall)
                                 Text("Open Mobile pairing in Droplet for Windows and allow local network access there. Keep both devices on the same network.")

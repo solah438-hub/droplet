@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.6 preview - 2026-12-02 — Vaavu Patch 6
+
+- Android remote access uses a new hosted relay address. **Test remote access** checks it directly and reports whether the phone has saved the relay settings.
+- Android **Preview updates** is optional and includes versioned GitHub prereleases in update checks.
+- The Windows setup launcher uses the Dusk theme and shows each setup step. Existing setups can switch relay addresses while retaining their pairing.
+
 ## [1.11.5] - 2026-12-01 — Vaavu Patch 5
 
 - Replaced interface icons with Lucide vectors. Animate UI motion plays on tap in Android and once per hover on Windows.

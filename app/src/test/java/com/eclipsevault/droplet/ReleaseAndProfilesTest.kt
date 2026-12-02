@@ -32,6 +32,18 @@ class ReleaseAndProfilesTest {
     }
 
     @Test
+    fun previewUpdatesRequireOptInAndTheVersionedPreviewTag() {
+        val preview = release.copy(tag = "v1.10.0-preview", prerelease = true, assets = listOf(
+            asset.copy(url = asset.url.replace("/v1.10.0/", "/v1.10.0-preview/"))
+        ))
+        assertNull(preview.updateFor("1.9.9"))
+        assertEquals("1.10.0", preview.updateFor("1.9.9", includePreviews = true)?.version)
+        assertNull(preview.updateFor("1.10.0", includePreviews = true))
+        assertNull(preview.copy(draft = true).updateFor("1.9.9", includePreviews = true))
+        assertNull(preview.copy(assets = listOf(asset)).updateFor("1.9.9", includePreviews = true))
+    }
+
+    @Test
     fun expiringProfileReturnsToPreviousProfileThenStandardSettings() {
         val settings = DropletSettings(
             transferProfileId = TransferProfile.TRAVEL.name,

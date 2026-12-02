@@ -25,4 +25,5 @@ debug.keystore
 /desktop/build/
 /.wrangler/
 /relay/.wrangler/
+/relay/pages/.wrangler/
 /relay/node_modules/

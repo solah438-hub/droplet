@@ -83,7 +83,7 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-The [Remote Access Preview](https://github.com/solah438-hub/droplet/releases/tag/remote-access-preview.1) adds a hosted relay for paired phones and a Windows engine service designed to start before sign-in. It requires one-time relay provisioning and the preview machine installer. The relay has passed a live reconnect test. Connectivity from the target PC and a real reboot-to-sign-in test are still pending. [Setup and verification](relay/README.md)
+The [Remote Access Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.6-preview) adds a hosted relay for paired phones and a Windows engine service designed to start before sign-in. Run the Windows setup launcher once, then test the connection in Android’s **Desktop handoff** settings. Android can receive later previews through its opt-in **Preview updates** switch. The public relay passed a live forwarding and reconnect test. A mobile-data test from the target PC after reboot is still pending. [Setup and verification](relay/README.md)
 
 ## Transfer tools on both platforms
 
@@ -121,6 +121,8 @@ Use <code>:desktop:run</code> to start the Windows development launcher. For a b
 1. Update the version in Android, Windows, release history, and the changelog.
 2. Run the tests and build both release binaries. Sign the APK with the certificate already trusted by installed builds. Verify it with <code>apksigner verify --print-certs</code>.
 3. Publish a stable <code>vVERSION</code> GitHub release with <code>Droplet-VERSION.apk</code> and <code>DropletDesktop-VERSION-windows-x64.exe</code>. Both clients verify GitHub’s release SHA-256 digest before updating.
+
+For Android testing builds, publish a GitHub prerelease tagged <code>vVERSION-preview</code> with the same APK naming convention and a higher Android version code. Android only offers it when **Preview updates** is enabled.
 
 </details>
 
