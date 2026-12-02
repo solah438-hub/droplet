@@ -15,7 +15,6 @@ import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 
 final class DesktopSession implements DesktopBackend {
@@ -32,9 +31,6 @@ final class DesktopSession implements DesktopBackend {
     private final WindowsPairingFirewall pairingFirewall = new WindowsPairingFirewall();
     private final LocalMedia media;
     private final DesktopUpdates updates = new DesktopUpdates();
-    private final AtomicBoolean applyingUpdate = new AtomicBoolean();
-    private record UpdateProgress(String phase, long bytes, long total) {}
-    private volatile UpdateProgress updateProgress = new UpdateProgress("idle", 0, 0);
     private final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
     private final ExecutorService networkJobs = Executors.newVirtualThreadPerTaskExecutor();
     private final Semaphore catalogs = new Semaphore(4);
@@ -145,7 +141,7 @@ final class DesktopSession implements DesktopBackend {
         Path checked = data.resolve("last-update-check");
         String day = LocalDate.now().toString();
         if (Files.exists(checked) && Files.readString(checked).equals(day)) return;
-        var release = updates.check(VERSION);
+        var release = updates.check(VERSION, prefs.previewUpdates);
         DesktopFiles.atomicWrite(checked, day.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if (release != null) alert.accept("Droplet update available", release.version());
     }
@@ -243,9 +239,9 @@ final class DesktopSession implements DesktopBackend {
             case "directResume" -> { automation.resume(id); yield automation.directJobs(); }
             case "backup" -> backup(s(request, "path"));
             case "restore" -> restore(request);
-            case "updates" -> updates.check(VERSION);
-            case "updateStatus" -> updateProgress;
-            case "updateApply" -> applyUpdate(s(request, "version"));
+            case "updates" -> updates.check(VERSION, settings.previewUpdates);
+            case "updateStatus" -> updates.progress();
+            case "updateApply" -> updates.apply(data, s(request, "version"), settings.previewUpdates);
             case "registerMagnet" -> { registerMagnet(); yield true; }
             case "openFolder" -> {
                 var folder = engine.saved(id).folder;
@@ -638,25 +634,6 @@ final class DesktopSession implements DesktopBackend {
         backup.settings().retainCredentialsFrom(settings);
         savePreferences(backup.settings());
         return snapshot();
-    }
-
-    private Object applyUpdate(String version) throws Exception {
-        if (!applyingUpdate.compareAndSet(false, true)) throw new IOException("An update is already downloading");
-        updateProgress = new UpdateProgress("connecting", 0, 0);
-        try {
-            var release = updates.check(VERSION);
-            if (release == null || !release.version().equals(version)) throw new IOException("The GitHub release changed. Check again.");
-            var file = updates.download(data.resolve("updates"), release,
-                bytes -> updateProgress = new UpdateProgress("downloading", bytes, release.size()),
-                () -> updateProgress = new UpdateProgress("verifying", release.size(), release.size()));
-            updateProgress = new UpdateProgress("installing", release.size(), release.size());
-            DesktopUpdates.installAfterExit(file);
-            return true;
-        } catch (Exception failure) {
-            updateProgress = new UpdateProgress("failed", 0, 0);
-            applyingUpdate.set(false);
-            throw failure;
-        }
     }
 
     private synchronized void savePreferences(DesktopSettings next) throws Exception {

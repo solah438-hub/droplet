@@ -587,21 +587,43 @@ const samples = [
   {id:'sample3',name:'Blender Open Movie · Spring',state:'Paused',progress:.28,downloadBytesPerSecond:0,uploadBytesPerSecond:0,sizeBytes:1800000000,category:'Media',peers:0,seeds:0},
   {id:'sample4',name:'Ubuntu 26.04 LTS · Desktop',state:'Queued',progress:.09,downloadBytesPerSecond:0,uploadBytesPerSecond:0,sizeBytes:4035000000,category:'Linux',peers:0,seeds:0}
 ];
-window.dropletStart = async preview => {
+let starting = false;
+let engineReady = false;
+window.dropletStart = async (preview, useService = false) => {
+  if (starting || engineReady) return;
+  starting = true;
   ui.demo = Boolean(preview);
+  if (useService) {
+    $('#engine-state').textContent = 'Connecting';
+    top('Starting Droplet PC','Connecting to Droplet Remote Access');
+    page(empty('Waiting for the Windows service','Droplet will open your transfers as soon as the service is ready.','queue'));
+  }
   try {
-    applyPreferences(await api('state'));
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const prefs = await api('state');
+        if (!ui.demo) ui.jobs = await api('queue');
+        applyPreferences(prefs);
+        break;
+      } catch (failure) {
+        if (!useService || attempt >= 3) throw failure;
+        await new Promise(resolve => setTimeout(resolve,1500));
+      }
+    }
     if (ui.demo) {
       applyPreferences({...ui.prefs,theme:'Dark',living:true,scene:'Tide',motion:true,direct:true,
         options:{...ui.prefs.options,tmdb:true,categories:['Linux','Media']}});
       ui.jobs = samples.slice(); ui.selected = samples[0].id;
-    } else ui.jobs = await api('queue');
+    }
     navigate(preview==='smoke' ? 'transfers' : preview || 'transfers', preview==='search'?{query:'Fedora'}:{}, true);
     $('#engine-state').textContent = 'Engine ready';
+    engineReady = true;
     if (preview==='smoke') runUiSmoke();
     if (!ui.demo) {
+      let queuePolling = false;
       setInterval(async () => {
-        if (document.hidden || !ui.visible || !['transfers','direct'].includes(ui.current.name)) return;
+        if (queuePolling || document.hidden || !ui.visible || !['transfers','direct'].includes(ui.current.name)) return;
+        queuePolling = true;
         try {
           const next = await api('queue');
           if (JSON.stringify(next) !== JSON.stringify(ui.jobs)) {
@@ -610,6 +632,7 @@ window.dropletStart = async preview => {
           }
           if (ui.current.name === 'direct') updateDirect(false);
         } catch (_) { /* periodic refresh will retry */ }
+        finally { queuePolling = false; }
       }, 1700);
       setInterval(async () => {
         if (document.hidden || !ui.visible || !document.hasFocus() || !ui.prefs.options.clipboard) return;
@@ -622,7 +645,23 @@ window.dropletStart = async preview => {
         } catch (_) { /* clipboard can be occupied by another app */ }
       }, 3500);
     }
-  } catch (failure) { $('#engine-state').textContent = 'Startup error'; failed(failure); }
+  } catch (failure) {
+    $('#engine-state').textContent = 'Startup error';
+    top('Droplet PC could not start',useService ? 'Check the Droplet Remote Access service' : 'Check the startup error below');
+    const retry = btn('Retry','retryEngineStartup','ghost','refresh');
+    const startService = useService ? btn('Start Windows service','startEngineService','primary','check') : '';
+    page(empty(useService ? 'Could not connect to the Windows service' : 'Could not load your transfers',
+      failure.message || String(failure),'queue',retry + startService));
+    actionHandlers.retryEngineStartup = () => window.dropletStart(preview,useService);
+    actionHandlers.startEngineService = async (_value, control) => {
+      await perform(async () => {
+        await api('startEngineService');
+        await window.dropletStart(preview,useService);
+      },control);
+    };
+  } finally {
+    starting = false;
+  }
 };
 window.dropletNavigate = route => navigate(route,{});
 window.dropletActivate = serialized => {

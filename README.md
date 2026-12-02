@@ -83,7 +83,7 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-The remote access previews let a paired phone reach Droplet PC over the internet. Use a public address on your router or run Tailscale Funnel on Windows if your network blocks inbound connections. Android only needs Droplet. Enable **Preview updates** on Android to receive test releases in the app. [Windows preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.12-pc-preview) · [Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.11-preview) · [Internet access setup](docs/internet-access.md)
+The remote access preview lets a paired phone reach Droplet PC over the internet. Use a public address on your router or run Tailscale Funnel on Windows if your network blocks inbound connections. Android only needs Droplet. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.13-preview) · [Internet access setup](docs/internet-access.md)
 
 ## Transfer tools on both platforms
 
@@ -106,7 +106,7 @@ The remote access previews let a paired phone reach Droplet PC over the internet
 
 ## Build and verify
 
-Use JDK 21 and Android SDK Platform 36.1. Windows packaging also requires WiX 3 on PATH.
+Use JDK 21 and Android SDK Platform 36.1. Windows packaging also requires WiX 3 on PATH and the Windows .NET Framework C# compiler.
 
 ~~~powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
@@ -120,9 +120,9 @@ Use <code>:desktop:run</code> to start the Windows development launcher. For a b
 
 1. Update the version in Android, Windows, release history, and the changelog.
 2. Run the tests and build both release binaries. Sign the APK with the certificate already trusted by installed builds. Verify it with <code>apksigner verify --print-certs</code>.
-3. Publish a stable <code>vVERSION</code> GitHub release with <code>Droplet-VERSION.apk</code> and <code>DropletDesktop-VERSION-windows-x64.exe</code>. Both clients verify GitHub’s release SHA-256 digest before updating.
+3. Build the Windows release with <code>-PdropletMachineInstaller=true</code> for service support. Publish a stable <code>vVERSION</code> GitHub release with <code>Droplet-VERSION.apk</code> and <code>DropletDesktop-VERSION-windows-x64.exe</code>. Both clients verify GitHub’s release SHA-256 digest before updating.
 
-For Android testing builds, publish a GitHub prerelease tagged <code>vVERSION-preview</code> with the same APK naming convention and a higher Android version code. Android only offers it when **Preview updates** is enabled.
+For testing builds, publish a GitHub prerelease tagged <code>vVERSION-preview</code> with the same asset names and a higher Android version code. Each app offers previews through its opt-in update setting.
 
 </details>
 

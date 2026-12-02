@@ -33,7 +33,7 @@ final class DesktopServiceBridge implements AutoCloseable {
     static final String DESCRIPTOR = "engine-connection.json", ENABLED = "engine-service-enabled";
     private static final int MAX_REQUEST = 262_144, MAX_RESPONSE = 24 * 1024 * 1024;
     private static final Set<String> INTERACTIVE = Set.of("openTrailer", "registerMagnet", "pairFirewall",
-        "pairFirewallSettings", "pairAllowInternet", "updateApply", "remoteServiceInstall");
+        "pairFirewallSettings", "pairAllowInternet", "updates", "updateStatus", "updateApply", "remoteServiceInstall", "startEngineService");
     private final Path descriptor;
     private final HttpsServer server;
     private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(8);
@@ -100,14 +100,21 @@ final class DesktopServiceBridge implements AutoCloseable {
     }
 
     static final class Client implements DesktopBackend {
+        private final Path profile;
         private final Path descriptor;
+        private final DesktopUpdates updates = new DesktopUpdates();
         private Endpoint endpoint;
         private HttpClient network;
         private volatile boolean closeToTray;
         private volatile String tray = "Droplet · Background service";
 
         Client(Path profile) {
+            this.profile = profile;
             descriptor = profile.resolve(DESCRIPTOR);
+        }
+
+        private boolean previewsEnabled() throws IOException {
+            return DesktopFiles.read(profile.resolve("settings.json"), DesktopSettings.class, new DesktopSettings()).previewUpdates;
         }
 
         synchronized void refreshStatus() throws Exception {
@@ -122,13 +129,16 @@ final class DesktopServiceBridge implements AutoCloseable {
                 case "registerMagnet" -> { DesktopSession.registerMagnet(); return true; }
                 case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); return true; }
                 case "pairAllowInternet" -> { new WindowsPairingFirewall().allowInternet(); return true; }
+                case "startEngineService" -> { RemoteServiceSetup.startRegisteredService(); return true; }
                 case "pairFirewall" -> {
                     new WindowsPairingFirewall().allow();
                     var refresh = new JsonObject();
                     refresh.addProperty("refreshFirewall", true);
                     return request("pairStatus", refresh);
                 }
-                case "updateApply" -> throw new IOException("Use the machine installer to update Droplet while its Windows service is enabled.");
+                case "updates" -> { return updates.check(DesktopSession.VERSION, previewsEnabled()); }
+                case "updateStatus" -> { return updates.progress(); }
+                case "updateApply" -> { return updates.apply(profile, DesktopSession.s(input, "version"), previewsEnabled()); }
                 default -> {
                     var result = request(action, input);
                     if (action.equals("openFolder")) {
@@ -162,8 +172,12 @@ final class DesktopServiceBridge implements AutoCloseable {
             var command = new JsonObject();
             command.addProperty("action", action);
             command.add("input", input);
+            var timeout = switch (action) {
+                case "state", "uiStatus", "queue" -> Duration.ofSeconds(6);
+                default -> Duration.ofMinutes(3);
+            };
             var request = HttpRequest.newBuilder(URI.create("https://127.0.0.1:" + active.port() + "/command"))
-                .timeout(Duration.ofMinutes(3)).header("Authorization", active.token()).header("Content-Type", "application/json")
+                .timeout(timeout).header("Authorization", active.token()).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(DesktopFiles.JSON.toJson(command))).build();
             var reply = transport.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (var body = reply.body()) {

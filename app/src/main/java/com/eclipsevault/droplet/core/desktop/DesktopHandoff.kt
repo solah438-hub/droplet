@@ -105,7 +105,8 @@ class DesktopHandoff(context: Context) {
     private val prefs = context.getSharedPreferences("desktop_handoff", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
-    private var pinnedClient: Pair<String, OkHttpClient>? = null
+    private var pinnedLanClient: Pair<String, OkHttpClient>? = null
+    private var pinnedInternetClient: Pair<String, OkHttpClient>? = null
     @Volatile private var directActive = false
     init {
         if (prefs.contains("relay")) prefs.edit().remove("relay").apply()
@@ -236,9 +237,7 @@ class DesktopHandoff(context: Context) {
             val token = readToken()
             val pin = prefs.getString("pin", null)
             val direct = directAccess(pin)
-            val onCellular = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-            var usedDirect = direct != null && onCellular
+            var usedDirect = direct != null && usingCellular()
             val result = try {
                 if (usedDirect && direct != null) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
                 else listJobs(local, token, pin, if (direct != null) 2 else 5)
@@ -288,10 +287,14 @@ class DesktopHandoff(context: Context) {
 
     private fun activeAccess(): Pair<HttpUrl, OkHttpClient> {
         val pin = prefs.getString("pin", null)
-        if (directActive) return checkNotNull(directAccess(pin)) { "The PC internet address changed. Retry the connection." }
+        if (directActive || usingCellular()) directAccess(pin)?.let { return it }
         val endpoint = parseAddress(address)
         return endpoint to transport(endpoint, pin)
     }
+
+    private fun usingCellular(): Boolean =
+        connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
 
     private fun directAccess(pin: String?): Pair<HttpUrl, OkHttpClient>? {
         if (pin == null) return null
@@ -357,7 +360,7 @@ class DesktopHandoff(context: Context) {
         } catch (failure: IOException) {
             val endpoint = "${request.url.host}:${request.url.port}"
             val message = when (failure) {
-                is InterruptedIOException, is ConnectException, is NoRouteToHostException -> {
+                is InterruptedIOException, is ConnectException, is NoRouteToHostException, is java.net.UnknownHostException -> {
                     if (direct) throw IOException("Can’t reach the PC at $endpoint. Check Internet access in Droplet PC and its router or tunnel.", failure)
                     throw DesktopLanUnavailable("Can’t reach $endpoint. Check that both devices are on the same local network and use Allow local network in Droplet for Windows. Guest Wi-Fi and VPNs can block this connection.", failure)
                 }
@@ -373,7 +376,8 @@ class DesktopHandoff(context: Context) {
         if (pin == null) return client
         require(pin.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid desktop identity in pairing code" }
         val key = "${endpoint.host}:${endpoint.port}|$pin|$direct"
-        pinnedClient?.takeIf { it.first == key }?.let { return it.second }
+        val saved = if (direct) pinnedInternetClient else pinnedLanClient
+        saved?.takeIf { it.first == key }?.let { return it.second }
         val expected = Base64.decode(pin, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -393,18 +397,14 @@ class DesktopHandoff(context: Context) {
             .hostnameVerifier { host, _ -> host == endpoint.host }
         if (isPrivateDesktopIpv4(endpoint.host)) builder.proxy(Proxy.NO_PROXY)
         if (direct) builder.retryOnConnectionFailure(false)
-        return builder.build().also { pinnedClient = key to it }
+        return builder.build().also {
+            if (direct) pinnedInternetClient = key to it else pinnedLanClient = key to it
+        }
     }
 
     private fun readToken(): String {
         val raw = prefs.getString("token", null) ?: error("Pair a desktop in Settings first")
         return unseal(raw)
-    }
-
-    private fun seal(value: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
-        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
     }
 
     private fun unseal(value: String): String {

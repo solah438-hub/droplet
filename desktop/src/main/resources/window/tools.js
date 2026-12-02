@@ -316,7 +316,7 @@ const settingsGroups = {
   'Torrent search':[
     ['torznabUrl','Prowlarr or Jackett Torznab API address','text'],['torznabKey','Torznab API key','password'],
     ['stremioManifest','Stremio or Torrentio manifest URL','password']],
-  'Updates':[['dailyUpdates','Daily GitHub update reminders','bool']]
+  'Updates':[['dailyUpdates','Daily GitHub update reminders','bool'],['previewUpdates','Include preview updates','bool']]
 };
 let settingsView={data:null,group:'Appearance',query:''};
 function showSettings(args = {}) {

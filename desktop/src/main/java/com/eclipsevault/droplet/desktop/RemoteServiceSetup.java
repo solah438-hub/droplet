@@ -5,9 +5,38 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.concurrent.TimeUnit;
 
 final class RemoteServiceSetup {
     private RemoteServiceSetup() {}
+
+    static void startRegisteredService() throws IOException, InterruptedException {
+        String windows = System.getenv("SystemRoot");
+        if (windows == null) throw new IOException("Windows service management is unavailable.");
+        String start = """
+            $ErrorActionPreference='Stop'
+            try {
+                $service = Get-Service -Name 'DropletRemote'
+                if ($service.Status -eq 'Stopped') { Start-Service -Name $service.Name }
+                $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(40))
+                exit 0
+            } catch { exit 1 }
+            """;
+        String elevate = "$ErrorActionPreference='Stop'; try { "
+            + "$process=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru "
+            + "-ArgumentList '-NoProfile -NonInteractive -EncodedCommand " + encode(start, StandardCharsets.UTF_16LE)
+            + "'; exit $process.ExitCode } catch { exit 1 }";
+        Path powershell = Path.of(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        var request = new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+            "-EncodedCommand", encode(elevate, StandardCharsets.UTF_16LE)).start();
+        if (!request.waitFor(90, TimeUnit.SECONDS)) {
+            request.destroyForcibly();
+            throw new IOException("Windows did not finish starting Droplet Remote Access. Check its status in Windows Services.");
+        }
+        if (request.exitValue() != 0) {
+            throw new IOException("Windows could not start Droplet Remote Access. Approve the administrator prompt and check the service in Windows Services.");
+        }
+    }
 
     static void launch(Path profile) throws IOException {
         String program = System.getProperty("jpackage.app-path", "");

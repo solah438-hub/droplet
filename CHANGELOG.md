@@ -3,6 +3,13 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.13 preview - 2026-12-02 — Vaavu Patch 13
+
+- The window reconnects automatically while the Windows service starts. If it is still unavailable, Droplet shows the startup error and offers controls to retry or start the service.
+- Windows installs a single Droplet PC shortcut. The compatibility launcher continues to support existing firewall rules.
+- Added a themed Windows installer and updater with optional launch after installation or an upgrade. The updater can verify and download releases from the Windows app with the background service enabled.
+- Windows skips overlapping transfer refreshes. Android reuses separate connections for local and internet handoff and routes transfer actions over the internet immediately on cellular when an internet address is configured.
+
 ## 1.11.12 Windows preview - 2026-12-02
 
 - Opening Droplet PC again from Start or the system tray now restores a minimized window.

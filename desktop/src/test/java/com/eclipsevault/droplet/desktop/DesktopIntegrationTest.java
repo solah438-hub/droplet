@@ -37,6 +37,8 @@ public final class DesktopIntegrationTest {
         DesktopFiles.write(directory.resolve("settings.json"), settings);
         String pin;
         try (var ui = new DesktopServiceBridge.Client(directory)) {
+            var unavailable = assertThrows(IOException.class, ui::refreshStatus);
+            assertTrue(unavailable.getMessage().contains("starting or stopped"));
             try (var engine = new DesktopSession(directory, (title, body) -> {}, true);
                  var listening = new DesktopServiceBridge(directory, engine)) {
                 pin = engine.serviceIdentity().pin();
@@ -339,6 +341,12 @@ public final class DesktopIntegrationTest {
         assertEquals("1.11.1", DesktopUpdates.parse(plain, "1.11.0").version());
         assertNull(DesktopUpdates.parse(plain.replace("github.com", "other.invalid"), "1.11.0"));
         assertNull(DesktopUpdates.parse(plain, "1.11.1"));
+        String preview = plain.replace("\"prerelease\":false", "\"prerelease\":true").replace("v1.11.1", "v1.11.1-preview");
+        assertNull(DesktopUpdates.parse(preview, "1.11.0"));
+        var optIn = JsonParser.parseString(preview).getAsJsonObject();
+        assertEquals("1.11.1", DesktopUpdates.parse(optIn, "1.11.0", true).version());
+        var pcPreview = JsonParser.parseString(preview.replace("-preview", "-pc-preview")).getAsJsonObject();
+        assertEquals("1.11.1", DesktopUpdates.parse(pcPreview, "1.11.0", true).version());
         assertTrue(TransferEngine.inside("22:00-06:00", LocalTime.of(1, 30)));
         assertFalse(TransferEngine.inside("22:00-06:00", LocalTime.of(11, 0)));
     }

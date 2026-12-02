@@ -34,17 +34,19 @@ tasks.processResources {
     from(layout.projectDirectory.file("packaging/Install-RemoteService.ps1")) { into("service") }
 }
 
-tasks.register<Exec>("packageWindows") {
+val windowsVersion = project.version.toString()
+val machineInstaller = providers.gradleProperty("dropletMachineInstaller").map { it.toBoolean() }.getOrElse(false)
+val installerMsi = layout.buildDirectory.file("msi/Droplet PC-$windowsVersion.msi")
+
+val packageWindowsMsi = tasks.register<Exec>("packageWindowsMsi") {
     group = "distribution"
-    description = "Builds the per-user Windows x64 installer using JDK 21 and WiX 3."
+    description = "Builds the Windows x64 installer payload using JDK 21 and WiX 3."
     dependsOn(tasks.installDist)
     val tools = javaToolchains.launcherFor(java.toolchain)
     val installDir = layout.buildDirectory.dir("install/DropletDesktop/lib")
-    val outputDir = layout.buildDirectory.dir("installer")
+    val outputDir = layout.buildDirectory.dir("msi")
     inputs.dir(installDir)
-    outputs.dir(outputDir)
-    val packageVersion = project.version.toString()
-    val machineInstaller = providers.gradleProperty("dropletMachineInstaller").map { it.toBoolean() }.getOrElse(false)
+    outputs.file(installerMsi)
     inputs.property("machineInstaller", machineInstaller)
     val association = layout.projectDirectory.file("packaging/torrent.properties").asFile
     val icon = layout.projectDirectory.file("packaging/droplet.ico").asFile
@@ -54,7 +56,7 @@ tasks.register<Exec>("packageWindows") {
     inputs.file(legacyLauncher)
     executable = tools.get().metadata.installationPath.file("bin/jpackage.exe").asFile.absolutePath
     args(
-        "--type", "exe", "--name", "Droplet PC", "--install-dir", "DropletDesktop", "--app-version", packageVersion,
+        "--type", "msi", "--name", "Droplet PC", "--install-dir", "DropletDesktop", "--app-version", windowsVersion,
         "--input", installDir.get().asFile.absolutePath, "--dest", outputDir.get().asFile.absolutePath,
         "--main-jar", tasks.jar.get().archiveFileName.get(),
         "--main-class", application.mainClass.get(), "--vendor", "Ahmed Solah",
@@ -65,4 +67,21 @@ tasks.register<Exec>("packageWindows") {
         "--win-upgrade-uuid", "ef591570-b50d-4674-b283-c531a19c925f"
     )
     if (!machineInstaller) args("--win-per-user-install")
+}
+
+tasks.register<Exec>("packageWindows") {
+    group = "distribution"
+    description = "Builds the themed Windows installer and updater."
+    dependsOn(packageWindowsMsi)
+    val packaging = layout.projectDirectory.dir("packaging")
+    val output = layout.buildDirectory.file("installer/Droplet PC-$windowsVersion.exe")
+    val setup = packaging.file("Build-Installer.ps1")
+    inputs.files(installerMsi, setup, packaging.file("DropletInstaller.cs"),
+        packaging.file("DropletInstaller.manifest"), packaging.file("droplet.ico"))
+    inputs.property("machineInstaller", machineInstaller)
+    outputs.file(output)
+    commandLine("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        "-File", setup.asFile.absolutePath, "-Msi", installerMsi.get().asFile.absolutePath,
+        "-Output", output.get().asFile.absolutePath, "-Version", windowsVersion,
+        "-Machine", machineInstaller.toString())
 }

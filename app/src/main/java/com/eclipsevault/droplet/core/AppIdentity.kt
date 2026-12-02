@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 11"
+    const val VERSION_CODENAME = "Vaavu Patch 13"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,13 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.11", versionCode = 37, releaseDate = "2026-12-02", codename = "Vaavu Patch 11", isCurrent = true,
+            versionName = "1.11.13", versionCode = 38, releaseDate = "2026-12-02", codename = "Vaavu Patch 13", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Keep separate connections for local and internet PC access. Use the internet address immediately when sending or controlling transfers on mobile data."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.11", versionCode = 37, releaseDate = "2026-12-02", codename = "Vaavu Patch 11", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Connect to a paired PC at its own internet HTTPS address."
             )))

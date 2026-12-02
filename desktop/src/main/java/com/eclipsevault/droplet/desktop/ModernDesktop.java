@@ -187,7 +187,7 @@ public final class ModernDesktop {
                     ready = true;
                     page = (JSObject) engine.executeScript("window");
                     page.setMember("dropletBackend", bridge);
-                    try { page.call("dropletStart", capture == null ? "" : previewPage); }
+                    try { page.call("dropletStart", capture == null ? "" : previewPage, session instanceof DesktopServiceBridge.Client); }
                     catch (RuntimeException failed) {
                         System.err.println("Droplet window could not start: " + failed + " / " +
                             engine.executeScript("String(window.dropletUiError || '')"));
