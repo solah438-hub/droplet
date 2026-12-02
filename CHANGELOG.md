@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.10 preview - 2026-12-02 — Vaavu Patch 10
+
+- The hosted relay can use Android’s WebView HTTPS stack on mobile data. Android falls back to the system HTTP engine and standard HTTPS if the browser transport fails.
+- Added a browser check for the relay’s health and session-opening requests.
+
 ## 1.11.9 preview - 2026-12-02 — Vaavu Patch 9
 
 - Relay tests now have a 25-second deadline. HTTPS requests cancel when their transport deadline expires so a stalled request can’t stop fallback.

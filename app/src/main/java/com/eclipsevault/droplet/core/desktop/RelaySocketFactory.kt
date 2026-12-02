@@ -63,7 +63,8 @@ internal class RelaySocketFactory(
     private val outer: OkHttpClient,
     private val route: RelayRoute,
     private val preferHttps: Boolean,
-    private val androidHttps: RelayHttpTransport?
+    private val androidHttps: RelayHttpTransport?,
+    private val browserHttps: RelayHttpTransport?
 ) : SocketFactory() {
     private val standardHttps = OkHttpRelayTransport(outer)
     override fun createSocket(): Socket = object : Socket() {
@@ -132,24 +133,24 @@ internal class RelaySocketFactory(
         error("Use an unconnected relay socket")
 
     private fun openHttps(peer: Socket) {
-        val androidFailure = if (androidHttps != null) {
+        val attempts = listOfNotNull(
+            browserHttps?.let { Triple("Browser HTTPS", it, 7_000L) },
+            androidHttps?.let { Triple("Android HTTPS", it, 5_000L) },
+            Triple("Standard HTTPS", standardHttps, 8_000L)
+        )
+        val problems = mutableListOf<String>()
+        var lastFailure: IOException? = null
+        for ((name, client, timeout) in attempts) {
             try {
-                RelayHttpStream.open(androidHttps, route, peer, 7_000)
+                RelayHttpStream.open(client, route, peer, timeout)
                 return
             } catch (failure: IOException) {
-                if (failure is RelayConnectionException) throw failure
-                failure
+                if (failure is RelayConnectionException || Thread.currentThread().isInterrupted) throw failure
+                problems.add("$name: ${failureKind(failure)}")
+                lastFailure = failure
             }
-        } else null
-        try {
-            RelayHttpStream.open(standardHttps, route, peer, 10_000)
-        } catch (failure: IOException) {
-            if (failure is RelayConnectionException) throw failure
-            val androidDetail = androidFailure?.let { "Android HTTPS: ${failureKind(it)}. " }.orEmpty()
-            throw RelayConnectionException(
-                "Couldn’t open the Droplet relay. ${androidDetail}Standard HTTPS: ${failureKind(failure)}.", failure
-            )
         }
+        throw RelayConnectionException("Couldn’t open the Droplet relay. ${problems.joinToString(". ")}.", lastFailure)
     }
 
     private fun failureKind(failure: IOException): String {

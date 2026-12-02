@@ -113,6 +113,7 @@ class DesktopHandoff(context: Context) {
     private var pinnedClient: Pair<String, OkHttpClient>? = null
     private val relayOuter = client.newBuilder().pingInterval(25, TimeUnit.SECONDS)
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(13, TimeUnit.SECONDS).build()
+    private val browserRelayHttps by lazy { BrowserRelayHttpTransport(context.applicationContext) }
     private val androidRelayHttps: RelayHttpTransport? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             try {
@@ -351,8 +352,10 @@ class DesktopHandoff(context: Context) {
             }
         }.build()
         val nativeTransport = if (key.cellular) androidRelayHttps else null
+        val browserTransport = if (key.cellular && route.phoneUrl().host == HOSTED_RELAY_HOST) browserRelayHttps else null
         val tunneled = transport(endpoint, pin).newBuilder().connectionPool(ConnectionPool())
-            .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular, androidHttps = nativeTransport))
+            .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular,
+                androidHttps = nativeTransport, browserHttps = browserTransport))
             .proxy(Proxy.NO_PROXY)
             .dns(object : Dns {
                 override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
