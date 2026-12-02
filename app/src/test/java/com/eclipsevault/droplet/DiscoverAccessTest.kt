@@ -25,6 +25,36 @@ import org.robolectric.annotation.Config
 class DiscoverAccessTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun selectionIndicatorTravelsBetweenTabs() {
+        val settingsSelected = mutableStateOf(false)
+        compose.setContent {
+            DropletTheme {
+                FloatingPillNavBar(
+                    isTorrentsSelected = !settingsSelected.value,
+                    isSettingsSelected = settingsSelected.value,
+                    hasActiveDownloads = false,
+                    isSearchSelected = false,
+                    exploreLabel = null,
+                    exploreIcon = DropletIcons.Apps,
+                    onSelectTorrents = {},
+                    onCustomAppClick = {},
+                    onCustomAppLongClick = {},
+                    onSelectSettings = { settingsSelected.value = true }
+                )
+            }
+        }
+
+        val indicator = compose.onNodeWithTag("nav_indicator")
+        val start = indicator.fetchSemanticsNode().boundsInRoot.left
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("nav_settings").performClick()
+        compose.mainClock.advanceTimeBy(144)
+        val during = indicator.fetchSemanticsNode().boundsInRoot.left
+        compose.mainClock.advanceTimeBy(400)
+        val end = indicator.fetchSemanticsNode().boundsInRoot.left
+        assertTrue("The pill should move before reaching Settings", start < during && during < end)
+    }
+
     @Test fun freshSettingsRequireASavedTmdbCredential() {
         val client = TmdbClient()
         val defaults = DropletSettings()

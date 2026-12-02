@@ -6,6 +6,7 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.geometry.Point3D;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.image.Image;
@@ -24,6 +25,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.web.WebView;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.util.Duration;
@@ -39,6 +41,16 @@ import java.util.concurrent.*;
 
 public final class ModernDesktop {
     private ModernDesktop() {}
+
+    static Rectangle2D fitWindow(Rectangle2D desired, Rectangle2D workArea) {
+        double width = Math.min(desired.getWidth(), workArea.getWidth());
+        double height = Math.min(desired.getHeight(), workArea.getHeight());
+        return new Rectangle2D(
+            Math.clamp(desired.getMinX(), workArea.getMinX(), workArea.getMinX() + (workArea.getWidth() - width)),
+            Math.clamp(desired.getMinY(), workArea.getMinY(), workArea.getMinY() + (workArea.getHeight() - height)),
+            width, height
+        );
+    }
 
     public static void main(String[] args) {
         if (args.length == 1 && args[0].startsWith("--engine-service=")) {
@@ -117,16 +129,20 @@ public final class ModernDesktop {
                 stage.setTitle("Droplet PC");
                 var logo = new Image(Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png")));
                 stage.getIcons().add(logo);
-                titleBar = new DesktopTitleBar(stage, logo, stage::hide, this::closeWindow);
+                titleBar = new DesktopTitleBar(stage, logo, stage::hide, this::closeWindow, this::fitCurrentWindow);
                 var root = new VBox(titleBar, view);
                 VBox.setVgrow(view, Priority.ALWAYS);
                 view.setMinHeight(0);
-                var scene = new Scene(root, capture == null ? 1310 : 1336, capture == null ? 849 : 851);
+                var area = Screen.getPrimary().getVisualBounds();
+                var initial = fitWindow(new Rectangle2D(
+                    area.getMinX() + (area.getWidth() - 1310) / 2,
+                    area.getMinY() + (area.getHeight() - 849) / 2, 1310, 849), area);
+                var scene = new Scene(root, capture == null ? initial.getWidth() : 1336,
+                    capture == null ? initial.getHeight() : 851);
                 scene.getStylesheets().add(Objects.requireNonNull(ModernDesktop.class.getResource("/window/chrome.css")).toExternalForm());
                 titleBar.installResize(stage, scene);
                 stage.setScene(scene);
-                stage.setMinWidth(820);
-                stage.setMinHeight(590);
+                if (capture == null) applyBounds(initial, area);
                 stage.setOnShown(event -> {
                     if (frame != null) frame.apply(stage.getTitle());
                     view.requestFocus();
@@ -163,9 +179,30 @@ public final class ModernDesktop {
 
         private void restoreWindow() {
             window.setIconified(false);
+            fitCurrentWindow();
             window.show();
             window.toFront();
             window.requestFocus();
+        }
+
+        private void fitCurrentWindow() {
+            if (capture != null || window.isMaximized()) return;
+            double x = window.getX(), y = window.getY(), width = window.getWidth(), height = window.getHeight();
+            var screen = Screen.getScreensForRectangle(x + width / 2, y + height / 2, 1, 1)
+                .stream().findFirst().orElse(Screen.getPrimary());
+            var area = screen.getVisualBounds();
+            var desired = new Rectangle2D(x, y, Math.max(width, Math.min(820, area.getWidth())),
+                Math.max(height, Math.min(590, area.getHeight())));
+            applyBounds(fitWindow(desired, area), area);
+        }
+
+        private void applyBounds(Rectangle2D bounds, Rectangle2D area) {
+            window.setMinWidth(Math.min(820, area.getWidth()));
+            window.setMinHeight(Math.min(590, area.getHeight()));
+            window.setWidth(bounds.getWidth());
+            window.setHeight(bounds.getHeight());
+            window.setX(bounds.getMinX());
+            window.setY(bounds.getMinY());
         }
 
         private void configureWebView() throws IOException {
@@ -262,6 +299,13 @@ public final class ModernDesktop {
         }
 
         public final class Bridge {
+            public void setSmokeWindowSize(int width, int height) {
+                if (smokeReport == null || closing) return;
+                Platform.runLater(() -> {
+                    window.setWidth(width);
+                    window.setHeight(height);
+                });
+            }
             public boolean checkNativeTitleBar() {
                 if (smokeReport == null || titleBar == null) return false;
                 var widgets = titleBar.getChildren();

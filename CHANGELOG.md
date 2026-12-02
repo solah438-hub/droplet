@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.14 preview - 2026-12-02 — Vaavu Patch 14
+
+- Windows fits the window inside the monitor’s usable area and keeps the status row visible when the sidebar needs to scroll.
+- Android restores the sliding floating navigation pill and transitions the icon and label colors between tabs.
+
 ## 1.11.13 preview - 2026-12-02 — Vaavu Patch 13
 
 - The window reconnects automatically while the Windows service starts. If it is still unavailable, Droplet shows the startup error and offers controls to retry or start the service.

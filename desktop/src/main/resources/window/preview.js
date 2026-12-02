@@ -197,5 +197,18 @@ async function runUiSmoke() {
   navigate('transfers',{},true);
   if(!ui.selected) (await settle('#queue-rows .queue-item')).click();
   await settle('#speed-chart');
+  await check('Status stays visible in a short window',async()=>{
+    window.dropletBackend.setSmokeWindowSize(920,420);
+    try {
+      for(let i=0;i<25 && innerHeight>450;i++) await new Promise(resolve=>setTimeout(resolve,60));
+      const status=$('.rail-bottom').getBoundingClientRect(), nav=$('#nav');
+      if(innerHeight>450 || status.top<0 || status.bottom>innerHeight ||
+         status.height===0 || nav.scrollHeight<=nav.clientHeight) {
+        stop('Status must fit and navigation must scroll in the compact viewport');
+      }
+    } finally {
+      window.dropletBackend.setSmokeWindowSize(1336,851);
+    }
+  });
   setTimeout(()=>window.dropletBackend.report(JSON.stringify({successes,errors,windowTitle:document.title})),450);
 }

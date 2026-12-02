@@ -30,6 +30,18 @@ public final class DesktopIntegrationTest {
         NativeTorrent.prepare(Path.of("build", "test-native"));
     }
 
+    @Test public void windowFitsUsableAreaOnSmallAndOffsetMonitors() {
+        var small = new javafx.geometry.Rectangle2D(-854, 24, 854, 506);
+        var tooLarge = new javafx.geometry.Rectangle2D(-1050, -110, 1310, 849);
+        assertEquals(small, ModernDesktop.fitWindow(tooLarge, small));
+
+        var desktop = new javafx.geometry.Rectangle2D(0, 0, 1920, 1040);
+        var visible = new javafx.geometry.Rectangle2D(300, 95, 1310, 849);
+        assertEquals(visible, ModernDesktop.fitWindow(visible, desktop));
+        var tooLow = new javafx.geometry.Rectangle2D(300, 700, 1310, 849);
+        assertEquals(new javafx.geometry.Rectangle2D(300, 191, 1310, 849), ModernDesktop.fitWindow(tooLow, desktop));
+    }
+
     @Test public void uiReattachesToRestartedHeadlessEngineWithoutChangingPcIdentity() throws Exception {
         Path directory = files.newFolder().toPath();
         var settings = config(files.newFolder().toPath());

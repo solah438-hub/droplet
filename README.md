@@ -83,7 +83,7 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-The remote access preview lets a paired phone reach Droplet PC over the internet. Use a public address on your router or run Tailscale Funnel on Windows if your network blocks inbound connections. Android only needs Droplet. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.13-preview) · [Internet access setup](docs/internet-access.md)
+The remote access preview lets a paired phone reach Droplet PC over the internet. Use a public address on your router or run Tailscale Funnel on Windows if your network blocks inbound connections. Android only needs Droplet. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.14-preview) · [Internet access setup](docs/internet-access.md)
 
 ## Transfer tools on both platforms
 

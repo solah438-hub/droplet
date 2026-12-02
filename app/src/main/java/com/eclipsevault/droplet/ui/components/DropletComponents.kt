@@ -35,11 +35,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -89,7 +91,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -97,6 +98,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import com.eclipsevault.droplet.ui.icons.LucideIcon
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -312,10 +314,11 @@ fun FloatingPillNavBar(
     }
     val indicatorPosition = animateFloatAsState(
         selectedTab.coerceAtLeast(0).toFloat(),
-        spring(dampingRatio = 0.92f, stiffness = Spring.StiffnessMedium),
+        tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "floating_nav_indicator"
     )
     val indicatorColor = MaterialTheme.colorScheme.primaryContainer
+    val indicatorDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
 
     // Transparent wrapper so scrolling content remains clearly visible around the floating pill
     Box(
@@ -337,77 +340,77 @@ fun FloatingPillNavBar(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
             )
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .selectableGroup()
-                    .drawBehind {
-                        if (selectedTab >= 0) {
-                            val width = size.width / tabCount
-                            val logicalTab = indicatorPosition.value.coerceIn(0f, (tabCount - 1).toFloat())
-                            val index = if (layoutDirection == LayoutDirection.Rtl) tabCount - 1 - logicalTab else logicalTab
-                            drawRoundRect(
-                                color = indicatorColor,
-                                topLeft = Offset(index * width, 0f),
-                                size = Size(width, size.height),
-                                cornerRadius = CornerRadius(size.height / 2f)
-                            )
-                        }
-                    },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PillNavItem(
-                    label = stringResource(R.string.nav_torrents),
-                    selected = isTorrentsSelected,
-                    showBadge = hasActiveDownloads,
-                    badgeColor = semantic.downloading,
-                    onClick = onSelectTorrents,
-                    onLongClick = null,
-                    modifier = Modifier.weight(1f).testTag("nav_torrents")
-                ) { tint, tap ->
-                    Icon(
-                        imageVector = DropletIcons.Download,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(22.dp),
-                        tapSignal = tap,
-                        tapDurationMillis = 260
-                    )
-                }
-
-                if (exploreLabel != null) {
-                    PillNavItem(
-                        label = exploreLabel,
-                        selected = isSearchSelected,
-                        showBadge = false,
-                        badgeColor = semantic.downloading,
-                        onClick = onCustomAppClick,
-                        onLongClick = onCustomAppLongClick,
-                        modifier = Modifier.weight(1f).testTag("nav_custom_app")
-                    ) { tint, tap ->
-                        Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp),
-                            tapSignal = tap, tapDurationMillis = 260)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                val tabWidth = maxWidth / tabCount
+                if (selectedTab >= 0) {
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            Modifier.width(tabWidth).fillMaxHeight()
+                                .graphicsLayer {
+                                    val index = indicatorPosition.value.coerceIn(0f, (tabCount - 1).toFloat())
+                                    translationX = size.width * index * indicatorDirection
+                                }
+                                .background(indicatorColor, CircleShape)
+                                .testTag("nav_indicator")
+                        )
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PillNavItem(
+                        label = stringResource(R.string.nav_torrents),
+                        selected = isTorrentsSelected,
+                        showBadge = hasActiveDownloads,
+                        badgeColor = semantic.downloading,
+                        onClick = onSelectTorrents,
+                        onLongClick = null,
+                        modifier = Modifier.weight(1f).testTag("nav_torrents")
+                    ) { tint, tap ->
+                        Icon(
+                            imageVector = DropletIcons.Download,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                            tapSignal = tap,
+                            tapDurationMillis = 260
+                        )
+                    }
 
-                PillNavItem(
-                    label = stringResource(R.string.nav_settings),
-                    selected = isSettingsSelected,
-                    showBadge = false,
-                    badgeColor = semantic.downloading,
-                    onClick = onSelectSettings,
-                    onLongClick = null,
-                    modifier = Modifier.weight(1f).testTag("nav_settings")
-                ) { tint, tap ->
-                    Icon(
-                        imageVector = DropletIcons.Settings,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(22.dp),
-                        tapSignal = tap,
-                        tapDurationMillis = 260
-                    )
+                    if (exploreLabel != null) {
+                        PillNavItem(
+                            label = exploreLabel,
+                            selected = isSearchSelected,
+                            showBadge = false,
+                            badgeColor = semantic.downloading,
+                            onClick = onCustomAppClick,
+                            onLongClick = onCustomAppLongClick,
+                            modifier = Modifier.weight(1f).testTag("nav_custom_app")
+                        ) { tint, tap ->
+                            Icon(exploreIcon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp),
+                                tapSignal = tap, tapDurationMillis = 260)
+                        }
+                    }
+
+                    PillNavItem(
+                        label = stringResource(R.string.nav_settings),
+                        selected = isSettingsSelected,
+                        showBadge = false,
+                        badgeColor = semantic.downloading,
+                        onClick = onSelectSettings,
+                        onLongClick = null,
+                        modifier = Modifier.weight(1f).testTag("nav_settings")
+                    ) { tint, tap ->
+                        Icon(
+                            imageVector = DropletIcons.Settings,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                            tapSignal = tap,
+                            tapDurationMillis = 260
+                        )
+                    }
                 }
             }
         }
@@ -427,7 +430,11 @@ private fun PillNavItem(
     iconContent: @Composable (Color, Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val contentColor by animateColorAsState(
+        if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        tween(durationMillis = 220),
+        label = "floating_nav_content_color"
+    )
     var tapSignal by remember { mutableIntStateOf(0) }
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()

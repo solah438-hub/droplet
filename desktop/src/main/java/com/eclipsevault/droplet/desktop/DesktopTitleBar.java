@@ -35,7 +35,7 @@ final class DesktopTitleBar extends HBox {
     private static final String MAXIMIZE = "M5 3h14q2 0 2 2v14q0 2 -2 2h-14q-2 0 -2 -2v-14q0 -2 2 -2Z";
     private static final String RESTORE = "M10 8h10q2 0 2 2v10q0 2 -2 2h-10q-2 0 -2 -2v-10q0 -2 2 -2Z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2";
 
-    DesktopTitleBar(Stage window, Image image, Runnable hideToTray, Runnable close) {
+    DesktopTitleBar(Stage window, Image image, Runnable hideToTray, Runnable close, Runnable fitWindow) {
         this.window = window;
         getStyleClass().add("desktop-title-bar");
         setAlignment(Pos.CENTER_LEFT);
@@ -74,7 +74,10 @@ final class DesktopTitleBar extends HBox {
             }
             window.setX(nextX); window.setY(nextY);
         });
-        dragArea.setOnMouseReleased(event -> dragging = false);
+        dragArea.setOnMouseReleased(event -> {
+            if (dragging) fitWindow.run();
+            dragging = false;
+        });
         var minimize = button("Minimize", "M5 12h14", () -> window.setIconified(true));
         trayButton = button("Minimize to tray", "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5", hideToTray);
         var maximize = button("Maximize", MAXIMIZE, () -> window.setMaximized(!window.isMaximized()));

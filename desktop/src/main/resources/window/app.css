@@ -41,6 +41,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 ::selection { background:var(--accent); color:var(--accent-ink); }
 #app { height:100%; display:flex; }
 .rail { flex:0 0 202px; padding:22px 13px 17px; background:var(--rail); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+#nav { flex:1 1 auto; min-height:0; overflow:auto; margin-inline:-13px; padding-inline:13px; }
+.brand,.rail-bottom { flex:none; }
 .brand { display:flex; align-items:center; gap:9px; padding:0 8px 23px; background:none; color:var(--text); border:0; text-align:left; white-space:nowrap; font-size:22px; font-weight:700; letter-spacing:-.05em; }
 .brand img { width:37px; height:37px; border-radius:11px; }
 .nav-group { margin:16px 10px 7px; color:var(--soft); font-size:11px; font-weight:680; text-transform:uppercase; letter-spacing:.09em; }
@@ -357,3 +359,10 @@ body[data-motion="false"] *,body[data-motion="false"] *::before,body[data-motion
 body[data-window-focused="false"] *,body[data-window-focused="false"] *::before,body[data-window-focused="false"] *::after { animation-play-state:paused !important; transition-duration:0s !important; scroll-behavior:auto !important; }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; } }
 @media (max-width:1050px) { .rail{flex-basis:165px}.page{padding-left:19px;padding-right:19px}.topbar{padding-left:19px;padding-right:19px}.queue-item,.queue-head{grid-template-columns:minmax(95px,1.5fr) minmax(66px,.75fr) minmax(56px,.63fr)}.queue-rate{display:none}.button{padding-left:9px;padding-right:9px}.split{grid-template-columns:minmax(255px,var(--queue-width,1.1fr)) 7px minmax(260px,1fr)} }
+@media (max-height:650px) {
+  .rail { padding-top:10px; padding-bottom:8px; }
+  .rail .brand { padding-bottom:10px; }
+  .nav-group { margin-block:8px 4px; }
+  .rail .nav-item { min-height:34px; padding-block:5px; }
+  .rail-bottom { padding-top:7px; }
+}

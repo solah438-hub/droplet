@@ -103,8 +103,10 @@ function layoutLivingSurfaces() {
     if (!overlay.hidden) {
       overlay.querySelectorAll('.dialog').forEach(node=>add(node));
     } else {
-      document.querySelectorAll('.rail .brand,.nav-item,.rail-bottom,.topbar .page-heading,.topbar .top-actions > *')
+      document.querySelectorAll('.rail .brand,.rail-bottom,.topbar .page-heading,.topbar .top-actions > *')
         .forEach(node=>add(node));
+      const navViewport=nav.getBoundingClientRect();
+      nav.querySelectorAll('.nav-item').forEach(node=>add(node,navViewport));
       screen.querySelectorAll('.panel:not(.queue-list):not(.settings-menu):not(#settings-fields),#settings-groups button,.settings-field,#settings-fields .panel-heading,.metric,.poster-grid .poster,.hero,.detail-hero,.detail-overview,.queue-item,.shelf-head')
         .forEach(node=>add(node,viewport));
       screen.querySelectorAll('.shelf-track').forEach(rail=>{
@@ -188,6 +190,7 @@ const livingLayoutObserver=new MutationObserver(records=>{
 livingLayoutObserver.observe($('#app'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 livingLayoutObserver.observe(overlay,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 screen.addEventListener('scroll',layoutLivingSurfaces,true);
+nav.addEventListener('scroll',layoutLivingSurfaces);
 window.addEventListener('resize',layoutLivingSurfaces);
 screen.addEventListener('animationend',event=>{if(event.target.classList.contains('page')) layoutLivingSurfaces();});
 overlay.addEventListener('animationend',event=>{if(event.target.classList.contains('dialog')) layoutLivingSurfaces();});
