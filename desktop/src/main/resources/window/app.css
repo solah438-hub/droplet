@@ -257,6 +257,12 @@ body[data-living="true"] .queue-item[data-state="Error"]::after { background:lin
 .pair-code { display:block; margin:14px auto; width:100%; height:auto; max-width:420px; background:#fff; border-radius:7px; }
 .network-status { padding-top:12px; margin-top:12px; border-top:1px solid var(--line); }
 .pair-note { color:var(--muted); line-height:1.55; margin:5px 0 10px; }
+.pairing-guide { border-top:2px solid var(--accent); }
+.pair-steps { margin:8px 0 14px; padding-left:23px; color:var(--muted); line-height:1.55; }
+.pair-steps li + li { margin-top:5px; }
+.pair-qr-preview { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin-top:14px; }
+.pair-code-compact { width:144px; max-width:100%; margin:0; }
+.pair-endpoint { display:flex; align-items:center; gap:10px; flex-wrap:wrap; overflow-wrap:anywhere; }
 .secret-field { width:100%; font-family:Consolas,monospace; }
 .section { margin-bottom:17px; }
 .settings-grid { display:grid; grid-template-columns:170px minmax(0,1fr); gap:16px; }

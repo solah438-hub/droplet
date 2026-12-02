@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 
 final class MobilePairing implements AutoCloseable {
     static final int PORT = 46327;
+    static final int INTERNET_PORT = 46328;
     private static final int MAX_REQUEST = 12 * 1024 * 1024;
     private static final int MAX_RESPONSE = 250 * 1024;
     private static final String JOBS = "/api/v1/jobs";
@@ -50,10 +51,9 @@ final class MobilePairing implements AutoCloseable {
     private final SecureRandom random = new SecureRandom();
     private HttpsServer server;
     private ExecutorService workers;
-    private HttpsServer relayListener;
-    private ExecutorService relayWorkers;
-    private RelayHost relayHost;
-    private RelayHost.Config relayConfig;
+    private HttpsServer internetListener;
+    private ExecutorService internetWorkers;
+    private String internetMode = "off";
     private final Map<String, Device> devices = new LinkedHashMap<>();
     private final Map<String, Instant> tickets = new HashMap<>();
     private String pin;
@@ -80,7 +80,6 @@ final class MobilePairing implements AutoCloseable {
         next.setHttpsConfigurator(new HttpsConfigurator(context));
         next.createContext(JOBS, this::request);
         next.createContext(PAIR, this::enroll);
-        next.createContext("/api/v1/relay", this::relayCredentials);
         next.createContext("/api/v1/health", exchange -> {
             try (exchange) {
                 if ("GET".equals(exchange.getRequestMethod()) &&
@@ -95,53 +94,59 @@ final class MobilePairing implements AutoCloseable {
         server = next;
     }
 
-    synchronized void startRelay(RelayHost.Config config) throws Exception {
-        if (config.equals(relayConfig)) return;
-        stopRelay();
-        var listener = HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 12);
+    synchronized void setInternetMode(String mode) throws Exception {
+        setInternetMode(mode, INTERNET_PORT);
+    }
+
+    synchronized void setInternetMode(String mode, int port) throws Exception {
+        if (!Set.of("off", "direct", "tunnel").contains(mode)) throw new IllegalArgumentException("Unknown internet access mode");
+        if (mode.equals(internetMode)) return;
+        stopInternet();
+        if (mode.equals("off")) return;
+        var address = mode.equals("tunnel")
+            ? new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port)
+            : new InetSocketAddress(port);
+        var listener = HttpsServer.create(address, 12);
         try {
             listener.setHttpsConfigurator(new HttpsConfigurator(identity()));
+            // The public listener accepts only the paired transfer API. Enrollment stays on the LAN listener.
             listener.createContext(JOBS, this::request);
-            relayWorkers = Executors.newFixedThreadPool(8);
-            listener.setExecutor(relayWorkers);
+            internetWorkers = Executors.newFixedThreadPool(8);
+            listener.setExecutor(internetWorkers);
             listener.start();
-            relayHost = new RelayHost(config, listener.getAddress().getPort());
-            relayListener = listener;
-            relayConfig = config;
+            internetListener = listener;
+            internetMode = mode;
         } catch (Exception failed) {
             listener.stop(0);
-            if (relayWorkers != null) relayWorkers.shutdownNow();
-            relayWorkers = null;
+            if (internetWorkers != null) internetWorkers.shutdownNow();
+            internetWorkers = null;
             throw failed;
         }
     }
 
-    synchronized boolean relayConnected() { return relayHost != null && relayHost.connected(); }
-    synchronized boolean relayConfigured() { return relayConfig != null; }
-
-    synchronized void stopRelay() {
-        if (relayHost != null) { relayHost.close(); relayHost = null; }
-        if (relayListener != null) { relayListener.stop(0); relayListener = null; }
-        if (relayWorkers != null) { relayWorkers.shutdownNow(); relayWorkers = null; }
-        relayConfig = null;
+    synchronized String internetMode() { return internetMode; }
+    synchronized InetSocketAddress internetBinding() {
+        return internetListener == null ? null : internetListener.getAddress();
     }
 
-    private void relayCredentials(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            if (!"GET".equals(exchange.getRequestMethod()) || !"/api/v1/relay".equals(exchange.getRequestURI().getRawPath()) ||
-                exchange.getRequestURI().getRawQuery() != null) {
-                respond(exchange, 404, Map.of("error", "Unknown route"));
-                return;
-            }
-            synchronized (this) {
-                var device = authenticate(exchange.getRequestHeaders().getFirst("Authorization"));
-                if (device == null) respond(exchange, 401, Map.of("error", "Pair with this PC again"));
-                else {
-                    var config = relayConfig;
-                    respond(exchange, 200, config == null ? null : Map.of("origin", config.origin(), "route", config.route(), "phone", config.phone()));
+    synchronized void stopInternet() {
+        if (internetListener != null) { internetListener.stop(0); internetListener = null; }
+        if (internetWorkers != null) { internetWorkers.shutdownNow(); internetWorkers = null; }
+        internetMode = "off";
+    }
+
+    static List<String> internetIpv6Addresses() throws SocketException {
+        var addresses = new LinkedHashSet<String>();
+        for (var item : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            if (!item.isUp() || item.isLoopback()) continue;
+            for (var address : Collections.list(item.getInetAddresses())) {
+                if (address instanceof Inet6Address && (address.getAddress()[0] & 0xe0) == 0x20) {
+                    var host = address.getHostAddress().split("%", 2)[0];
+                    addresses.add("https://[" + host + "]:" + INTERNET_PORT + "/");
                 }
             }
         }
+        return List.copyOf(addresses);
     }
 
     synchronized String payload() {
@@ -492,6 +497,6 @@ final class MobilePairing implements AutoCloseable {
 
     @Override public synchronized void close() {
         stopLan();
-        stopRelay();
+        stopInternet();
     }
 }

@@ -19,6 +19,10 @@ droplet://desktop?v=3&data=<base64url-payload>
 - Windows stores token digests and revokes devices individually. Use a fresh QR for each phone. If the PC gets a new address, choose **Update PC address** on Android. The existing token and TLS pin remain in use.
 - A pinned HTTPS request to `GET /api/v1/health` checks reachability without enrollments or access tokens. A successful response contains `{"service":"droplet-desktop"}`.
 
+## Internet access
+
+Pair locally first and follow the [internet access setup](docs/internet-access.md). Windows exposes the authenticated transfer API on a separate listener for direct access or a Windows TCP tunnel. Android uses the same saved certificate pin, device token, and transfer permissions with the internet address. Enrollment and health checks stay on the local listener.
+
 ## Manual pairing
 
 In Droplet for Windows, open **Mobile pairing**, choose the PC’s private address, and generate an access token for the intended device. Copy the HTTPS address and the complete token to Android. The Windows manual token has the form **droplet-pc.\<pin\>.\<token\>**. Android uses the pin during TLS verification and sends only the token as the bearer credential. Manual credentials appear in the same individually revocable device list as QR enrollments.

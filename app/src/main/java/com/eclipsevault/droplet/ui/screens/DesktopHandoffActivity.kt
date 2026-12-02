@@ -56,15 +56,15 @@ class DesktopHandoffActivity : ComponentActivity() {
         setContent {
             val settings by app.settingsRepository.settingsFlow.collectAsStateWithLifecycle(DropletSettings())
             val connected by desktop.connected.collectAsStateWithLifecycle()
-            val relaySaved by desktop.relaySaved.collectAsStateWithLifecycle()
             var paired by remember { mutableStateOf(desktop.isPaired) }
             var address by remember { mutableStateOf(desktop.address) }
+            var internetAddress by remember { mutableStateOf(desktop.directAddress) }
             var token by remember { mutableStateOf("") }
             var error by remember { mutableStateOf<String?>(null) }
             var busy by remember { mutableStateOf(false) }
-            var testingRelay by remember { mutableStateOf(false) }
-            var relayTestResult by remember { mutableStateOf<String?>(null) }
-            var relayTestPassed by remember { mutableStateOf(false) }
+            var testingDirect by remember { mutableStateOf(false) }
+            var directTestResult by remember { mutableStateOf<String?>(null) }
+            var directTestPassed by remember { mutableStateOf(false) }
             var scanPairingCode by remember { mutableStateOf(false) }
             var editConnection by remember { mutableStateOf(false) }
             var pastePairingLink by remember { mutableStateOf(false) }
@@ -80,6 +80,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                             else -> desktop.pair(address, token)
                         }
                         address = desktop.address
+                        internetAddress = desktop.directAddress
                         token = ""
                         paired = true
                         editConnection = false
@@ -92,8 +93,8 @@ class DesktopHandoffActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(paired, busy, editConnection, testingRelay) {
-                if (!paired || busy || editConnection || testingRelay) return@LaunchedEffect
+            LaunchedEffect(paired, busy, editConnection, testingDirect) {
+                if (!paired || busy || editConnection || testingDirect) return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
                         try {
@@ -142,32 +143,49 @@ class DesktopHandoffActivity : ComponentActivity() {
                                     paired = false
                                     editConnection = false
                                     error = null
-                                    relayTestResult = null
-                                }, enabled = !busy && !testingRelay) { Text("Disconnect") }
+                                    directTestResult = null
+                                    internetAddress = ""
+                                }, enabled = !busy && !testingDirect) { Text("Disconnect") }
                                 Text(if (connected) "Connected. View and control PC transfers on the Torrents home screen." else "Reconnecting to the PC. Transfers appear on the Torrents home screen when connected.")
-                                Text(if (relaySaved) "Remote access settings saved." else "Remote access settings haven’t synced.")
-                                OutlinedButton(onClick = {
-                                    testingRelay = true
-                                    relayTestResult = null
-                                    lifecycleScope.launch {
-                                        try {
-                                            desktop.testRelay()
-                                            relayTestPassed = true
-                                            relayTestResult = "Remote access works. Droplet reached the PC through the relay."
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (failure: Exception) {
-                                            relayTestPassed = false
-                                            relayTestResult = failure.message ?: "Could not connect through the relay."
-                                        } finally {
-                                            testingRelay = false
+                                if (desktop.canUpdateAddress) {
+                                    Text("Internet access", style = MaterialTheme.typography.titleMedium)
+                                    Text("Enable Internet access in Droplet PC and enter its public HTTPS address here. Test with Wi-Fi off to verify it from outside your PC’s network.")
+                                    OutlinedTextField(
+                                        internetAddress, { internetAddress = it }, label = { Text("PC internet HTTPS address") },
+                                        singleLine = true, enabled = !testingDirect, modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedButton(onClick = {
+                                        testingDirect = true
+                                        directTestResult = null
+                                        lifecycleScope.launch {
+                                            try {
+                                                desktop.setDirectAddress(internetAddress)
+                                                internetAddress = desktop.directAddress
+                                                desktop.testDirectAccess()
+                                                directTestPassed = true
+                                                directTestResult = "Connected to the PC through its internet address."
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                directTestPassed = false
+                                                directTestResult = failure.message ?: "Could not reach the PC over the internet."
+                                            } finally {
+                                                testingDirect = false
+                                            }
                                         }
+                                    }, enabled = !busy && !testingDirect && !editConnection && internetAddress.isNotBlank()) {
+                                        Text(if (testingDirect) "Testing internet access…" else "Save and test internet address")
                                     }
-                                }, enabled = !busy && !testingRelay && !editConnection) {
-                                    Text(if (testingRelay) "Testing relay…" else "Test remote access")
-                                }
-                                relayTestResult?.let {
-                                    Text(it, color = if (relayTestPassed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                                    if (desktop.directAddress.isNotBlank()) {
+                                        TextButton(onClick = {
+                                            desktop.setDirectAddress("")
+                                            internetAddress = ""
+                                            directTestResult = null
+                                        }, enabled = !testingDirect) { Text("Remove internet address") }
+                                    }
+                                    directTestResult?.let {
+                                        Text(it, color = if (directTestPassed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             } else {
                                 Text("Connect a desktop or NAS", style = MaterialTheme.typography.headlineSmall)

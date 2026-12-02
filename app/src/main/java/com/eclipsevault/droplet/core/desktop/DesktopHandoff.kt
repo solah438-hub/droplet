@@ -2,7 +2,6 @@ package com.eclipsevault.droplet.core.desktop
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
@@ -23,8 +22,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
-import okhttp3.ConnectionPool
-import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -35,7 +32,6 @@ import okio.ByteString.Companion.toByteString
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
-import java.net.Inet4Address
 import java.net.NoRouteToHostException
 import java.net.Proxy
 import java.security.KeyStore
@@ -103,7 +99,6 @@ private data class DesktopEnrollment(val ticket: String, val name: String)
 private data class DesktopEnrollmentResult(val token: String)
 
 private class DesktopLanUnavailable(message: String, cause: IOException) : IOException(message, cause)
-private data class RemoteConnectionKey(val pin: String, val route: RelayRoute, val network: Network?, val cellular: Boolean)
 
 class DesktopHandoff(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -111,25 +106,10 @@ class DesktopHandoff(context: Context) {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
     private var pinnedClient: Pair<String, OkHttpClient>? = null
-    private val relayOuter = client.newBuilder().pingInterval(25, TimeUnit.SECONDS)
-        .connectTimeout(4, TimeUnit.SECONDS).readTimeout(13, TimeUnit.SECONDS).build()
-    private val browserRelayHttps by lazy { BrowserRelayHttpTransport(context.applicationContext) }
-    private val androidRelayHttps: RelayHttpTransport? by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            try {
-                AndroidRelayHttpTransport(context.applicationContext)
-            } catch (_: RuntimeException) {
-                null
-            } catch (_: LinkageError) {
-                null
-            }
-        } else null
+    @Volatile private var directActive = false
+    init {
+        if (prefs.contains("relay")) prefs.edit().remove("relay").apply()
     }
-    private var remoteClient: Pair<RemoteConnectionKey, OkHttpClient>? = null
-    @Volatile private var remoteActive = false
-    private var lastRelayRefresh = -1L
-    private val _relaySaved = MutableStateFlow(prefs.contains("relay"))
-    val relaySaved = _relaySaved.asStateFlow()
     private val _connected = MutableStateFlow(false)
     val connected = _connected.asStateFlow()
     private val _queueScope = MutableStateFlow<String?>(null)
@@ -142,6 +122,7 @@ class DesktopHandoff(context: Context) {
         explicitNulls = false
     }
     val address: String get() = prefs.getString("endpoint", "").orEmpty()
+    val directAddress: String get() = prefs.getString("direct_endpoint", "").orEmpty()
     val isPaired: Boolean get() = address.isNotBlank() && prefs.contains("token")
     val canUpdateAddress: Boolean get() = isPaired && prefs.contains("pin")
 
@@ -195,20 +176,20 @@ class DesktopHandoff(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
         val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(accessToken.toByteArray()), Base64.NO_WRAP)
-        check(prefs.edit().putString("endpoint", endpoint.toString()).putString("token", sealed)
-            .putString("pin", identity).remove("relay").commit()) {
+        val samePc = identity != null && prefs.getString("pin", null) == identity
+        val preferences = prefs.edit().putString("endpoint", endpoint.toString())
+            .putString("token", sealed).putString("pin", identity)
+        if (!samePc) preferences.remove("direct_endpoint")
+        check(preferences.commit()) {
             "Could not save the desktop pairing"
         }
-        remoteActive = false
-        _relaySaved.value = false
-        refreshRelay(endpoint, accessToken, identity, sealed)
+        directActive = false
         scopedJobs(jobs)
     }
 
     fun unpair() {
         prefs.edit().clear().apply()
-        remoteActive = false
-        _relaySaved.value = false
+        directActive = false
         _connected.value = false
         _queueScope.value = null
         _homeQueue.value = DesktopHomeQueue()
@@ -221,29 +202,30 @@ class DesktopHandoff(context: Context) {
 
     suspend fun jobs(): List<DesktopJob> = jobRefresh.withLock { fetchJobs() }
 
-    /** Uses the exact same relay and PC credentials as cellular handoff, even on the LAN. */
-    suspend fun testRelay() {
-        val completed = withTimeoutOrNull(25_000) {
+    fun setDirectAddress(value: String) {
+        check(canUpdateAddress) { "Pair with a QR code or the full access token first." }
+        val normalized = value.takeUnless { it.isBlank() }?.let(::parseDirectDesktopAddress)?.toString()
+        check(prefs.edit().putString("direct_endpoint", normalized).commit()) { "Could not save the internet address." }
+        directActive = false
+    }
+
+    suspend fun testDirectAccess() {
+        val completed = withTimeoutOrNull(15_000) {
             suspendCancellableCoroutine<Unit> { waiting ->
                 val task = FutureTask {
-                    waiting.resumeWith(runCatching { probeRelay() })
+                    waiting.resumeWith(runCatching {
+                        val (endpoint, network) = directAccess(prefs.getString("pin", null))
+                            ?: throw IOException("Save the PC’s internet HTTPS address first.")
+                        execute(request(endpoint, readToken()).build(), network, 10, direct = true)
+                        Unit
+                    })
                 }
                 waiting.invokeOnCancellation { task.cancel(true) }
                 Dispatchers.IO.asExecutor().execute(task)
             }
             true
         }
-        if (completed == null) throw IOException("The relay test reached its 25-second limit. Droplet couldn’t verify the PC on this network.")
-    }
-
-    private fun probeRelay() {
-        val pin = prefs.getString("pin", null)
-        val credential = requireNotNull(prefs.getString("token", null)) { "Pair with Droplet PC first." }
-        val token = readToken()
-        if (relayAccess(pin) == null) refreshRelay(parseAddress(address), token, pin, credential)
-        val (endpoint, network) = relayAccess(pin)
-            ?: throw IOException("Remote access hasn’t synced to this phone. On the PC, open Mobile pairing and confirm Remote access is set up. Then connect the phone on the PC’s Wi-Fi and retry.")
-        execute(request(endpoint, token).build(), network, 22)
+        if (completed == null) throw IOException("The internet access test timed out. Check the PC’s address and network settings.")
     }
 
     private suspend fun fetchJobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
@@ -253,33 +235,26 @@ class DesktopHandoff(context: Context) {
             val local = parseAddress(endpoint)
             val token = readToken()
             val pin = prefs.getString("pin", null)
-            val remote = relayAccess(pin)
-            var usedRelay = remote != null && (remoteActive || usesCellular(connectivity?.activeNetwork))
+            val direct = directAccess(pin)
+            val onCellular = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+            var usedDirect = direct != null && onCellular
             val result = try {
-                if (usedRelay && remote != null) listJobs(remote.first, token, pin, 23, remote.second)
-                else listJobs(local, token, pin, if (remote != null) 2 else 5)
+                if (usedDirect && direct != null) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
+                else listJobs(local, token, pin, if (direct != null) 2 else 5)
             } catch (failed: IOException) {
-                if (remote == null) {
-                    if (failed !is DesktopLanUnavailable) throw failed
-                    throw IOException("Can’t reach Droplet PC. Remote access hasn’t synced to this phone. Connect on the PC’s Wi-Fi and run Test remote access in Desktop handoff.", failed)
-                }
-                val relayFirst = usedRelay
-                usedRelay = !relayFirst
+                if (direct == null) throw failed
+                val directFirst = usedDirect
+                usedDirect = !directFirst
                 try {
-                    if (usedRelay) listJobs(remote.first, token, pin, 23, remote.second)
+                    if (usedDirect) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
                     else listJobs(local, token, pin, 2)
                 } catch (other: IOException) {
-                    throw if (relayFirst) failed else other
+                    throw if (directFirst) failed else other
                 }
             }
             if (credential != null && address == endpoint && prefs.getString("token", null) == credential) {
-                remoteActive = usedRelay
-                val now = android.os.SystemClock.elapsedRealtime()
-                val refreshInterval = if (remote == null) 5_000 else 30_000
-                if (!usedRelay && (lastRelayRefresh < 0 || now - lastRelayRefresh >= refreshInterval)) {
-                    lastRelayRefresh = now
-                    refreshRelay(local, token, pin, credential)
-                }
+                directActive = usedDirect && direct?.first?.toString() == directAddress
                 scopedJobs(result)
             } else emptyList()
         } catch (cancelled: CancellationException) {
@@ -298,7 +273,7 @@ class DesktopHandoff(context: Context) {
         val (endpoint, network) = activeAccess()
         val body = json.encodeToString(job)
         val request = request(endpoint, readToken()).post(body.toRequestBody(JSON_TYPE)).build()
-        json.decodeFromString<DesktopJob>(execute(request, network))
+        json.decodeFromString<DesktopJob>(execute(request, network, direct = endpoint.toString() == directAddress))
     }
 
     suspend fun control(id: String, action: DesktopJobAction) = withContext(Dispatchers.IO) {
@@ -307,66 +282,23 @@ class DesktopHandoff(context: Context) {
         val (endpoint, network) = activeAccess()
         val url = endpoint.newBuilder().addPathSegments("api/v1/jobs").addPathSegment(id).addPathSegment("action").build()
         val body = json.encodeToString(DesktopActionRequest(action.wire)).toRequestBody(JSON_TYPE)
-        execute(request(endpoint, readToken()).url(url).post(body).build(), network)
+        execute(request(endpoint, readToken()).url(url).post(body).build(), network, direct = endpoint.toString() == directAddress)
         Unit
     }
 
     private fun activeAccess(): Pair<HttpUrl, OkHttpClient> {
         val pin = prefs.getString("pin", null)
-        if (remoteActive) return checkNotNull(relayAccess(pin)) { "Remote connection changed. Retry the connection." }
+        if (directActive) return checkNotNull(directAccess(pin)) { "The PC internet address changed. Retry the connection." }
         val endpoint = parseAddress(address)
         return endpoint to transport(endpoint, pin)
     }
 
-    private fun refreshRelay(endpoint: HttpUrl, token: String, pin: String?, encryptedToken: String) {
-        if (pin == null) return
-        val url = endpoint.newBuilder().addPathSegments("api/v1/relay").build()
-        val update = runCatching {
-            val body = execute(request(endpoint, token).url(url).build(), transport(endpoint, pin), 2)
-            val route = json.decodeFromString<RelayRoute?>(body)
-            route?.phoneUrl()
-            route
-        }
-        val route = update.getOrNull() ?: return
-        if (prefs.getString("token", null) != encryptedToken) return
-        val saved = seal(json.encodeToString(route))
-        if (prefs.edit().putString("relay", saved).commit()) _relaySaved.value = true
-    }
-
-    @Synchronized
-    private fun relayAccess(pin: String?): Pair<HttpUrl, OkHttpClient>? {
+    private fun directAccess(pin: String?): Pair<HttpUrl, OkHttpClient>? {
         if (pin == null) return null
-        val sealed = prefs.getString("relay", null) ?: return null
-        val route = runCatching { json.decodeFromString<RelayRoute>(unseal(sealed)) }.getOrNull() ?: return null
-        val endpoint = parseAddress("https://droplet-relay.invalid")
-        val network = connectivity?.activeNetwork
-        val key = RemoteConnectionKey(pin, route, network, usesCellular(network))
-        remoteClient?.takeIf { it.first == key }?.let { return endpoint to it.second }
-        remoteClient?.second?.connectionPool?.evictAll()
-        val outer = relayOuter.newBuilder().connectionPool(ConnectionPool()).apply {
-            if (key.cellular) {
-                dns(object : Dns {
-                    override fun lookup(hostname: String) = Dns.SYSTEM.lookup(hostname)
-                        .sortedBy { if (it is Inet4Address) 0 else 1 }
-                })
-            }
-        }.build()
-        val nativeTransport = if (key.cellular) androidRelayHttps else null
-        val browserTransport = if (key.cellular && route.phoneUrl().host == HOSTED_RELAY_HOST) browserRelayHttps else null
-        val tunneled = transport(endpoint, pin).newBuilder().connectionPool(ConnectionPool())
-            .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular,
-                androidHttps = nativeTransport, browserHttps = browserTransport))
-            .proxy(Proxy.NO_PROXY)
-            .dns(object : Dns {
-                override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
-            })
-            .retryOnConnectionFailure(false).build()
-        remoteClient = key to tunneled
-        return endpoint to tunneled
+        val value = directAddress.takeUnless(String::isBlank) ?: return null
+        val endpoint = parseDirectDesktopAddress(value)
+        return endpoint to transport(endpoint, pin, direct = true)
     }
-
-    private fun usesCellular(network: Network?): Boolean = network?.let { connectivity?.getNetworkCapabilities(it) }
-        ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
 
     private fun scopedJobs(result: DesktopJobList): List<DesktopJob> {
         val scope = result.scope?.takeIf { it == "own" || it == "all" }
@@ -378,9 +310,9 @@ class DesktopHandoff(context: Context) {
     }
 
     private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5,
-                         network: OkHttpClient = transport(endpoint, pin)): DesktopJobList {
+                         network: OkHttpClient = transport(endpoint, pin), direct: Boolean = false): DesktopJobList {
         val firstRequest = request(endpoint, token).build()
-        val first = json.decodeFromString<DesktopJobList>(execute(firstRequest, network, timeoutSeconds))
+        val first = json.decodeFromString<DesktopJobList>(execute(firstRequest, network, timeoutSeconds, direct))
         if (first.scope !in setOf("own", "all") || first.next == null) return first
         val jobs = first.jobs.associateByTo(LinkedHashMap()) { it.id }
         val visited = HashSet<String>()
@@ -388,7 +320,7 @@ class DesktopHandoff(context: Context) {
         while (cursor != null && visited.size < 128 && visited.add(cursor)) {
             val url = firstRequest.url.newBuilder().addQueryParameter("after", cursor).build()
             val page = json.decodeFromString<DesktopJobList>(
-                execute(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds)
+                execute(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds, direct)
             )
             if (page.scope != first.scope) return page.copy(jobs = emptyList(), next = null)
             page.jobs.forEach { jobs[it.id] = it }
@@ -402,7 +334,7 @@ class DesktopHandoff(context: Context) {
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
 
-    private fun execute(request: Request, transport: OkHttpClient, timeoutSeconds: Long = 20): String {
+    private fun execute(request: Request, transport: OkHttpClient, timeoutSeconds: Long = 20, direct: Boolean = false): String {
         val call = transport.newCall(request)
         call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
         try {
@@ -425,10 +357,8 @@ class DesktopHandoff(context: Context) {
         } catch (failure: IOException) {
             val endpoint = "${request.url.host}:${request.url.port}"
             val message = when (failure) {
-                is RelayConnectionException -> throw failure
                 is InterruptedIOException, is ConnectException, is NoRouteToHostException -> {
-                    if (request.url.host == "droplet-relay.invalid")
-                        throw RelayConnectionException("Remote access timed out. Check that Droplet PC is connected to the relay.", failure)
+                    if (direct) throw IOException("Can’t reach the PC at $endpoint. Check Internet access in Droplet PC and its router or tunnel.", failure)
                     throw DesktopLanUnavailable("Can’t reach $endpoint. Check that both devices are on the same local network and use Allow local network in Droplet for Windows. Guest Wi-Fi and VPNs can block this connection.", failure)
                 }
                 is SSLException -> "Could not verify the desktop’s HTTPS identity. Use a fresh QR or access token from the PC."
@@ -439,10 +369,10 @@ class DesktopHandoff(context: Context) {
     }
 
     @Synchronized
-    private fun transport(endpoint: HttpUrl, pin: String?): OkHttpClient {
+    private fun transport(endpoint: HttpUrl, pin: String?, direct: Boolean = false): OkHttpClient {
         if (pin == null) return client
         require(pin.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid desktop identity in pairing code" }
-        val key = "${endpoint.host}|$pin"
+        val key = "${endpoint.host}:${endpoint.port}|$pin|$direct"
         pinnedClient?.takeIf { it.first == key }?.let { return it.second }
         val expected = Base64.decode(pin, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val trust = object : X509TrustManager {
@@ -462,6 +392,7 @@ class DesktopHandoff(context: Context) {
             // The scanned public key identifies this PC even when its LAN address changes.
             .hostnameVerifier { host, _ -> host == endpoint.host }
         if (isPrivateDesktopIpv4(endpoint.host)) builder.proxy(Proxy.NO_PROXY)
+        if (direct) builder.retryOnConnectionFailure(false)
         return builder.build().also { pinnedClient = key to it }
     }
 
@@ -510,6 +441,15 @@ class DesktopHandoff(context: Context) {
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val KEY_ALIAS = "droplet_desktop_token"
     }
+}
+
+internal fun parseDirectDesktopAddress(value: String): HttpUrl {
+    val url = requireNotNull(value.trim().toHttpUrlOrNull()) { "Enter a valid HTTPS address for the PC." }
+    require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
+        url.encodedPath == "/" && url.query == null && url.fragment == null) {
+        "Enter an HTTPS address with only a hostname or IP address and optional port."
+    }
+    return url
 }
 
 internal data class CompactDesktopPairing(val address: String, val ticket: String, val pin: String)

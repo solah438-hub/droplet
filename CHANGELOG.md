@@ -3,6 +3,12 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.11 preview - 2026-12-02 — Vaavu Patch 11
+
+- Replaced the Cloudflare relay in both apps with optional internet access served by Droplet PC.
+- Added direct access for public IPv4 and IPv6, plus support for a Windows-only raw TCP tunnel.
+- Redesigned Mobile Pairing with local and internet setup steps and a compact QR code that can be enlarged.
+
 ## 1.11.10 preview - 2026-12-02 — Vaavu Patch 10
 
 - The hosted relay can use Android’s WebView HTTPS stack on mobile data. Android falls back to the system HTTP engine and standard HTTPS if the browser transport fails.

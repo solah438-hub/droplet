@@ -50,6 +50,7 @@ final class DesktopSession implements DesktopBackend {
     private volatile boolean scheduled;
     private volatile boolean idleExit;
     private volatile String pairingProblem = "";
+    private volatile String internetProblem = "";
     private volatile String firewallState = "checking";
     private int ticks;
     private long lastActivity = System.currentTimeMillis();
@@ -85,7 +86,7 @@ final class DesktopSession implements DesktopBackend {
         if (settings.pairEnabled) networkJobs.execute(() -> {
             if (!pairingFirewallStatus().equals("blocked")) restorePairing();
         });
-        networkJobs.execute(this::restoreRelay);
+        networkJobs.execute(this::restoreInternetAccess);
     }
 
     Path data() { return data; }
@@ -105,13 +106,13 @@ final class DesktopSession implements DesktopBackend {
             if (prefs.pairEnabled && ticks % 15 == 0 && !firewallState.equals("blocked")) {
                 networkJobs.execute(this::restorePairing);
             }
-            if (ticks % 15 == 0) networkJobs.execute(this::restoreRelay);
+            if (ticks % 15 == 0 && !"off".equals(prefs.internetAccess)) networkJobs.execute(this::restoreInternetAccess);
             if (ticks % 50 == 0) networkJobs.execute(power::sampleNetwork);
             String rule = power.rule(prefs, automation.sample(power.metered()));
             var complete = engine.maintain(rule);
             snapshot();
             boolean active = jobs.stream().anyMatch(job -> List.of("Downloading", "Fetching metadata", "Seeding").contains(job.state()));
-            power.preventSleep((prefs.keepAwake && active) || (serviceMode && pairing.relayConfigured()));
+            power.preventSleep((prefs.keepAwake && active) || (serviceMode && !"off".equals(pairing.internetMode())));
             if (active) lastActivity = System.currentTimeMillis();
             idleExit = prefs.idleStop && !active && System.currentTimeMillis() - lastActivity > 60_000;
             if (prefs.notifyComplete) complete.forEach(item -> alert.accept("Download complete", item.name()));
@@ -219,6 +220,8 @@ final class DesktopSession implements DesktopBackend {
                 yield pairingState(false);
             }
             case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); yield true; }
+            case "pairAllowInternet" -> { pairingFirewall.allowInternet(); yield true; }
+            case "pairInternetMode" -> { setInternetAccess(s(request, "mode")); yield pairingState(false); }
             case "pairRevoke" -> { pairing.revoke(id); yield pairingState(false); }
             case "pairPermissions" -> { pairing.setFullQueue(id, b(request, "fullQueue")); yield pairingState(false); }
             case "pairStop" -> { stopPairing(); yield pairingState(false); }
@@ -479,8 +482,10 @@ final class DesktopSession implements DesktopBackend {
         return Map.ofEntries(Map.entry("addresses", adapters.stream().map(MobilePairing.Adapter::ip).toList()),
             Map.entry("adapters", adapters), Map.entry("active", !ip.isBlank()), Map.entry("boundIp", ip),
             Map.entry("preferred", settings.pairAddress), Map.entry("devices", devices), Map.entry("firewall", firewallState),
-            Map.entry("problem", pairingProblem), Map.entry("remoteConnected", pairing.relayConnected()),
-            Map.entry("remoteConfigured", pairing.relayConfigured()), Map.entry("engineService", serviceMode));
+            Map.entry("problem", pairingProblem), Map.entry("internetMode", pairing.internetMode()),
+            Map.entry("internetProblem", internetProblem), Map.entry("internetPort", MobilePairing.INTERNET_PORT),
+            Map.entry("internetIpv6", MobilePairing.internetIpv6Addresses()),
+            Map.entry("engineService", serviceMode));
     }
     private synchronized void startPair(String ip) throws Exception {
         if (MobilePairing.adapters().stream().noneMatch(item -> item.ip().equals(ip))) {
@@ -516,15 +521,29 @@ final class DesktopSession implements DesktopBackend {
         saveSettings();
     }
 
-    private synchronized void restoreRelay() {
+    private synchronized void restoreInternetAccess() {
         if (closed) return;
         try {
-            var config = DesktopFiles.read(data.resolve("relay.json"), RelayHost.Config.class, null);
-            if (config == null) pairing.stopRelay();
-            else pairing.startRelay(config);
+            pairing.setInternetMode(Objects.requireNonNullElse(settings.internetAccess, "off"));
+            internetProblem = "";
         } catch (Exception failed) {
-            pairing.stopRelay();
-            System.err.println("Droplet remote access could not start. Check its provisioning settings.");
+            internetProblem = "The internet listener could not start on TCP " + MobilePairing.INTERNET_PORT + ". "
+                + TransferEngine.friendly(failed);
+        }
+    }
+
+    private synchronized void setInternetAccess(String mode) throws Exception {
+        if (closed) throw new IOException("Droplet PC is shutting down.");
+        String previous = Objects.requireNonNullElse(settings.internetAccess, "off");
+        try {
+            pairing.setInternetMode(mode);
+            settings.internetAccess = mode;
+            saveSettings();
+            internetProblem = "";
+        } catch (Exception failed) {
+            settings.internetAccess = previous;
+            restoreInternetAccess();
+            throw failed;
         }
     }
     private static String qr(String value) throws Exception {
@@ -602,7 +621,7 @@ final class DesktopSession implements DesktopBackend {
         var copy = DesktopFiles.JSON.fromJson(DesktopFiles.JSON.toJson(settings), DesktopSettings.class);
         copy.proxyPassword = ""; copy.tmdbKey = ""; copy.opensubtitlesKey = ""; copy.subdlKey = "";
         copy.torznabKey = ""; copy.stremioManifest = "";
-        copy.pairEnabled = false; copy.pairAddress = "";
+        copy.pairEnabled = false; copy.pairAddress = ""; copy.internetAccess = "off";
         saveNew(path, ".json", DesktopFiles.JSON.toJson(new DesktopAutomation.Backup(copy, engine.queue()))
             .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return true;
@@ -675,6 +694,7 @@ final class DesktopSession implements DesktopBackend {
         if (!serviceMode && next.startAtSignIn != settings.startAtSignIn) configureStartup(next.startAtSignIn);
         next.pairEnabled = settings.pairEnabled;
         next.pairAddress = settings.pairAddress;
+        next.internetAccess = settings.internetAccess;
         engine.configure(next);
         settings = next;
         applyFilter();

@@ -64,6 +64,7 @@ final class DesktopSettings {
     boolean directDownloads;
     boolean pairEnabled;
     String pairAddress = "";
+    String internetAccess = "off";
     boolean startAtSignIn;
     boolean closeToTray;
     boolean idleStop;

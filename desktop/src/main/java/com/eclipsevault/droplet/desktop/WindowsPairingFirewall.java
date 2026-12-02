@@ -33,12 +33,35 @@ final class WindowsPairingFirewall {
     }
 
     private static String setupFor(Path launcher) {
+        return setupFor(launcher, MobilePairing.PORT, "");
+    }
+
+    private static String setupFor(Path launcher, int port, String suffix) {
         var path = launcher.toString();
         var bytes = path.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
-        var name = RULE_PREFIX + java.util.HexFormat.of().formatHex(TransferEngine.digest("SHA-256", bytes), 0, 12);
+        var name = RULE_PREFIX + java.util.HexFormat.of().formatHex(TransferEngine.digest("SHA-256", bytes), 0, 12) + suffix;
         String path64 = Base64.getEncoder().encodeToString(path.getBytes(StandardCharsets.UTF_8));
-        return "$ErrorActionPreference='Stop'; $name='" + name + "'; $port=" + MobilePairing.PORT + "; " +
+        return "$ErrorActionPreference='Stop'; $name='" + name + "'; $port=" + port + "; " +
             "$program=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + path64 + "')); ";
+    }
+
+    synchronized void allowInternet() throws IOException {
+        if (powershell == null) throw new IOException("Install Droplet PC to enable its Windows firewall rule.");
+        var rule = """
+            $existing = Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+            if ($existing) {
+                Enable-NetFirewallRule -Name $name
+            } else {
+                New-NetFirewallRule -Name $name -DisplayName 'Droplet PC internet access' -Group 'Droplet Desktop' -Program $program -Protocol TCP -LocalPort $port -Direction Inbound -Action Allow -Profile Any -EdgeTraversalPolicy Block | Out-Null
+            }
+            """;
+        var alternate = alternateLauncher();
+        var elevated = "try { " + setupFor(launcher, MobilePairing.INTERNET_PORT, ".Internet") + rule
+            + (alternate == null ? "" : setupFor(alternate, MobilePairing.INTERNET_PORT, ".Internet") + rule)
+            + " exit 0 } catch { exit 1 }";
+        run("$ErrorActionPreference='Stop'; $ps=Join-Path $PSHOME 'powershell.exe'; " +
+            "$process=Start-Process -FilePath $ps -Verb RunAs -WindowStyle Hidden -Wait -PassThru " +
+            "-ArgumentList '-NoProfile -NonInteractive -EncodedCommand " + encode(elevated) + "'; exit $process.ExitCode", 120);
     }
 
     private Path alternateLauncher() {

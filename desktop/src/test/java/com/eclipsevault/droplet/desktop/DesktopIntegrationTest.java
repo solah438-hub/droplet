@@ -126,6 +126,35 @@ public final class DesktopIntegrationTest {
         }
     }
 
+    @Test public void internetListenerUsesThePairedIdentityAndOnlyExposesTransferRoutes() throws Exception {
+        Path directory = files.newFolder().toPath();
+        try (var engine = new TransferEngine(directory, config(files.newFolder().toPath()));
+             var pairing = new MobilePairing(directory, engine)) {
+            pairing.start(InetAddress.getByName("127.0.0.1"), 0);
+            var qr = qr(pairing.payload());
+            var lan = new Phone(qr);
+            String token = lan.enroll(qr.get("ticket"), "Remote phone");
+            assertNull(pairing.internetBinding());
+
+            pairing.setInternetMode("tunnel", 0);
+            var bound = pairing.internetBinding();
+            assertTrue(bound.getAddress().isLoopbackAddress());
+            var remote = new Phone(Map.of("pin", qr.get("pin"), "url", "https://127.0.0.1:" + bound.getPort() + "/"));
+            assertEquals(401, remote.call("jobs", null, null).code);
+            var authorized = remote.call("jobs", token, null);
+            assertEquals(200, authorized.code);
+            assertEquals("own", authorized.json.get("scope").getAsString());
+            assertEquals(404, remote.call("pair", token, null).code);
+            assertEquals(404, remote.call("health", token, null).code);
+
+            pairing.setInternetMode("direct", 0);
+            assertTrue(pairing.internetBinding().getAddress().isAnyLocalAddress());
+            pairing.setInternetMode("off", 0);
+            assertNull(pairing.internetBinding());
+            assertEquals(200, lan.call("jobs", token, null).code);
+        }
+    }
+
     @Test public void installerWaitsForTheClientToExit() throws Exception {
         Path marker = files.getRoot().toPath().resolve("installer-started");
         Path installer = files.newFile("test installer.cmd").toPath();
@@ -454,6 +483,9 @@ public final class DesktopIntegrationTest {
             }
             int code = connection.getResponseCode();
             try (var stream = code >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
+                if (code == 404 && "text/html".equals(connection.getContentType())) {
+                    return new Reply(code, new JsonObject());
+                }
                 return new Reply(code, JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject());
             } finally { connection.disconnect(); }
         }

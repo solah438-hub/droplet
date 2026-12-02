@@ -1,10 +1,13 @@
 const pair = {status:null, ip:'', qr:'', payload:'', manual:null, expires:0, timer:0};
 function showPairing() {
-  top('Mobile pairing','Connect Droplet on Android',btn('Refresh devices','refreshPairing','ghost','refresh'));
-  page('<div id="pair-status" class="panel pad section">' + wait('Finding local network adapters…') + '</div>' +
-    '<section id="pair-remote" class="panel pad section" hidden></section>' +
+  top('Mobile pairing','Send torrents from Android and control them on this PC',btn('Refresh devices','refreshPairing','ghost','refresh'));
+  page('<section class="panel pad section pairing-guide"><div class="panel-heading"><h2>Pair your phone on Wi-Fi</h2>' + icon('phone') +
+    '</div><ol class="pair-steps"><li>Connect your phone and this PC to the same network.</li>' +
+    '<li>Choose the PC’s network adapter and allow local access if Windows asks.</li>' +
+    '<li>Show a QR code, then open <strong>Settings → Desktop handoff → Scan desktop QR</strong> in Droplet on Android.</li></ol></section>' +
+    '<div id="pair-status" class="panel pad section">' + wait('Finding local network adapters…') + '</div>' +
     '<div class="duo section"><section class="panel pad"><div class="panel-heading"><h2>Scan a QR code</h2>' + icon('qr') +
-    '</div><p class="pair-note">On Android, open Settings → Desktop handoff → Scan desktop QR.</p>' +
+    '</div><p class="pair-note">Generate a fresh code for each phone. The code expires after three minutes.</p>' +
     btn('Show new QR','showPairQr','primary','qr') + '<div id="pair-qr"></div></section>' +
     '<section class="panel pad"><div class="panel-heading"><h2>Enter details manually</h2>' + icon('phone') +
     '</div><p class="pair-note">Copy this address and generate a separate access token for each phone. Paste both into Android’s desktop handoff settings.</p>' +
@@ -12,6 +15,7 @@ function showPairing() {
     '<input readonly class="secret-field" id="manual-address" type="text"><button class="button ghost" data-action="copyPairAddress">' +
     icon('copy') + 'Copy address</button></div>' + btn('Generate access token','pairManualDialog','primary','plus') +
     '<div id="pair-manual"></div></section></div>' +
+    '<section id="pair-remote" class="panel pad section"></section>' +
     '<section class="panel pad"><div class="panel-heading"><h2>Paired devices</h2></div><div id="pair-devices"></div></section>');
   updatePairing();
   showPairCredentials();
@@ -30,10 +34,29 @@ async function updatePairing(quiet = false) {
       JSON.stringify([pair.status?.adapters,pair.status?.active,pair.status?.firewall,pair.status?.problem]);
     pair.status = status;
     const remote = $('#pair-remote');
-    remote.hidden = !status.remoteConfigured;
-    if (!remote.hidden) queueMarkup(remote, '<h2>Remote access</h2><p class="pair-note">' +
-      (status.remoteConnected ? 'This PC is connected to the relay.' : 'Trying to connect to the relay.') + '</p>' +
-      (status.engineService ? '<p class="small muted">Windows starts the engine before sign-in.</p>' :
+    const mode = status.internetMode || 'off', port = Number(status.internetPort) || 46328;
+    const help = mode === 'direct'
+      ? '<ol class="pair-steps"><li>For public IPv4, forward TCP '+port+' on your router to the same port on this PC.</li>' +
+        '<li>For public IPv6, allow inbound TCP '+port+' to this PC on your router.</li>' +
+        '<li>Enter the public HTTPS address with port '+port+' in Android’s Desktop handoff settings.</li></ol>' +
+        (status.internetIpv6 || []).map(address => '<p class="pair-endpoint"><code>'+e(address)+'</code> ' +
+          btn('Copy','copyPairInternetAddress','ghost','copy',address)+'</p>').join('')
+      : mode === 'tunnel'
+      ? '<ol class="pair-steps"><li>Install Tailscale on Windows, sign in and enable Funnel for this PC.</li>' +
+        '<li>Run the command below in PowerShell. It forwards the original Droplet HTTPS connection.</li>' +
+        '<li>Enter the public hostname from PowerShell in Android’s Desktop handoff settings, starting with https://. Enable Run unattended in Tailscale for access before Windows sign-in.</li></ol>' +
+        '<p><code>tailscale funnel --bg --tcp=443 tcp://127.0.0.1:'+port+'</code></p>' +
+        btn('Copy Funnel command','copyFunnelCommand','ghost','copy')
+      : '<p class="pair-note">After pairing locally, choose a route to this PC. Use your router if your connection accepts inbound traffic. Use a Windows desktop tunnel if your ISP blocks it.</p>';
+    queueMarkup(remote, '<div class="panel-heading"><h2>Internet access</h2><span class="small muted">' +
+      (mode === 'direct' ? 'Direct' : mode === 'tunnel' ? 'Desktop tunnel' : 'Off') + '</span></div>' + help +
+      (mode === 'off' ? '' : '<p class="small muted">Turn off phone Wi-Fi and tap Save and test internet address in Droplet on Android.</p>') +
+      (status.internetProblem ? '<p class="small semantic-error">'+e(status.internetProblem)+'</p>' : '') +
+      '<div class="actions">' +
+      (mode !== 'direct' ? btn('Use router or public IPv6','confirmInternetListener','ghost','globe') : '') +
+      (mode !== 'tunnel' ? btn('Use a desktop tunnel','pairInternetMode','ghost','phone','tunnel') : '') +
+      (mode !== 'off' ? btn('Turn off internet access','pairInternetMode','ghost','','off') : '') +
+      '</div>' + (status.engineService ? '<p class="small muted">Windows starts the engine before sign-in.</p>' :
       btn('Enable startup before sign-in','remoteServiceInstall','primary','check')));
     if (!status.addresses.includes(pair.ip)) {
       pair.ip = status.addresses.includes(status.preferred) ? status.preferred : status.addresses[0] || '';
@@ -77,8 +100,9 @@ function showPairAddress() {
 function showPairCredentials() {
   const code = $('#pair-qr'), fields = $('#pair-manual');
   if (!code || !fields) return;
-  code.innerHTML = pair.qr ? '<img class="pair-code" alt="Desktop pairing QR code" src="'+e(pair.qr)+
-    '"><div class="row between"><p class="small muted" id="qr-expiry"></p>'+btn('Copy pairing link','copyPairLink','ghost','copy')+'</div>' : '';
+  code.innerHTML = pair.qr ? '<div class="pair-qr-preview"><img class="pair-code pair-code-compact" alt="Desktop pairing QR code" src="'+e(pair.qr)+
+    '"><div><p class="small muted" id="qr-expiry"></p><div class="actions">'+btn('Zoom','zoomPairQr','ghost','qr')+
+    btn('Copy pairing link','copyPairLink','ghost','copy')+'</div></div></div>' : '';
   fields.innerHTML = pair.manual ? '<div class="section" style="margin-top:13px"><label class="small muted" for="manual-token">Access token</label>' +
     '<input id="manual-token" class="secret-field" type="password" readonly value="' + e(pair.manual.accessToken) + '">' +
     '<div class="actions" style="margin-top:8px">' + btn('Copy token','copyPairToken','ghost','copy') +
@@ -90,6 +114,8 @@ function tickQr() {
   const time=$('#qr-expiry');
   if (!time) return;
   const left=Math.max(0,Math.ceil((pair.expires-Date.now())/1000));
+  const zoom=$('[data-action="zoomPairQr"]');
+  if (zoom) zoom.disabled=!left;
   time.textContent=left ? 'One use · expires in ' + Math.floor(left/60) + ':' + String(left%60).padStart(2,'0') :
     'This code expired. Generate a new one.';
 }
@@ -452,10 +478,29 @@ Object.assign(actionHandlers,{
     if(result.firewall==='allowed') notice('Windows Firewall now allows local pairing.');
   },control),
   pairFirewallSettings:()=>api('pairFirewallSettings'),
-  remoteServiceInstall:()=>dialog('Start Remote Access before sign-in',
+  confirmInternetListener:()=>dialog('Allow internet access',
+    '<p class="muted">Windows will ask to allow TCP 46328 for Droplet PC. The listener uses your existing paired-phone credentials and permissions.</p>' +
+    '<footer>'+btn('Cancel','closeDialog','ghost')+btn('Allow access','pairInternetMode','primary','check','direct')+'</footer>',{icon:'phone'}),
+  pairInternetMode:(mode,control)=>perform(async()=>{
+    if(mode==='direct') await api('pairAllowInternet');
+    await api('pairInternetMode',{mode});
+    if(mode==='direct') dismiss();
+    await updatePairing(false);
+  },control),
+  copyFunnelCommand:async()=>{
+    await api('copy',{text:'tailscale funnel --bg --tcp=443 tcp://127.0.0.1:46328'});
+    notice('Funnel command copied');
+  },
+  remoteServiceInstall:()=>dialog('Start Droplet PC before sign-in',
     '<p class="muted">Windows will ask for administrator approval. Droplet PC will close so the service can take ownership of the transfer queue.</p>' +
     '<footer>' + btn('Cancel','closeDialog','ghost') + btn('Enable','confirmRemoteServiceInstall','primary','check') + '</footer>',{icon:'phone'}),
   confirmRemoteServiceInstall:(_value, control)=>perform(()=>api('remoteServiceInstall'),control),
+  copyPairInternetAddress:address=>api('copy',{text:address}).then(()=>notice('Internet address copied.')),
+  zoomPairQr:()=>{
+    if (!pair.qr || Date.now() >= pair.expires) return notice('Generate a fresh QR code to pair.');
+    dialog('Scan desktop QR','<img class="pair-code" alt="Enlarged desktop pairing QR code" src="'+e(pair.qr)+'">' +
+      '<p class="pair-note">On Android, open Settings → Desktop handoff → Scan desktop QR.</p>');
+  },
   showPairQr:(_key,control) => withPairingPermission(()=>perform(async()=>{
     if (!pair.ip) throw new Error('Choose a local network address first.');
     const ready=await api('pairQr',{ip:pair.ip});

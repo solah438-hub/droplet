@@ -28,12 +28,12 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
-/** Owner-only UI IPC. This listener is separate from the phone-facing relay tunnel. */
+/** Owner-only UI IPC, separate from the phone-facing transfer API. */
 final class DesktopServiceBridge implements AutoCloseable {
     static final String DESCRIPTOR = "engine-connection.json", ENABLED = "engine-service-enabled";
     private static final int MAX_REQUEST = 262_144, MAX_RESPONSE = 24 * 1024 * 1024;
     private static final Set<String> INTERACTIVE = Set.of("openTrailer", "registerMagnet", "pairFirewall",
-        "pairFirewallSettings", "updateApply", "remoteServiceInstall");
+        "pairFirewallSettings", "pairAllowInternet", "updateApply", "remoteServiceInstall");
     private final Path descriptor;
     private final HttpsServer server;
     private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(8);
@@ -121,6 +121,7 @@ final class DesktopServiceBridge implements AutoCloseable {
                 case "openTrailer" -> { DesktopSession.openTrailer(DesktopSession.s(input, "key")); return true; }
                 case "registerMagnet" -> { DesktopSession.registerMagnet(); return true; }
                 case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); return true; }
+                case "pairAllowInternet" -> { new WindowsPairingFirewall().allowInternet(); return true; }
                 case "pairFirewall" -> {
                     new WindowsPairingFirewall().allow();
                     var refresh = new JsonObject();

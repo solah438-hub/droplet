@@ -10,7 +10,6 @@ final class RemoteServiceSetup {
     private RemoteServiceSetup() {}
 
     static void launch(Path profile) throws IOException {
-        if (!Files.isRegularFile(profile.resolve("relay.json"))) throw new IOException("This PC is waiting for relay provisioning.");
         String program = System.getProperty("jpackage.app-path", "");
         String windows = System.getenv("SystemRoot"), programs = System.getenv("ProgramFiles");
         if (windows == null || programs == null || program.isBlank() ||

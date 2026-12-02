@@ -46,7 +46,6 @@ while (($directory.TrimEnd('\') + '\').StartsWith($programRoot, [StringCompariso
 }
 $profileEntry = Get-Item -LiteralPath $profile
 if (($profileEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'The profile must be a local directory.' }
-if (!(Test-Path -LiteralPath (Join-Path $profile 'relay.json'))) { throw 'Provision this PC on the relay first.' }
 if (Get-Service -Name $service -ErrorAction SilentlyContinue) { throw 'The Droplet service is already registered.' }
 # An exclusive profile lock avoids starting a second engine against the same queue.
 $lockPath = Join-Path $profile 'instance.lock'
