@@ -3,6 +3,9 @@ const ROUTE = /^[a-f0-9]{32}$/;
 const FRAME_HEADER = 17;
 const FRAME_LIMIT = 32_768;
 const CLIENT_LIMIT = 8;
+const HTTP_IDLE_MS = 45_000;
+const HTTP_POLL_MS = 8_000;
+const HTTP_QUEUE_LIMIT = 512 * 1024;
 const ENROLLMENT_LIFETIME = 72 * 60 * 60 * 1000;
 const OPEN = 1, DATA = 2, CLOSE = 3;
 
@@ -76,6 +79,15 @@ export default {
       return response({ route: enrollment[1], ...await result.json() }, 201);
     }
 
+    const http = url.pathname.match(/^\/v1\/rooms\/([a-f0-9]{32})\/http(?:\/([a-f0-9]{32}))?$/);
+    if (http) {
+      if (!credential) return response({ error: "Unauthorized" }, 401);
+      if ((!http[2] && request.method !== "POST") ||
+          (http[2] && !["GET", "POST", "DELETE"].includes(request.method))) {
+        return response({ error: "Unknown route" }, 404);
+      }
+      return env.ROOMS.getByName(http[1]).fetch(request);
+    }
     const match = url.pathname.match(/^\/v1\/rooms\/([a-f0-9]{32})\/(host|phone)$/);
     if (!match || request.method !== "GET") return response({ error: "Unknown route" }, 404);
     if (!credential) return response({ error: "Unauthorized" }, 401);
@@ -88,6 +100,9 @@ export default {
 export class RelayRoom {
   constructor(state) {
     this.state = state;
+    // Open HTTP streams are ephemeral, just like a TCP socket. A fresh host or
+    // object instance requires a fresh stream and a new pinned TLS handshake.
+    this.httpStreams = new Map();
   }
 
   async fetch(request) {
@@ -98,6 +113,7 @@ export class RelayRoom {
         await transaction.delete("enrollment");
       });
       for (const socket of this.state.getWebSockets()) this.end(socket, 1008, "Room revoked");
+      for (const id of this.httpStreams.keys()) this.closeHttp(id);
       return response({ revoked: true });
     }
     if (path === "/enrollment/issue" && request.method === "POST") {
@@ -136,7 +152,8 @@ export class RelayRoom {
       });
     }
 
-    const role = path.split("/").at(-1);
+    const http = path.match(/^\/v1\/rooms\/[a-f0-9]{32}\/http(?:\/([a-f0-9]{32}))?$/);
+    const role = http ? "phone" : path.split("/").at(-1);
     if (role !== "host" && role !== "phone") return response({ error: "Unknown role" }, 404);
     const credential = bearer(request);
     const proof = credential ? await digest(credential) : null;
@@ -145,9 +162,11 @@ export class RelayRoom {
       return response({ error: "Unauthorized" }, 401);
     }
 
+    this.expireHttp();
     const current = this.state.getWebSockets("host").find(socket => socket.readyState === 1);
+    if (http) return this.httpRequest(request, http[1], current);
     if (role === "phone" && !current) return response({ error: "PC is offline" }, 503);
-    if (role === "phone" && this.state.getWebSockets("phone").length >= CLIENT_LIMIT) {
+    if (role === "phone" && this.clientCount() >= CLIENT_LIMIT) {
       return response({ error: "PC is busy" }, 429);
     }
 
@@ -156,11 +175,102 @@ export class RelayRoom {
     if (role === "host") {
       // Complete the old generation before accepting a replacement.
       for (const socket of this.state.getWebSockets()) this.end(socket, 1012, "PC session replaced");
+      for (const oldId of this.httpStreams.keys()) this.closeHttp(oldId);
     }
     this.state.acceptWebSocket(server, [role, id]);
     server.serializeAttachment({ role, id, host: role === "phone" ? current.deserializeAttachment().id : id });
     if (role === "phone" && !this.send(current, frame(OPEN, id))) this.end(server, 1012, "PC disconnected");
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  clientCount() {
+    return this.state.getWebSockets("phone").length + this.httpStreams.size;
+  }
+
+  async httpRequest(request, streamId, host) {
+    if (!streamId) {
+      if (!host) return response({ error: "PC is offline" }, 503);
+      if (this.clientCount() >= CLIENT_LIMIT) return response({ error: "PC is busy" }, 429);
+      const id = randomHex(16);
+      const stream = { host: host.deserializeAttachment().id, touched: Date.now(), bytes: 0, queue: [] };
+      this.httpStreams.set(id, stream);
+      this.scheduleHttpExpiry();
+      if (!this.send(host, frame(OPEN, id))) {
+        this.closeHttp(id);
+        return response({ error: "PC is offline" }, 503);
+      }
+      return response({ stream: id }, 201);
+    }
+    const stream = this.httpStreams.get(streamId);
+    if (!stream || !host || host.deserializeAttachment().id !== stream.host) {
+      return response({ error: "Relay stream closed" }, 410);
+    }
+    if (request.method === "DELETE") {
+      this.closeHttp(streamId, true);
+      return new Response(null, { status: 204 });
+    }
+    stream.touched = Date.now();
+    if (request.method === "POST") {
+      if (stream.finished) return response({ error: "Relay stream closed" }, 410);
+      const size = Number(request.headers.get("Content-Length"));
+      if (!Number.isSafeInteger(size) || size < 1 || size > FRAME_LIMIT) {
+        this.closeHttp(streamId, true);
+        return response({ error: "Invalid frame length" }, 400);
+      }
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.length !== size || this.httpStreams.get(streamId) !== stream || !this.send(host, frame(DATA, streamId, bytes))) {
+        this.closeHttp(streamId, true);
+        return response({ error: "Relay stream closed" }, 410);
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (stream.poll) return response({ error: "A relay poll is already open" }, 409);
+    if (!stream.queue.length && !stream.finished) {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, HTTP_POLL_MS);
+        stream.poll = () => { clearTimeout(timer); resolve(); };
+      });
+      stream.poll = null;
+    }
+    if (this.httpStreams.get(streamId) !== stream) return response({ error: "Relay stream closed" }, 410);
+    const bytes = stream.queue.shift();
+    if (!bytes) {
+      if (stream.finished) {
+        this.closeHttp(streamId);
+        return response({ error: "Relay stream closed" }, 410);
+      }
+      return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
+    stream.bytes -= bytes.length;
+    return new Response(bytes, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+  }
+
+  expireHttp() {
+    const cutoff = Date.now() - HTTP_IDLE_MS;
+    for (const [id, stream] of this.httpStreams) if (stream.touched <= cutoff) this.closeHttp(id, true);
+  }
+
+  scheduleHttpExpiry() {
+    if (this.httpExpiry || !this.httpStreams.size) return;
+    const oldest = Math.min(...Array.from(this.httpStreams.values(), stream => stream.touched));
+    this.httpExpiry = setTimeout(() => {
+      this.httpExpiry = null;
+      this.expireHttp();
+      this.scheduleHttpExpiry();
+    }, Math.max(1, oldest + HTTP_IDLE_MS - Date.now()));
+    this.httpExpiry?.unref?.();
+  }
+
+  closeHttp(id, notifyHost = false) {
+    const stream = this.httpStreams.get(id);
+    if (!stream) return;
+    this.httpStreams.delete(id);
+    if (!this.httpStreams.size && this.httpExpiry) {
+      clearTimeout(this.httpExpiry);
+      this.httpExpiry = null;
+    }
+    stream.poll?.();
+    if (notifyHost) this.send(this.state.getWebSockets(stream.host)[0], frame(CLOSE, id));
   }
 
   webSocketMessage(socket, message) {
@@ -182,6 +292,21 @@ export class RelayRoom {
     const id = Array.from(bytes.subarray(1, FRAME_HEADER), b => b.toString(16).padStart(2, "0")).join("");
     if (!ROUTE.test(id)) return;
     const phone = this.state.getWebSockets(id)[0];
+    const http = this.httpStreams.get(id);
+    if (http?.host === source.id) {
+      const length = bytes.length - FRAME_HEADER;
+      if (bytes[0] === CLOSE) {
+        http.finished = true;
+        http.poll?.();
+      } else if (http.bytes + length > HTTP_QUEUE_LIMIT) {
+        this.closeHttp(id, true);
+      } else {
+        http.queue.push(bytes.slice(FRAME_HEADER));
+        http.bytes += length;
+        http.poll?.();
+      }
+      return;
+    }
     if (!phone || phone.deserializeAttachment()?.host !== source.id) return;
     if (bytes[0] === CLOSE) this.end(phone, 1000, "Stream ended");
     else this.send(phone, bytes.slice(FRAME_HEADER));
@@ -201,6 +326,7 @@ export class RelayRoom {
     const source = socket.deserializeAttachment();
     if (!source) return;
     if (source.role === "host") {
+      for (const [id, stream] of this.httpStreams) if (stream.host === source.id) this.closeHttp(id);
       for (const phone of this.state.getWebSockets("phone")) {
         if (phone.deserializeAttachment()?.host === source.id) this.end(phone, 1012, "PC disconnected");
       }

@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.7 preview - 2026-12-02 — Vaavu Patch 7
+
+- Android can reach paired PCs over ordinary HTTPS on cellular networks that time out during a WebSocket handshake. The PC’s saved TLS identity and per-phone permissions still apply.
+- Android opens fresh relay connections when the active network changes.
+
 ## 1.11.6 preview - 2026-12-02 — Vaavu Patch 6
 
 - Android remote access uses a new hosted relay address. **Test remote access** checks it directly and reports whether the phone has saved the relay settings.

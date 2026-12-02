@@ -3,7 +3,9 @@ export default {
     const { pathname } = new URL(request.url);
     if ((pathname === "/health" && request.method === "GET") ||
         (request.method === "GET" && /^\/v1\/rooms\/[a-f0-9]{32}\/(host|phone)$/.test(pathname)) ||
-        (request.method === "POST" && /^\/v1\/enrollments\/[a-f0-9]{32}$/.test(pathname))) {
+        (request.method === "POST" && /^\/v1\/enrollments\/[a-f0-9]{32}$/.test(pathname)) ||
+        (/^\/v1\/rooms\/[a-f0-9]{32}\/http(?:\/[a-f0-9]{32})?$/.test(pathname) &&
+          ["GET", "POST", "DELETE"].includes(request.method))) {
       return env.RELAY.fetch(request);
     }
     return new Response("Not found", { status: 404 });

@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 6"
+    const val VERSION_CODENAME = "Vaavu Patch 7"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.6", versionCode = 32, releaseDate = "2026-12-02", codename = "Vaavu Patch 6", isCurrent = true,
+            versionName = "1.11.7", versionCode = 33, releaseDate = "2026-12-02", codename = "Vaavu Patch 7", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Remote access over mobile data can use standard HTTPS when a cellular network cannot open the WebSocket connection.",
+                "Rebuilds the relay connection when Android switches between Wi-Fi and mobile data."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.6", versionCode = 32, releaseDate = "2026-12-02", codename = "Vaavu Patch 6", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Hosted remote access uses a new relay address. Desktop handoff can test the relay directly.",
                 "Enable Preview updates to receive testing releases in the app."

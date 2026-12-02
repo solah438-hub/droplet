@@ -121,3 +121,38 @@ test("oversized or text data cannot be forwarded", () => {
   room.webSocketMessage(host, "not a tunnel frame");
   assert.deepEqual(host.closed, [1003]);
 });
+
+test("HTTPS phone streams authenticate, carry bytes in order, and drain an orderly disconnect", async () => {
+  const { room, byTag } = roomFixture();
+  await room.fetch(new Request("https://internal/provision", {
+    method: "POST", body: JSON.stringify({ host: hostKey, phone: phoneKey })
+  }));
+  const hostId = "1".repeat(32);
+  const host = socket("host", hostId);
+  byTag.set("host", [host]);
+  byTag.set(hostId, [host]);
+  const base = "https://relay.example/v1/rooms/" + route + "/http";
+  const call = (url, method, token, body) => room.fetch(new Request(url, {
+    method, body, headers: {
+      Authorization: "Bearer " + token,
+      ...(body ? { "Content-Length": String(body.length) } : {})
+    }
+  }));
+  assert.equal((await call(base, "POST", hostKey)).status, 401);
+  const opened = await call(base, "POST", phoneKey);
+  assert.equal(opened.status, 201);
+  const stream = (await opened.json()).stream;
+  const path = base + "/" + stream;
+  assert.equal(host.sent[0][0], 1);
+  assert.equal((await call(path, "POST", hostKey, Uint8Array.of(1))).status, 401);
+  assert.equal((await call(path, "POST", phoneKey, Uint8Array.of(10, 15))).status, 204);
+  assert.deepEqual(host.sent[1].slice(17), Uint8Array.of(10, 15));
+  const frame = (type, values) => Uint8Array.of(type, ...host.sent[0].slice(1, 17), ...values).buffer;
+  room.webSocketMessage(host, frame(2, [20, 21]));
+  room.webSocketMessage(host, frame(2, [22]));
+  room.webSocketMessage(host, frame(3, []));
+  assert.deepEqual(new Uint8Array(await (await call(path, "GET", phoneKey)).arrayBuffer()), Uint8Array.of(20, 21));
+  assert.deepEqual(new Uint8Array(await (await call(path, "GET", phoneKey)).arrayBuffer()), Uint8Array.of(22));
+  assert.equal((await call(path, "GET", phoneKey)).status, 410);
+  assert.equal(room.httpStreams.size, 0);
+});

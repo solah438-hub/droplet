@@ -26,8 +26,8 @@ android {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 32
-    versionName = "1.11.6"
+    versionCode = 33
+    versionName = "1.11.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

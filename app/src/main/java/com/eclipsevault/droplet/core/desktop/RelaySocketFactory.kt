@@ -1,6 +1,7 @@
 package com.eclipsevault.droplet.core.desktop
 
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,26 +24,40 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
-internal class RelayConnectionException(message: String, cause: Throwable? = null) : IOException(message, cause)
+internal class RelayConnectionException(
+    message: String,
+    cause: Throwable? = null,
+    val status: Int? = null
+) : IOException(message, cause)
+
+internal fun relayFailure(status: Int?, cause: Throwable? = null): RelayConnectionException {
+    val message = when (status) {
+        401, 404 -> "The relay rejected the saved connection. Open Desktop handoff on the PC’s Wi-Fi to sync it again."
+        429 -> "The PC has too many remote connections. Wait a moment and retry."
+        503 -> "The relay is reachable, but Droplet PC is offline. Check Mobile pairing on Windows for relay status."
+        else -> "The phone could not reach the Droplet relay. Check its internet connection and retry."
+    }
+    return RelayConnectionException(message, cause, status)
+}
 
 @Serializable
 internal data class RelayRoute(val origin: String, val route: String, val phone: String) {
-    fun socketUrl(): String {
+    fun phoneUrl(transport: String = "phone"): HttpUrl {
         val hostedOrigin = if (origin.trimEnd('/') == "https://droplet-relay-562aed74.roplet.workers.dev")
             "https://droplet-pc-relay-562aed74.pages.dev" else origin
         val url = requireNotNull(hostedOrigin.toHttpUrlOrNull())
         require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
             url.encodedPath == "/" && url.query == null && url.fragment == null &&
             route.matches(Regex("[a-f0-9]{32}")) && phone.matches(Regex("[A-Za-z0-9_-]{43}")))
-        return url.newBuilder().addPathSegments("v1/rooms").addPathSegment(route).addPathSegment("phone")
-            .build().toString().replaceFirst("https://", "wss://")
+        return url.newBuilder().addPathSegments("v1/rooms").addPathSegment(route).addPathSegment(transport).build()
     }
 }
 
 /** Feeds an ordinary, independently pinned OkHttp TLS session through an outer relay WebSocket. */
 internal class RelaySocketFactory(
     private val outer: OkHttpClient,
-    private val route: RelayRoute
+    private val route: RelayRoute,
+    private val preferHttps: Boolean
 ) : SocketFactory() {
     override fun createSocket(): Socket = object : Socket() {
         override fun connect(endpoint: SocketAddress, timeout: Int) {
@@ -60,7 +75,23 @@ internal class RelaySocketFactory(
                     peer.close()
                     throw IOException("Unexpected local relay connection")
                 }
-                val request = Request.Builder().url(route.socketUrl())
+                if (preferHttps) {
+                    try {
+                        RelayHttpStream.open(outer, route, peer, 8_000)
+                        return
+                    } catch (failed: IOException) {
+                        // A relay which predates the HTTPS transport can still serve WebSockets.
+                        if (failed is RelayConnectionException && failed.status != 404) {
+                            peer.close()
+                            throw failed
+                        }
+                        if (failed !is RelayConnectionException) {
+                            peer.close()
+                            throw RelayConnectionException("The phone could not open an HTTPS connection to the Droplet relay.", failed)
+                        }
+                    }
+                }
+                val request = Request.Builder().url(route.phoneUrl())
                     .header("Authorization", "Bearer ${route.phone}").build()
                 val stream = Stream(peer)
                 val webSocket = try { outer.newWebSocket(request, stream) }
@@ -146,13 +177,7 @@ internal class RelaySocketFactory(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = finish()
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val message = when (response?.code) {
-                401, 404 -> "The relay rejected the saved connection. Open Desktop handoff on the PC’s Wi-Fi to sync it again."
-                429 -> "The PC has too many remote connections. Wait a moment and retry."
-                503 -> "The relay is reachable, but Droplet PC is offline. Check Mobile pairing on Windows for relay status."
-                else -> "The phone could not reach the Droplet relay. Check its internet connection and retry."
-            }
-            ready.completeExceptionally(RelayConnectionException(message, t))
+            ready.completeExceptionally(relayFailure(response?.code, t))
             finish()
         }
 

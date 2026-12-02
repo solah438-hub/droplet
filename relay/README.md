@@ -4,13 +4,15 @@
 
 1. Download the [Droplet Remote Setup launcher](https://github.com/solah438-hub/droplet/releases/download/v1.11.6-preview/Droplet-Remote-Setup.exe) on the Windows PC. Use the Windows account that owns your Droplet settings. Quit Droplet from its tray menu if it is already running.
 2. Paste the private, one-time setup code supplied by the relay operator and select **Set up remote access**. The launcher downloads and verifies the Windows preview if needed. Complete the installer and approve the Windows prompt to enable startup before sign-in.
-3. Install the signed [Android preview APK](https://github.com/solah438-hub/droplet/releases/tag/v1.11.6-preview). Open the paired phone once while both devices are on the same network. If this is a new pairing, use **Mobile pairing** on Windows and **Desktop handoff** on Android.
+3. Install the signed [Android preview APK](https://github.com/solah438-hub/droplet/releases/tag/v1.11.7-preview). Open the paired phone once while both devices are on the same network. If this is a new pairing, use **Mobile pairing** on Windows and **Desktop handoff** on Android.
 
 The code expires after 72 hours. If you cancel the Windows prompt after activation, reopen the launcher to continue using the saved configuration. If the launcher reports that it cannot reach the relay, it checks connectivity before redeeming the code.
 
 If the PC was set up with the earlier launcher, run the updated launcher and select **Set up remote access**. It changes the hosted relay address in the existing profile and preserves the room, Windows service, and paired devices. Allow about 30 seconds for the PC to reconnect and check **Mobile pairing**.
 
 On Android 1.11.6 or newer, open **Settings → Desktop handoff → Test remote access** while still on Wi-Fi. This tests the relay directly. If it reports the PC is offline, open **Mobile pairing** on Windows and check whether the PC has connected to the relay. Use **Settings → Updates → Preview updates** to receive newer Android prereleases after installing the first build that supports this option.
+
+Android 1.11.7 uses standard HTTPS over mobile data. Existing PC pairings and the Windows service continue to work. After updating Android, turn off Wi-Fi and run **Test remote access** again.
 
 ### Issuing a setup code
 
@@ -22,7 +24,7 @@ Create a [Cloudflare account](https://dash.cloudflare.com/sign-up) and select **
 
 The account owner authorizes Wrangler through Cloudflare’s browser sign-in. Keep Cloudflare credentials, the provisioning secret, and room credentials out of chat, logs, and git. A free `workers.dev` address is enough.
 
-The hosted preview also uses a [Cloudflare Pages service binding](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings) as a public address for the same Worker. Deploy the optional gateway from `relay/pages` after updating the Pages project and Worker service names in its Wrangler configuration. The gateway forwards room connections and one-time code redemption. Code issuance and revocation stay on the Worker’s operator endpoint.
+The hosted preview also uses a [Cloudflare Pages service binding](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings) as a public address for the same Worker. Deploy the optional gateway from `relay/pages` after updating the Pages project and Worker service names in its Wrangler configuration. The gateway forwards room connections and one-time code redemption. Code issuance and revocation stay on the Worker’s operator endpoint. The mobile HTTPS transport forwards the same encrypted TLS records and expires abandoned streams.
 
 ## Deployment and provisioning
 

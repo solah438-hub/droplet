@@ -1,6 +1,9 @@
 package com.eclipsevault.droplet.core.desktop
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -17,6 +20,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
+import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -93,14 +98,17 @@ private data class DesktopEnrollment(val ticket: String, val name: String)
 private data class DesktopEnrollmentResult(val token: String)
 
 private class DesktopLanUnavailable(message: String, cause: IOException) : IOException(message, cause)
+private data class RemoteConnectionKey(val pin: String, val route: RelayRoute, val network: Network?, val cellular: Boolean)
 
 class DesktopHandoff(context: Context) {
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val prefs = context.getSharedPreferences("desktop_handoff", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
     private var pinnedClient: Pair<String, OkHttpClient>? = null
-    private val relayOuter = client.newBuilder().pingInterval(25, TimeUnit.SECONDS).build()
-    private var remoteClient: Pair<Pair<String, RelayRoute>, OkHttpClient>? = null
+    private val relayOuter = client.newBuilder().pingInterval(25, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS).readTimeout(13, TimeUnit.SECONDS).build()
+    private var remoteClient: Pair<RemoteConnectionKey, OkHttpClient>? = null
     @Volatile private var remoteActive = false
     private var lastRelayRefresh = -1L
     private val _relaySaved = MutableStateFlow(prefs.contains("relay"))
@@ -218,7 +226,7 @@ class DesktopHandoff(context: Context) {
             val token = readToken()
             val pin = prefs.getString("pin", null)
             val remote = relayAccess(pin)
-            var usedRelay = remoteActive && remote != null
+            var usedRelay = remote != null && (remoteActive || usesCellular(connectivity?.activeNetwork))
             val result = try {
                 if (usedRelay && remote != null) listJobs(remote.first, token, pin, 12, remote.second)
                 else listJobs(local, token, pin, if (remote != null) 2 else 5)
@@ -288,7 +296,7 @@ class DesktopHandoff(context: Context) {
         val update = runCatching {
             val body = execute(request(endpoint, token).url(url).build(), transport(endpoint, pin), 2)
             val route = json.decodeFromString<RelayRoute?>(body)
-            route?.socketUrl()
+            route?.phoneUrl()
             route
         }
         val route = update.getOrNull() ?: return
@@ -303,15 +311,30 @@ class DesktopHandoff(context: Context) {
         val sealed = prefs.getString("relay", null) ?: return null
         val route = runCatching { json.decodeFromString<RelayRoute>(unseal(sealed)) }.getOrNull() ?: return null
         val endpoint = parseAddress("https://droplet-relay.invalid")
-        val key = pin to route
-        val cached = remoteClient?.takeIf { it.first == key }?.second
-        return endpoint to (cached ?: transport(endpoint, pin).newBuilder()
-            .socketFactory(RelaySocketFactory(relayOuter, route)).proxy(Proxy.NO_PROXY)
-            .dns(object : okhttp3.Dns {
+        val network = connectivity?.activeNetwork
+        val key = RemoteConnectionKey(pin, route, network, usesCellular(network))
+        remoteClient?.takeIf { it.first == key }?.let { return endpoint to it.second }
+        remoteClient?.second?.connectionPool?.evictAll()
+        val outer = relayOuter.newBuilder().connectionPool(ConnectionPool()).apply {
+            if (network != null) {
+                socketFactory(network.socketFactory)
+                dns(object : Dns {
+                    override fun lookup(hostname: String) = network.getAllByName(hostname).asList()
+                })
+            }
+        }.build()
+        val tunneled = transport(endpoint, pin).newBuilder().connectionPool(ConnectionPool())
+            .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular)).proxy(Proxy.NO_PROXY)
+            .dns(object : Dns {
                 override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
             })
-            .retryOnConnectionFailure(false).build().also { remoteClient = key to it })
+            .retryOnConnectionFailure(false).build()
+        remoteClient = key to tunneled
+        return endpoint to tunneled
     }
+
+    private fun usesCellular(network: Network?): Boolean = network?.let { connectivity?.getNetworkCapabilities(it) }
+        ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
 
     private fun scopedJobs(result: DesktopJobList): List<DesktopJob> {
         val scope = result.scope?.takeIf { it == "own" || it == "all" }
