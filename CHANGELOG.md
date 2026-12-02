@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.8 preview - 2026-12-02 — Vaavu Patch 8
+
+- Android uses the system’s default network route for relay connections. The mobile-data path tries Android’s HTTP/3-capable engine on supported versions, with standard HTTPS as a fallback.
+- Relay diagnostics report DNS lookup failures, TLS failures, connection timeouts, and unexpected responses without exposing pairing data.
+
 ## 1.11.7 preview - 2026-12-02 — Vaavu Patch 7
 
 - Android can reach paired PCs over ordinary HTTPS on cellular networks that time out during a WebSocket handshake. The PC’s saved TLS identity and per-phone permissions still apply.

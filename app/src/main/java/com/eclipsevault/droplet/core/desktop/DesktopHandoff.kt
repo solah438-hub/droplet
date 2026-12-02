@@ -108,6 +108,17 @@ class DesktopHandoff(context: Context) {
     private var pinnedClient: Pair<String, OkHttpClient>? = null
     private val relayOuter = client.newBuilder().pingInterval(25, TimeUnit.SECONDS)
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(13, TimeUnit.SECONDS).build()
+    private val androidRelayHttps: RelayHttpTransport? by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                AndroidRelayHttpTransport(context.applicationContext)
+            } catch (_: RuntimeException) {
+                null
+            } catch (_: LinkageError) {
+                null
+            }
+        } else null
+    }
     private var remoteClient: Pair<RemoteConnectionKey, OkHttpClient>? = null
     @Volatile private var remoteActive = false
     private var lastRelayRefresh = -1L
@@ -213,7 +224,7 @@ class DesktopHandoff(context: Context) {
             if (relayAccess(pin) == null) refreshRelay(parseAddress(address), token, pin, credential)
             val (endpoint, network) = relayAccess(pin)
                 ?: throw IOException("Remote access hasn’t synced to this phone. On the PC, open Mobile pairing and confirm Remote access is set up. Then connect the phone on the PC’s Wi-Fi and retry.")
-            listJobs(endpoint, token, pin, 12, network)
+            listJobs(endpoint, token, pin, 23, network)
             Unit
         }
     }
@@ -228,7 +239,7 @@ class DesktopHandoff(context: Context) {
             val remote = relayAccess(pin)
             var usedRelay = remote != null && (remoteActive || usesCellular(connectivity?.activeNetwork))
             val result = try {
-                if (usedRelay && remote != null) listJobs(remote.first, token, pin, 12, remote.second)
+                if (usedRelay && remote != null) listJobs(remote.first, token, pin, 23, remote.second)
                 else listJobs(local, token, pin, if (remote != null) 2 else 5)
             } catch (failed: IOException) {
                 if (remote == null) {
@@ -238,7 +249,7 @@ class DesktopHandoff(context: Context) {
                 val relayFirst = usedRelay
                 usedRelay = !relayFirst
                 try {
-                    if (usedRelay) listJobs(remote.first, token, pin, 12, remote.second)
+                    if (usedRelay) listJobs(remote.first, token, pin, 23, remote.second)
                     else listJobs(local, token, pin, 2)
                 } catch (other: IOException) {
                     throw if (relayFirst) failed else other
@@ -315,16 +326,11 @@ class DesktopHandoff(context: Context) {
         val key = RemoteConnectionKey(pin, route, network, usesCellular(network))
         remoteClient?.takeIf { it.first == key }?.let { return endpoint to it.second }
         remoteClient?.second?.connectionPool?.evictAll()
-        val outer = relayOuter.newBuilder().connectionPool(ConnectionPool()).apply {
-            if (network != null) {
-                socketFactory(network.socketFactory)
-                dns(object : Dns {
-                    override fun lookup(hostname: String) = network.getAllByName(hostname).asList()
-                })
-            }
-        }.build()
+        val outer = relayOuter.newBuilder().connectionPool(ConnectionPool()).build()
+        val nativeTransport = if (key.cellular) androidRelayHttps else null
         val tunneled = transport(endpoint, pin).newBuilder().connectionPool(ConnectionPool())
-            .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular)).proxy(Proxy.NO_PROXY)
+            .socketFactory(RelaySocketFactory(outer, route, preferHttps = key.cellular, androidHttps = nativeTransport))
+            .proxy(Proxy.NO_PROXY)
             .dns(object : Dns {
                 override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
             })

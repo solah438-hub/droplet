@@ -9,36 +9,61 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Socket
+import java.net.ProtocolException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
+internal data class RelayHttpReply(val status: Int, val body: ByteArray)
+
+internal interface RelayHttpTransport {
+    fun request(
+        endpoint: HttpUrl, token: String, method: String, maxBytes: Int, timeoutMillis: Long,
+        payload: ByteArray? = null, size: Int = payload?.size ?: 0
+    ): RelayHttpReply
+}
+
+internal class OkHttpRelayTransport(private val client: OkHttpClient) : RelayHttpTransport {
+    private val streamClient = client.newBuilder().retryOnConnectionFailure(false).build()
+
+    override fun request(
+        endpoint: HttpUrl, token: String, method: String, maxBytes: Int, timeoutMillis: Long,
+        payload: ByteArray?, size: Int
+    ): RelayHttpReply {
+        val body = payload?.toRequestBody("application/octet-stream".toMediaType(), 0, size)
+        val request = Request.Builder().url(endpoint).header("Authorization", "Bearer $token").method(method, body).build()
+        val network = if (method == "POST" && payload?.isEmpty() == true) client else streamClient
+        val call = network.newCall(request)
+        call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
+        return call.execute().use { response ->
+            val bytes = if (maxBytes > 0 && response.isSuccessful) {
+                val source = response.body?.source() ?: throw ProtocolException("Missing relay data")
+                if (source.request(maxBytes + 1L)) throw ProtocolException("Unexpected relay response size")
+                source.readByteArray()
+            } else ByteArray(0)
+            RelayHttpReply(response.code, bytes)
+        }
+    }
+}
+
 /** Carries the PC's pinned TLS bytes over ordinary HTTPS without WebSocket upgrades. */
 internal class RelayHttpStream private constructor(
-    private val client: OkHttpClient,
+    private val client: RelayHttpTransport,
     private val endpoint: HttpUrl,
     private val token: String,
     private val pipe: Socket
 ) {
     private val closed = AtomicBoolean()
 
-    private fun request(): Request.Builder = Request.Builder().url(endpoint)
-        .header("Authorization", "Bearer $token")
-
     private fun start() {
         transfer("receive") {
             val output = pipe.getOutputStream()
             while (!closed.get()) {
-                client.newCall(request().get().build()).execute().use { response ->
-                    when (response.code) {
-                        200 -> {
-                            val source = response.body?.source() ?: throw IOException("Missing relay data")
-                            if (source.request(CHUNK + 1L)) throw IOException("Relay frame is too large")
-                            output.write(source.readByteArray())
-                        }
-                        204 -> Unit
-                        else -> throw IOException("Relay stream ended")
-                    }
+                val reply = client.request(endpoint, token, "GET", CHUNK, 15_000)
+                when (reply.status) {
+                    200 -> output.write(reply.body)
+                    204 -> Unit
+                    else -> throw IOException("Relay stream ended")
                 }
             }
         }
@@ -48,10 +73,8 @@ internal class RelayHttpStream private constructor(
             while (!closed.get()) {
                 val count = input.read(bytes)
                 if (count < 0) break
-                val request = request().post(bytes.toRequestBody(BINARY, 0, count)).build()
-                client.newCall(request).execute().use { response ->
-                    if (response.code != 204) throw IOException("Relay stream ended")
-                }
+                val reply = client.request(endpoint, token, "POST", 0, 15_000, bytes, count)
+                if (reply.status != 204) throw IOException("Relay stream ended")
             }
         }
     }
@@ -65,11 +88,7 @@ internal class RelayHttpStream private constructor(
             } finally {
                 if (closed.compareAndSet(false, true)) {
                     runCatching { pipe.close() }
-                    runCatching {
-                        val call = client.newCall(request().delete().build())
-                        call.timeout().timeout(3, TimeUnit.SECONDS)
-                        call.execute().close()
-                    }
+                    runCatching { client.request(endpoint, token, "DELETE", 0, 3_000) }
                 }
             }
         }
@@ -77,28 +96,17 @@ internal class RelayHttpStream private constructor(
 
     companion object {
         private const val CHUNK = 32_768
-        private val BINARY = "application/octet-stream".toMediaType()
-
-        fun open(client: OkHttpClient, route: RelayRoute, pipe: Socket, timeoutMillis: Long) {
+        fun open(client: RelayHttpTransport, route: RelayRoute, pipe: Socket, timeoutMillis: Long) {
             val path = route.phoneUrl("http")
-            val request = Request.Builder().url(path)
-                .header("Authorization", "Bearer ${route.phone}")
-                .post(ByteArray(0).toRequestBody()).build()
-            val call = client.newCall(request)
-            call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
-            val id = call.execute().use { response ->
-                if (response.code != 201) throw relayFailure(response.code)
-                val source = response.body?.source() ?: throw IOException("Missing relay stream identifier")
-                if (source.request(1025)) throw IOException("Unexpected relay response")
-                try {
-                    JSONObject(source.readUtf8()).optString("stream")
-                } catch (invalid: JSONException) {
-                    throw IOException("Invalid relay response", invalid)
-                }
+            val reply = client.request(path, route.phone, "POST", 1024, timeoutMillis, ByteArray(0))
+            if (reply.status != 201) throw relayFailure(reply.status)
+            val id = try {
+                JSONObject(reply.body.toString(Charsets.UTF_8)).optString("stream")
+            } catch (invalid: JSONException) {
+                throw ProtocolException("Invalid relay response").apply { initCause(invalid) }
             }
-            if (!id.matches(Regex("[a-f0-9]{32}"))) throw IOException("Invalid relay stream identifier")
-            val streamClient = client.newBuilder().retryOnConnectionFailure(false).build()
-            RelayHttpStream(streamClient, path.newBuilder().addPathSegment(id).build(), route.phone, pipe).start()
+            if (!id.matches(Regex("[a-f0-9]{32}"))) throw ProtocolException("Invalid relay stream identifier")
+            RelayHttpStream(client, path.newBuilder().addPathSegment(id).build(), route.phone, pipe).start()
         }
     }
 }

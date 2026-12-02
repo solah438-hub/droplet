@@ -11,17 +11,22 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.net.ProtocolException
+import java.net.UnknownHostException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
+import javax.net.ssl.SSLException
 import kotlin.concurrent.thread
 
 internal class RelayConnectionException(
@@ -57,8 +62,10 @@ internal data class RelayRoute(val origin: String, val route: String, val phone:
 internal class RelaySocketFactory(
     private val outer: OkHttpClient,
     private val route: RelayRoute,
-    private val preferHttps: Boolean
+    private val preferHttps: Boolean,
+    private val androidHttps: RelayHttpTransport?
 ) : SocketFactory() {
+    private val standardHttps = OkHttpRelayTransport(outer.newBuilder().retryOnConnectionFailure(false).build())
     override fun createSocket(): Socket = object : Socket() {
         override fun connect(endpoint: SocketAddress, timeout: Int) {
             if (endpoint !is InetSocketAddress || !endpoint.address.isLoopbackAddress) {
@@ -77,17 +84,13 @@ internal class RelaySocketFactory(
                 }
                 if (preferHttps) {
                     try {
-                        RelayHttpStream.open(outer, route, peer, 8_000)
+                        openHttps(peer)
                         return
                     } catch (failed: IOException) {
                         // A relay which predates the HTTPS transport can still serve WebSockets.
-                        if (failed is RelayConnectionException && failed.status != 404) {
+                        if (failed !is RelayConnectionException || failed.status != 404) {
                             peer.close()
                             throw failed
-                        }
-                        if (failed !is RelayConnectionException) {
-                            peer.close()
-                            throw RelayConnectionException("The phone could not open an HTTPS connection to the Droplet relay.", failed)
                         }
                     }
                 }
@@ -127,6 +130,39 @@ internal class RelaySocketFactory(
         error("Use an unconnected relay socket")
     override fun createSocket(address: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket =
         error("Use an unconnected relay socket")
+
+    private fun openHttps(peer: Socket) {
+        val androidFailure = if (androidHttps != null) {
+            try {
+                RelayHttpStream.open(androidHttps, route, peer, 7_000)
+                return
+            } catch (failure: IOException) {
+                if (failure is RelayConnectionException) throw failure
+                failure
+            }
+        } else null
+        try {
+            RelayHttpStream.open(standardHttps, route, peer, 10_000)
+        } catch (failure: IOException) {
+            if (failure is RelayConnectionException) throw failure
+            val androidDetail = androidFailure?.let { "Android HTTPS: ${failureKind(it)}. " }.orEmpty()
+            throw RelayConnectionException(
+                "Couldn’t open the Droplet relay. ${androidDetail}Standard HTTPS: ${failureKind(failure)}.", failure
+            )
+        }
+    }
+
+    private fun failureKind(failure: IOException): String {
+        val chain = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
+        return when {
+            chain.any { it is UnknownHostException } -> "DNS lookup failed"
+            chain.any { it is SSLException } -> "TLS handshake failed"
+            chain.any { it is InterruptedIOException } -> "connection timed out"
+            chain.any { it is ConnectException } -> "couldn’t connect"
+            chain.any { it is ProtocolException } -> "unexpected HTTPS response"
+            else -> "network connection failed"
+        }
+    }
 
     private class Stream(private val pipe: Socket) : WebSocketListener() {
         private val closed = AtomicBoolean()
