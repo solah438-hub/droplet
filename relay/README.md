@@ -1,5 +1,17 @@
 # Droplet Remote Access
 
+## One-time Windows setup
+
+1. Download the [Droplet Remote Setup launcher](https://github.com/solah438-hub/droplet/releases/download/remote-access-preview.1/Droplet-Remote-Setup.exe) on the Windows PC. Use the Windows account that owns your Droplet settings. Quit Droplet from its tray menu if it is already running.
+2. Paste the private, one-time setup code supplied by the relay operator and select **Set up remote access**. The launcher downloads and verifies the Windows preview if needed. Complete the installer and approve the Windows prompt to enable startup before sign-in.
+3. Install the signed [Android preview APK](https://github.com/solah438-hub/droplet/releases/tag/remote-access-preview.1). Open the paired phone once while both devices are on the same network. If this is a new pairing, use **Mobile pairing** on Windows and **Desktop handoff** on Android.
+
+The code expires after 72 hours. If you cancel the Windows prompt after activation, reopen the launcher to continue using the saved configuration. If the launcher reports that it cannot reach the relay, it checks connectivity before redeeming the code.
+
+### Issuing a setup code
+
+Deploy the Worker below. The relay operator can send an authenticated `POST /v1/enrollments` to the Worker with the provisioning credential in the Authorization header and share only the returned `code` privately. The gateway pins the code to one room and returns the room credentials on redemption. The Windows launcher targets the hosted Droplet preview relay. A different operator can rebuild it with their own origin, installer URL, and installer SHA-256 in `RemoteSetup.cs`.
+
 ## Connect a free hosting account
 
 Create a [Cloudflare account](https://dash.cloudflare.com/sign-up) and select **Workers Free**. Cloudflare supports SQLite Durable Objects and hibernating WebSockets on that tier. The free limits apply to all rooms under the account. [Cloudflare pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)

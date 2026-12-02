@@ -3,6 +3,7 @@ const ROUTE = /^[a-f0-9]{32}$/;
 const FRAME_HEADER = 17;
 const FRAME_LIMIT = 32_768;
 const CLIENT_LIMIT = 8;
+const ENROLLMENT_LIFETIME = 72 * 60 * 60 * 1000;
 const OPEN = 1, DATA = 2, CLOSE = 3;
 
 function randomHex(bytes) {
@@ -43,10 +44,19 @@ export default {
 
     // Provisioning is an operator action. Public clients cannot allocate rooms.
     const revoke = url.pathname.match(/^\/v1\/provision\/([a-f0-9]{32})$/);
-    if ((url.pathname === "/v1/provision" && request.method === "POST") || (revoke && request.method === "DELETE")) {
+    const issue = url.pathname === "/v1/enrollments" && request.method === "POST";
+    if (issue || (url.pathname === "/v1/provision" && request.method === "POST") || (revoke && request.method === "DELETE")) {
       if (!credential || !TOKEN.test(env.PROVISION_TOKEN || "") ||
           !equal(await digest(credential), await digest(env.PROVISION_TOKEN))) return response({ error: "Unauthorized" }, 401);
       if (revoke) return env.ROOMS.getByName(revoke[1]).fetch("https://internal/provision", { method: "DELETE" });
+      if (issue) {
+        const route = randomHex(16), code = token();
+        const result = await env.ROOMS.getByName(route).fetch("https://internal/enrollment/issue", {
+          method: "POST", headers: { Authorization: "Bearer " + code }
+        });
+        if (!result.ok) return response({ error: "Could not issue setup code" }, 503);
+        return response({ code: route + "." + code, expiresAt: (await result.json()).expiresAt }, 201);
+      }
       const route = randomHex(16), host = token(), phone = token();
       const room = env.ROOMS.getByName(route);
       const result = await room.fetch("https://internal/provision", {
@@ -54,6 +64,16 @@ export default {
       });
       if (!result.ok) return response({ error: "Could not provision room" }, 503);
       return response({ route, host, phone }, 201);
+    }
+
+    const enrollment = url.pathname.match(/^\/v1\/enrollments\/([a-f0-9]{32})$/);
+    if (enrollment && request.method === "POST") {
+      if (!credential) return response({ error: "Unauthorized" }, 401);
+      const result = await env.ROOMS.getByName(enrollment[1]).fetch("https://internal/enrollment/redeem", {
+        method: "POST", headers: { Authorization: "Bearer " + credential }
+      });
+      if (!result.ok) return result;
+      return response({ route: enrollment[1], ...await result.json() }, 201);
     }
 
     const match = url.pathname.match(/^\/v1\/rooms\/([a-f0-9]{32})\/(host|phone)$/);
@@ -73,9 +93,37 @@ export class RelayRoom {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === "/provision" && request.method === "DELETE") {
-      await this.state.storage.delete("credentials");
+      await this.state.storage.transaction(async transaction => {
+        await transaction.delete("credentials");
+        await transaction.delete("enrollment");
+      });
       for (const socket of this.state.getWebSockets()) this.end(socket, 1008, "Room revoked");
       return response({ revoked: true });
+    }
+    if (path === "/enrollment/issue" && request.method === "POST") {
+      const proof = await digest(bearer(request));
+      const expiresAt = Date.now() + ENROLLMENT_LIFETIME;
+      return this.state.storage.transaction(async transaction => {
+        if (await transaction.get("credentials") || await transaction.get("enrollment")) {
+          return response({ error: "Room already allocated" }, 409);
+        }
+        await transaction.put("enrollment", { proof, expiresAt });
+        return response({ expiresAt }, 201);
+      });
+    }
+    if (path === "/enrollment/redeem" && request.method === "POST") {
+      const proof = await digest(bearer(request));
+      const host = token(), phone = token();
+      const keys = { host: await digest(host), phone: await digest(phone) };
+      return this.state.storage.transaction(async transaction => {
+        const enrollment = await transaction.get("enrollment");
+        if (!enrollment || enrollment.expiresAt <= Date.now() || !equal(enrollment.proof, proof)) {
+          return response({ error: "Setup code is invalid, expired, or already used" }, 401);
+        }
+        await transaction.delete("enrollment");
+        await transaction.put("credentials", keys);
+        return response({ host, phone }, 201);
+      });
     }
     if (path === "/provision" && request.method === "POST") {
       const { host, phone } = await request.json();

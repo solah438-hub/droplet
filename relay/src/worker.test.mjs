@@ -61,6 +61,33 @@ test("unrelated credentials and swapped phone/host roles cannot connect", async 
   assert.equal((await room.fetch(request("phone", phoneKey))).status, 503);
 });
 
+test("one-time setup codes require the operator to issue and can be redeemed only once", async () => {
+  const { room, stored } = roomFixture();
+  const env = { PROVISION_TOKEN: operatorKey, ROOMS: { getByName: () => ({
+    fetch: (url, init) => room.fetch(new Request(url, init))
+  }) } };
+  const base = "https://relay.example/v1/enrollments";
+  const post = (url, key) => worker.fetch(new Request(url, {
+    method: "POST", headers: { Authorization: "Bearer " + key }
+  }), env);
+  assert.equal((await post(base, phoneKey)).status, 401);
+  const issued = await post(base, operatorKey);
+  assert.equal(issued.status, 201);
+  const { code, expiresAt } = await issued.json();
+  assert.ok(expiresAt > Date.now());
+  const [name, proof] = code.split(".");
+  assert.equal(stored.has("credentials"), false);
+  assert.equal(JSON.stringify([...stored]).includes(proof), false);
+  assert.equal((await post(base + "/" + name, hostKey)).status, 401);
+  const claim = await post(base + "/" + name, proof);
+  assert.equal(claim.status, 201);
+  const share = await claim.json();
+  assert.equal(share.route, name);
+  assert.notEqual(share.host, share.phone);
+  assert.equal(stored.has("enrollment"), false);
+  assert.equal((await post(base + "/" + name, proof)).status, 401);
+});
+
 test("bytes remain opaque and only reach the matching host generation", () => {
   const { room, byTag } = roomFixture();
   const oldId = "1".repeat(32), currentId = "2".repeat(32), streamId = "3".repeat(32);
