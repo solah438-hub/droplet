@@ -3,6 +3,10 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.12 Windows preview - 2026-12-02
+
+- Opening Droplet PC again from Start or the system tray now restores a minimized window.
+
 ## 1.11.11 preview - 2026-12-02 — Vaavu Patch 11
 
 - Replaced the Cloudflare relay in both apps with optional internet access served by Droplet PC.

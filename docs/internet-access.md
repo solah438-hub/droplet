@@ -1,6 +1,6 @@
 # Reach Droplet PC over the internet
 
-Update both apps to the same remote access preview. On Windows, use the machine installer if you want Droplet to start when the PC boots before anyone signs in. Keep your existing Droplet data when upgrading.
+Use Droplet for Android 1.11.11 or later and Droplet PC 1.11.11 or later. On Windows, use the machine installer if you want Droplet to start when the PC boots before anyone signs in. Keep your existing Droplet data when upgrading.
 
 If your PC already runs the Droplet Windows service, quit Droplet PC and stop **Droplet Remote Access** in Windows Services before opening the installer. Start the service again after installation, then reopen Droplet PC.
 

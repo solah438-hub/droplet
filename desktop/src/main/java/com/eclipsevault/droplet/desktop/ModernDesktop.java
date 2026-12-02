@@ -106,8 +106,10 @@ public final class ModernDesktop {
                 }
                 session = useService ? new DesktopServiceBridge.Client(location) : new DesktopSession(location, this::showNotification);
                 if (capture == null) {
-                    activation = new DesktopActivation(location.resolve("activation.json"), paths ->
-                        Platform.runLater(() -> { window.show(); window.toFront(); openSources(List.of(paths)); }));
+                    activation = new DesktopActivation(location.resolve("activation.json"), paths -> Platform.runLater(() -> {
+                        restoreWindow();
+                        openSources(List.of(paths));
+                    }));
                 }
                 Platform.setImplicitExit(false);
                 configureWebView();
@@ -157,6 +159,13 @@ public final class ModernDesktop {
         private void closeWindow() {
             if (session.closeToTray() && tray != null && capture == null) window.hide();
             else shutdown();
+        }
+
+        private void restoreWindow() {
+            window.setIconified(false);
+            window.show();
+            window.toFront();
+            window.requestFocus();
         }
 
         private void configureWebView() throws IOException {
@@ -374,14 +383,17 @@ public final class ModernDesktop {
             try (var input = ModernDesktop.class.getResourceAsStream("/droplet.png")) {
                 var icon = javax.imageio.ImageIO.read(input);
                 var menu = new PopupMenu();
-                attach(menu, "Open Droplet", () -> { window.show(); window.toFront(); });
-                attach(menu, "Mobile pairing", () -> { window.show(); if (page != null) page.call("dropletNavigate", "pairing"); });
+                attach(menu, "Open Droplet", this::restoreWindow);
+                attach(menu, "Mobile pairing", () -> {
+                    restoreWindow();
+                    if (page != null) page.call("dropletNavigate", "pairing");
+                });
                 attach(menu, "Pause all", () -> trayAction("pause"));
                 attach(menu, "Resume all", () -> trayAction("resume"));
                 attach(menu, "Quit", this::shutdown);
                 tray = new TrayIcon(icon, "Droplet", menu);
                 tray.setImageAutoSize(true);
-                tray.addActionListener(event -> Platform.runLater(() -> { window.show(); window.toFront(); }));
+                tray.addActionListener(event -> Platform.runLater(this::restoreWindow));
                 SystemTray.getSystemTray().add(tray);
             } catch (Exception failure) { tray = null; }
         }
