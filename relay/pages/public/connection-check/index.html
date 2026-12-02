@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Droplet relay check</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; color: #f2f2ff; background: #191b2f; }
+    main { max-width: 32rem; margin: 3rem auto; padding: 0 1.25rem; }
+    p { color: #c2c8e0; line-height: 1.55; }
+    button { color: #191b2f; background: #cacfef; padding: .75rem 1rem; border: 0; border-radius: 1.75rem; font: inherit; font-weight: 650; }
+    button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+    pre { padding: 1rem; border-radius: .85rem; background: #22253e; white-space: pre-wrap; }
+  </style>
+  <script src="/connection-check/check.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Droplet relay check</h1>
+    <p>Turn off Wi-Fi, then run the check over mobile data. It uses a dummy pairing to test the same HTTPS request as the Droplet app.</p>
+    <button type="button" id="run">Run mobile-data check</button>
+    <pre id="result" role="status" aria-live="polite">Ready.</pre>
+  </main>
+</body>
+</html>
