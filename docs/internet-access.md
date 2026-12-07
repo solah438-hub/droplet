@@ -1,6 +1,8 @@
 # Reach Droplet PC over the internet
 
-Use Droplet for Android 1.11.11 or later and Droplet PC 1.11.11 or later. On Windows, use the machine installer if you want Droplet to start when the PC boots before anyone signs in. Keep your existing Droplet data when upgrading.
+Use Droplet for Android and Droplet PC 1.11.15 or later for WebRTC. On Windows, use the machine installer if you want Droplet to start when the PC boots before anyone signs in. Keep your existing Droplet data when upgrading.
+
+The Android app sends its WebRTC offer to Droplet PC over the paired HTTPS endpoint. Droplet PC answers there, then queue updates and commands travel over the encrypted data channel. LAN pairing works with no internet service. Over the internet, the apps use STUN to discover possible paths. There is no TURN relay. Your phone still needs to reach the PC’s HTTPS signaling address, and both networks must allow a direct WebRTC path. A reachable signaling address alone does not guarantee a connection.
 
 Quit Droplet PC before opening the installer. The themed installer pauses a running **Droplet Remote Access** service during the upgrade and restarts it afterward. Choose **Start after Update** if you want the window to reopen. If the service was already stopped, open Droplet PC and use **Start Windows service** if prompted.
 
@@ -19,7 +21,9 @@ Choose **Use router or public IPv6** in Droplet PC and approve the Windows promp
 
 If your ISP uses carrier-grade NAT or your router cannot accept inbound connections, use Option B. [Carrier-grade NAT address range](https://www.rfc-editor.org/info/rfc6598/)
 
-## Option B. Run Tailscale on Windows
+## Optional signaling fallback. Run Tailscale on Windows
+
+Funnel can make signaling reachable when router forwarding is unavailable. It uses Tailscale’s managed service and does not relay the WebRTC data channel. The networks still need to allow the channel to connect directly.
 
 1. Install Tailscale on the PC, sign in, and enable Funnel for that PC. Tailscale provides the public endpoint through its managed service. Android only needs Droplet. [Tailscale Funnel requirements](https://tailscale.com/docs/features/tailscale-funnel)
 2. In Droplet PC, choose **Use a desktop tunnel**. Copy and run the command shown in PowerShell on the PC.

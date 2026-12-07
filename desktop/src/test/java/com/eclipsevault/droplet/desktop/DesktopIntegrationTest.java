@@ -2,6 +2,8 @@ package com.eclipsevault.droplet.desktop;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.onvoid.webrtc.*;
+import dev.onvoid.webrtc.media.audio.HeadlessAudioDeviceModule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.BeforeClass;
@@ -12,6 +14,7 @@ import org.libtorrent4j.TorrentInfo;
 import javax.net.ssl.*;
 import java.io.IOException;
 import java.net.*;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +23,8 @@ import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.LocalTime;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 
@@ -40,6 +45,29 @@ public final class DesktopIntegrationTest {
         assertEquals(visible, ModernDesktop.fitWindow(visible, desktop));
         var tooLow = new javafx.geometry.Rectangle2D(300, 700, 1310, 849);
         assertEquals(new javafx.geometry.Rectangle2D(300, 191, 1310, 849), ModernDesktop.fitWindow(tooLow, desktop));
+    }
+
+    @Test public void downloadFolderChoicePersistsAndDoesNotApplyTwice() throws Exception {
+        var profile = files.newFolder().toPath();
+        var settings = config(files.newFolder().toPath());
+        settings.dailyUpdates = false;
+        DesktopFiles.write(profile.resolve("settings.json"), settings);
+        Path target = files.getRoot().toPath().resolve("Downloads").resolve("Droplet");
+        var pick = new JsonObject();
+        pick.addProperty("path", target.toString());
+        try (var engine = new DesktopSession(profile, (title, body) -> {}, true)) {
+            assertEquals(true, engine.command("needsDownloadFolder", new JsonObject()));
+            engine.command("confirmDownloadFolder", pick);
+            assertTrue(Files.isDirectory(target));
+            pick.addProperty("path", target.resolveSibling("Second choice").toString());
+            engine.command("confirmDownloadFolder", pick);
+            assertFalse(Files.exists(target.resolveSibling("Second choice")));
+        }
+        try (var engine = new DesktopSession(profile, (title, body) -> {}, true)) {
+            assertEquals(false, engine.command("needsDownloadFolder", new JsonObject()));
+            assertEquals(target.toString(), DesktopFiles.read(profile.resolve("settings.json"),
+                DesktopSettings.class, new DesktopSettings()).downloadFolder);
+        }
     }
 
     @Test public void uiReattachesToRestartedHeadlessEngineWithoutChangingPcIdentity() throws Exception {
@@ -166,6 +194,80 @@ public final class DesktopIntegrationTest {
             pairing.setInternetMode("off", 0);
             assertNull(pairing.internetBinding());
             assertEquals(200, lan.call("jobs", token, null).code);
+        }
+    }
+
+    @Test public void pairedPhoneNegotiatesWebRtcAndReceivesItsScopedQueue() throws Exception {
+        Path directory = files.newFolder().toPath();
+        try (var engine = new TransferEngine(directory, config(files.newFolder().toPath()));
+             var pairing = new MobilePairing(directory, engine)) {
+            pairing.start(InetAddress.getByName("127.0.0.1"), 0);
+            var code = qr(pairing.payload());
+            var phone = new Phone(code);
+            assertEquals(401, phone.call("webrtc", null, object(Map.of("sdp", "invalid"))).code);
+            String token = phone.enroll(code.get("ticket"), "WebRTC test phone");
+            var audio = new HeadlessAudioDeviceModule();
+            var factory = new PeerConnectionFactory(audio);
+            var gathered = new CompletableFuture<Void>();
+            var peer = factory.createPeerConnection(new RTCConfiguration(), new PeerConnectionObserver() {
+                @Override public void onIceCandidate(RTCIceCandidate candidate) {}
+                @Override public void onIceGatheringChange(RTCIceGatheringState state) {
+                    if (state == RTCIceGatheringState.COMPLETE) gathered.complete(null);
+                }
+            });
+            var channel = peer.createDataChannel(RtcPairing.LABEL, new RTCDataChannelInit());
+            try {
+                var opened = new CompletableFuture<Void>();
+                var reply = new CompletableFuture<JsonObject>();
+                channel.registerObserver(new RTCDataChannelObserver() {
+                    @Override public void onBufferedAmountChange(long previous) {}
+                    @Override public void onStateChange() {
+                        if (channel.getState() == RTCDataChannelState.OPEN) opened.complete(null);
+                    }
+                    @Override public void onMessage(RTCDataChannelBuffer packet) {
+                        try {
+                            assertTrue(packet.binary);
+                            assertEquals(1, packet.data.get());
+                            var json = StandardCharsets.UTF_8.decode(packet.data).toString();
+                            reply.complete(JsonParser.parseString(json).getAsJsonObject());
+                        } catch (Throwable failed) {
+                            reply.completeExceptionally(failed);
+                        }
+                    }
+                });
+                var offer = new CompletableFuture<RTCSessionDescription>();
+                peer.createOffer(new RTCOfferOptions(), new CreateSessionDescriptionObserver() {
+                    @Override public void onSuccess(RTCSessionDescription sdp) { offer.complete(sdp); }
+                    @Override public void onFailure(String error) { offer.completeExceptionally(new IOException(error)); }
+                });
+                var local = new CompletableFuture<Void>();
+                peer.setLocalDescription(offer.get(5, TimeUnit.SECONDS), RtcPairing.observer(local));
+                local.get(5, TimeUnit.SECONDS);
+                gathered.get(8, TimeUnit.SECONDS);
+                var answer = phone.call("webrtc", token, object(Map.of("sdp", peer.getLocalDescription().sdp)));
+                assertEquals(answer.json.toString(), 200, answer.code);
+                var remote = new CompletableFuture<Void>();
+                peer.setRemoteDescription(new RTCSessionDescription(RTCSdpType.ANSWER,
+                    answer.json.get("sdp").getAsString()), RtcPairing.observer(remote));
+                remote.get(5, TimeUnit.SECONDS);
+                opened.get(10, TimeUnit.SECONDS);
+                byte[] body = object(Map.of("method", "GET", "route", "/api/v1/jobs", "body", ""))
+                    .getBytes(StandardCharsets.UTF_8);
+                var wire = ByteBuffer.allocate(body.length + 1).put((byte) 1).put(body).flip();
+                channel.send(new RTCDataChannelBuffer(wire, true));
+                var response = reply.get(8, TimeUnit.SECONDS);
+                assertEquals(200, response.get("status").getAsInt());
+                var queue = JsonParser.parseString(response.get("body").getAsString()).getAsJsonObject();
+                assertEquals("own", queue.get("scope").getAsString());
+                assertTrue(queue.getAsJsonArray("jobs").isEmpty());
+            } finally {
+                channel.unregisterObserver();
+                channel.close();
+                channel.dispose();
+                peer.close();
+                factory.dispose();
+                audio.dispose();
+            }
         }
     }
 
@@ -493,7 +595,7 @@ public final class DesktopIntegrationTest {
         }
         Reply call(String path, String token, String body) throws IOException {
             var connection = (HttpsURLConnection) URI.create(url + "api/v1/" + path).toURL().openConnection();
-            connection.setConnectTimeout(5000); connection.setReadTimeout(5000);
+            connection.setConnectTimeout(5000); connection.setReadTimeout(path.equals("webrtc") ? 20000 : 5000);
             connection.setSSLSocketFactory(context.getSocketFactory());
             connection.setHostnameVerifier((host, session) -> host.equals("127.0.0.1"));
             if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);

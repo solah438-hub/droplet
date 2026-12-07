@@ -1068,7 +1068,7 @@ private fun DropletAppShell(
     pendingMagnet?.let { initial ->
         AddMagnetDialog(
             initialInput = initial,
-            defaultSavePath = settings.defaultSavePath,
+            defaultSavePath = settings.defaultSaveTreeUri.ifBlank { settings.defaultSavePath },
             defaultSequential = settings.sequentialByDefault,
             categories = categories,
             onScanQrClick = { showQrScanner = true },
@@ -1163,7 +1163,28 @@ private fun DropletAppShell(
         @Suppress("DEPRECATION")
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
     }
-    if (settingsLoaded && !showSplash && firstInstallation?.let {
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        if (folder != null) viewModel.confirmDownloadFolder(folder)
+    }
+    val legacyStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.confirmDownloadFolder(null)
+    }
+    if (settingsLoaded && !showSplash && !settings.downloadFolderConfirmed) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Default download folder") },
+            text = { Text("Choose a folder for new downloads or use Downloads / Droplet. Existing torrents keep their current locations.") },
+            confirmButton = {
+                TextButton(onClick = { folderPicker.launch(null) }) { Text("Choose folder") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 29) viewModel.confirmDownloadFolder(null)
+                    else legacyStorage.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }) { Text("Use Downloads / Droplet") }
+            }
+        )
+    } else if (settingsLoaded && !showSplash && firstInstallation?.let {
             needsInitialDetailChoice(it.firstInstallTime, it.lastUpdateTime, settings.detailModeOnboarded)
         } == true) {
         DetailModeOnboardingDialog(

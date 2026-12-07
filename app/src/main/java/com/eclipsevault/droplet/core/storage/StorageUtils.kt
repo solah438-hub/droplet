@@ -1,6 +1,7 @@
 package com.eclipsevault.droplet.core.storage
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,6 +10,7 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.StatFs
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -31,6 +33,9 @@ data class StorageQuickRoot(
 )
 
 object StorageUtils {
+    const val PUBLIC_DOWNLOADS = "content://com.eclipsevault.droplet.downloads/default"
+
+    private val publicExportLock = Any()
 
     fun getStorageFreeSpaceBytes(path: String): Long {
         if (path.isBlank()) return -1L
@@ -158,6 +163,7 @@ object StorageUtils {
     }
 
     fun getSafTreeDisplayName(context: Context, treeUriString: String): String {
+        if (treeUriString == PUBLIC_DOWNLOADS) return "Downloads / Droplet"
         if (treeUriString.isBlank()) return ""
         val uri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return treeUriString
         return runCatching {
@@ -235,6 +241,7 @@ object StorageUtils {
         treeUriString: String
     ): Boolean {
         if (!sourceFile.exists() || !sourceFile.isFile || treeUriString.isBlank()) return false
+        if (treeUriString == PUBLIC_DOWNLOADS) return copyToPublicDownloads(context, sourceFile, relativePath)
         val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return false
         return runCatching {
             val resolver = context.contentResolver
@@ -279,6 +286,53 @@ object StorageUtils {
                 if (!copied) deleteSafDocument(context, targetUri)
             }
         }.getOrDefault(false)
+    }
+
+    private fun copyToPublicDownloads(context: Context, source: File, relativePath: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val segments = relativePath.replace('\\', '/').split('/')
+        if (segments.any { it.isBlank() || it == "." || it == ".." || it.startsWith('.') }) return false
+        val location = (listOf(Environment.DIRECTORY_DOWNLOADS, "Droplet") + segments.dropLast(1))
+            .joinToString("/", postfix = "/")
+        val name = segments.last()
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val resolver = context.contentResolver
+        return synchronized(publicExportLock) {
+            runCatching {
+                val columns = arrayOf(MediaStore.MediaColumns._ID)
+                resolver.query(
+                    collection, columns,
+                    "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                    arrayOf(location, name), null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val existing = android.content.ContentUris.withAppendedId(collection, cursor.getLong(0))
+                        return@runCatching resolver.openInputStream(existing)?.use(::sha256)
+                            ?.contentEquals(source.inputStream().use(::sha256)) == true
+                    }
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, guessMimeType(name))
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, location)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val destination = resolver.insert(collection, values) ?: return@runCatching false
+                var published = false
+                try {
+                    val size = source.length()
+                    check(resolver.openOutputStream(destination, "w")?.use { output ->
+                        source.inputStream().use { it.copyTo(output, 64 * 1024) == size }
+                    } == true)
+                    published = resolver.update(destination, ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }, null, null) == 1
+                    published
+                } finally {
+                    if (!published) resolver.delete(destination, null, null)
+                }
+            }.getOrDefault(false)
+        }
     }
 
     private fun sha256(input: InputStream): ByteArray {

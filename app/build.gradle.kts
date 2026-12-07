@@ -26,8 +26,8 @@ android {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 39
-    versionName = "1.11.14"
+    versionCode = 40
+    versionName = "1.11.15"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -97,6 +97,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+    implementation("io.github.webrtc-sdk:android:150.7871.09")
   implementation(platform(libs.androidx.compose.bom))
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)

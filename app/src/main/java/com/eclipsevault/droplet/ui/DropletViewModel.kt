@@ -2339,6 +2339,43 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { settingsRepo.update(transform) }
     }
 
+    fun confirmDownloadFolder(folder: Uri?) {
+        viewModelScope.launch {
+            try {
+                val (path, target) = withContext(Dispatchers.IO) {
+                    if (folder != null) {
+                        StorageUtils.takePersistableTreePermission(app, folder)
+                        check(app.contentResolver.persistedUriPermissions.any {
+                            it.uri == folder && it.isReadPermission && it.isWritePermission
+                        }) { "Choose a folder Droplet can write to." }
+                        val direct = StorageUtils.resolveTreeUriToPosixPath(app, folder)
+                        (direct ?: settingsRepo.defaultAppDownloadDir.absolutePath) to
+                            (if (direct == null) folder.toString() else "")
+                    } else if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        settingsRepo.defaultAppDownloadDir.absolutePath to StorageUtils.PUBLIC_DOWNLOADS
+                    } else {
+                        val downloads = File(android.os.Environment.getExternalStoragePublicDirectory(
+                            android.os.Environment.DIRECTORY_DOWNLOADS), "Droplet")
+                        check(StorageUtils.isDirectoryPosixWritable(downloads)) {
+                            "Allow storage access or choose a different folder."
+                        }
+                        downloads.absolutePath to ""
+                    }
+                }
+                settingsRepo.update {
+                    it[SettingsRepository.KEY_DEFAULT_SAVE_PATH] = path
+                    it[SettingsRepository.KEY_DEFAULT_SAVE_TREE_URI] = target
+                    it[SettingsRepository.KEY_DOWNLOAD_FOLDER_CONFIRMED] = true
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(app, failure.message ?: "Could not save the download folder.",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun resetSettingsOnly() {
         viewModelScope.launch {
             settingsRepo.resetPreferences()

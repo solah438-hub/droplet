@@ -86,7 +86,7 @@ async function updatePairing(quiet = false) {
     if(devices.dataset.rendered!==key) {
       devices.dataset.rendered=key;
       devices.innerHTML = status.devices.length ? status.devices.map(device => detailsRow(device.name,
-        (device.fullQueue?'Full PC queue':'Only transfers sent by this phone') + ' · Paired ' +
+        (device.webRtc?'WebRTC connected · ':'') + (device.fullQueue?'Full PC queue':'Only transfers sent by this phone') + ' · Paired ' +
         String(device.pairedAt || '').slice(0,10),btn('Permissions','pairPermissions','ghost','settings',device.id)+
         btn('Revoke','pairRevoke','danger','',device.id))).join('') : '<p class="muted">No phones are paired yet.</p>';
     }

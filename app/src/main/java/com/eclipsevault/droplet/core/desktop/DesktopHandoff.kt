@@ -99,12 +99,15 @@ private data class DesktopEnrollment(val ticket: String, val name: String)
 private data class DesktopEnrollmentResult(val token: String)
 
 private class DesktopLanUnavailable(message: String, cause: IOException) : IOException(message, cause)
+private class WebRtcUnavailable : IOException("This PC version does not offer WebRTC.")
 
 class DesktopHandoff(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val prefs = context.getSharedPreferences("desktop_handoff", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
+    private val rtc = DesktopRtc(context)
+    @Volatile private var legacyEndpoint: Pair<String, Long>? = null
     private var pinnedLanClient: Pair<String, OkHttpClient>? = null
     private var pinnedInternetClient: Pair<String, OkHttpClient>? = null
     @Volatile private var directActive = false
@@ -211,13 +214,13 @@ class DesktopHandoff(context: Context) {
     }
 
     suspend fun testDirectAccess() {
-        val completed = withTimeoutOrNull(15_000) {
+        val completed = withTimeoutOrNull(45_000) {
             suspendCancellableCoroutine<Unit> { waiting ->
                 val task = FutureTask {
                     waiting.resumeWith(runCatching {
                         val (endpoint, network) = directAccess(prefs.getString("pin", null))
                             ?: throw IOException("Save the PC’s internet HTTPS address first.")
-                        execute(request(endpoint, readToken()).build(), network, 10, direct = true)
+                        transfer(request(endpoint, readToken()).build(), network, 10, true, direct = true)
                         Unit
                     })
                 }
@@ -272,7 +275,8 @@ class DesktopHandoff(context: Context) {
         val (endpoint, network) = activeAccess()
         val body = json.encodeToString(job)
         val request = request(endpoint, readToken()).post(body.toRequestBody(JSON_TYPE)).build()
-        json.decodeFromString<DesktopJob>(execute(request, network, direct = endpoint.toString() == directAddress))
+        json.decodeFromString<DesktopJob>(transfer(request, network, 20, canUpdateAddress,
+            direct = endpoint.toString() == directAddress))
     }
 
     suspend fun control(id: String, action: DesktopJobAction) = withContext(Dispatchers.IO) {
@@ -281,7 +285,8 @@ class DesktopHandoff(context: Context) {
         val (endpoint, network) = activeAccess()
         val url = endpoint.newBuilder().addPathSegments("api/v1/jobs").addPathSegment(id).addPathSegment("action").build()
         val body = json.encodeToString(DesktopActionRequest(action.wire)).toRequestBody(JSON_TYPE)
-        execute(request(endpoint, readToken()).url(url).post(body).build(), network, direct = endpoint.toString() == directAddress)
+        transfer(request(endpoint, readToken()).url(url).post(body).build(), network, 20, canUpdateAddress,
+            direct = endpoint.toString() == directAddress)
         Unit
     }
 
@@ -315,7 +320,8 @@ class DesktopHandoff(context: Context) {
     private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5,
                          network: OkHttpClient = transport(endpoint, pin), direct: Boolean = false): DesktopJobList {
         val firstRequest = request(endpoint, token).build()
-        val first = json.decodeFromString<DesktopJobList>(execute(firstRequest, network, timeoutSeconds, direct))
+        val first = json.decodeFromString<DesktopJobList>(
+            transfer(firstRequest, network, timeoutSeconds, pin != null, direct))
         if (first.scope !in setOf("own", "all") || first.next == null) return first
         val jobs = first.jobs.associateByTo(LinkedHashMap()) { it.id }
         val visited = HashSet<String>()
@@ -323,7 +329,7 @@ class DesktopHandoff(context: Context) {
         while (cursor != null && visited.size < 128 && visited.add(cursor)) {
             val url = firstRequest.url.newBuilder().addQueryParameter("after", cursor).build()
             val page = json.decodeFromString<DesktopJobList>(
-                execute(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds, direct)
+                transfer(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds, pin != null, direct)
             )
             if (page.scope != first.scope) return page.copy(jobs = emptyList(), next = null)
             page.jobs.forEach { jobs[it.id] = it }
@@ -337,11 +343,41 @@ class DesktopHandoff(context: Context) {
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
 
+    private fun transfer(
+        request: Request, network: OkHttpClient, timeout: Long, useRtc: Boolean, direct: Boolean
+    ): String {
+        if (!useRtc) return execute(request, network, timeout, direct)
+        val signalUrl = request.url.newBuilder().encodedPath("/api/v1/webrtc").query(null).build()
+        val authorization = requireNotNull(request.header("Authorization"))
+        val key = "$signalUrl|${connectivity?.activeNetwork}|$authorization"
+        if (legacyEndpoint?.let { it.first == key && it.second > android.os.SystemClock.elapsedRealtime() } == true) {
+            return execute(request, network, timeout, direct)
+        }
+        val route = request.url.encodedPath + request.url.encodedQuery?.let { "?$it" }.orEmpty()
+        val body = okio.Buffer().also { request.body?.writeTo(it) }.readUtf8()
+        val reply = try {
+            rtc.exchange(key, direct, request.method, route, body) { offer ->
+                val json = org.json.JSONObject().put("sdp", offer).toString()
+                val signal = request.newBuilder().url(signalUrl).post(json.toRequestBody(JSON_TYPE)).build()
+                org.json.JSONObject(execute(signal, network, 20, direct)).getString("sdp")
+            }
+        } catch (legacy: WebRtcUnavailable) {
+            legacyEndpoint = key to (android.os.SystemClock.elapsedRealtime() + 30_000)
+            return execute(request, network, timeout, direct)
+        }
+        if (reply.status !in 200..299) {
+            val message = runCatching { org.json.JSONObject(reply.body).optString("error").take(240) }.getOrNull()
+            throw IOException(message?.takeIf(String::isNotBlank) ?: "Desktop returned HTTP ${reply.status}")
+        }
+        return reply.body
+    }
+
     private fun execute(request: Request, transport: OkHttpClient, timeoutSeconds: Long = 20, direct: Boolean = false): String {
         val call = transport.newCall(request)
         call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
         try {
             call.execute().use { response ->
+                if (response.code == 404 && request.url.encodedPath == "/api/v1/webrtc") throw WebRtcUnavailable()
                 if (response.code == 401) {
                     val message = if (request.url.encodedPath.endsWith("/pair"))
                         "This QR code has expired or was used. Show a new code on the PC."

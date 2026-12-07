@@ -162,6 +162,8 @@ final class DesktopSession implements DesktopBackend {
         return switch (action) {
             case "state" -> state();
             case "preferences" -> DesktopFiles.JSON.toJsonTree(settings);
+            case "needsDownloadFolder" -> !settings.downloadFolderConfirmed;
+            case "confirmDownloadFolder" -> { confirmDownloadFolder(s(request, "path")); yield true; }
             case "savePreferences" -> { savePreferences(DesktopFiles.JSON.fromJson(request, DesktopSettings.class)); yield state(); }
             case "applyLivingTheme" -> { applyLivingTheme(s(request, "scene")); yield state(); }
             case "queue" -> jobs;
@@ -470,7 +472,8 @@ final class DesktopSession implements DesktopBackend {
     }
     private Object pairingState(boolean refreshFirewall) throws Exception {
         var devices = pairing.devices().stream().map(d -> Map.of(
-            "id", d.id(), "name", d.name(), "pairedAt", d.pairedAt(), "fullQueue", d.fullQueue()
+            "id", d.id(), "name", d.name(), "pairedAt", d.pairedAt(), "fullQueue", d.fullQueue(),
+            "webRtc", pairing.webRtcConnected(d.id())
         )).toList();
         var adapters = MobilePairing.adapters();
         String ip = pairing.boundIp();
@@ -637,6 +640,7 @@ final class DesktopSession implements DesktopBackend {
     }
 
     private synchronized void savePreferences(DesktopSettings next) throws Exception {
+        next.downloadFolderConfirmed |= settings.downloadFolderConfirmed;
         if (next.downloadFolder.isBlank()) throw new IllegalArgumentException("Choose a download folder.");
         if (next.minimumBattery < 0 || next.minimumBattery > 100) throw new IllegalArgumentException("Battery threshold must be 0–100.");
         if (next.listenPort < 1 || next.listenPort > 65535 || next.proxyPort < 1 || next.proxyPort > 65535) throw new IllegalArgumentException("Ports must be 1–65535.");
@@ -676,6 +680,26 @@ final class DesktopSession implements DesktopBackend {
         settings = next;
         applyFilter();
         saveSettings();
+    }
+
+    private synchronized void confirmDownloadFolder(String path) throws Exception {
+        if (settings.downloadFolderConfirmed) return;
+        Path folder = Path.of(path).normalize();
+        if (!folder.isAbsolute()) throw new IOException("Choose an absolute download folder.");
+        Files.createDirectories(folder);
+        if (!Files.isWritable(folder)) throw new IOException("The Droplet engine cannot write to that folder.");
+        var previous = settings;
+        var updated = DesktopFiles.JSON.fromJson(DesktopFiles.JSON.toJson(previous), DesktopSettings.class);
+        updated.downloadFolder = folder.toString();
+        updated.downloadFolderConfirmed = true;
+        try {
+            savePreferences(updated);
+        } catch (Exception failure) {
+            settings = previous;
+            try { engine.configure(previous); }
+            catch (RuntimeException rollback) { failure.addSuppressed(rollback); }
+            throw failure;
+        }
     }
     private synchronized void saveSettings() throws IOException { DesktopFiles.write(data.resolve("settings.json"), settings); }
     private synchronized void applyLivingTheme(String scene) throws IOException {

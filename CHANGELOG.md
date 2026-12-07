@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.15 preview - 2026-12-07 — Vaavu Patch 15
+
+- Paired Droplet clients use an encrypted WebRTC data channel for transfers and controls, with authenticated signaling built into Droplet PC.
+- Both apps ask once where to save new downloads. The default is Downloads / Droplet. Android publishes completed torrents there through shared storage.
+
 ## 1.11.14 preview - 2026-12-02 — Vaavu Patch 14
 
 - Windows fits the window inside the monitor’s usable area and keeps the status row visible when the sidebar needs to scroll.

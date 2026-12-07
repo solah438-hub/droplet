@@ -618,6 +618,20 @@ window.dropletStart = async (preview, useService = false) => {
         options:{...ui.prefs.options,tmdb:true,categories:['Linux','Media']}});
       ui.jobs = samples.slice(); ui.selected = samples[0].id;
     }
+    if (!ui.demo && await api('needsDownloadFolder')) {
+      top('Default download folder','Choose where Droplet PC saves new downloads');
+      page(empty('Choose a download folder','Existing torrents keep their current locations.','storage',
+        btn('Choose folder','chooseStartupFolder','primary','storage') +
+        btn('Use Downloads / Droplet','chooseStartupFolder','ghost','queue','default')));
+      actionHandlers.chooseStartupFolder = (option, control) => perform(async () => {
+        const path = await api('picker',{kind:option==='default'?'defaultDownloads':'folder'});
+        if (!path) return;
+        await api('confirmDownloadFolder',{path});
+        await window.dropletStart(preview,useService);
+      },control);
+      $('#engine-state').textContent = 'Choose a folder';
+      return;
+    }
     navigate(preview==='smoke' ? 'transfers' : preview || 'transfers', preview==='search'?{query:'Fedora'}:{}, true);
     $('#engine-state').textContent = 'Engine ready';
     engineReady = true;

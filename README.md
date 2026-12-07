@@ -83,7 +83,9 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-The remote access preview lets a paired phone reach Droplet PC over the internet. Use a public address on your router or run Tailscale Funnel on Windows if your network blocks inbound connections. Android only needs Droplet. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.14-preview) · [Internet access setup](docs/internet-access.md)
+The preview connects paired phones to Droplet PC over a WebRTC data channel. Droplet PC handles signaling itself. Pair locally first. For internet access, configure a reachable signaling address and use a network that allows a direct WebRTC path. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.15-preview) · [Internet access setup](docs/internet-access.md)
+
+On the first launch after installation or upgrade, choose a folder for new downloads or select **Downloads / Droplet**. Android exports completed torrent files there and retains the working files for seeding. Existing torrents keep their saved locations.
 
 ## Transfer tools on both platforms
 
@@ -133,3 +135,5 @@ Created by **Ahmed Solah**. Built with Kotlin, Compose, JavaFX, and libtorrent4j
 [Changelog](CHANGELOG.md) · [Desktop verification](docs/desktop-verification.md) · [Report an issue](https://github.com/solah438-hub/droplet/issues)
 
 Interface vectors are from [Lucide](https://lucide.dev/). Motion is adapted from [Animate UI](https://animate-ui.com/docs/icons/lucide-icons). [Lucide license](licenses/lucide.txt) · [Animate UI license](licenses/animate-ui.txt)
+
+Device handoff uses the WebRTC native libraries on [Android](https://github.com/webrtc-sdk/android) and [Windows](https://github.com/devopvoid/webrtc-java). [WebRTC license](licenses/webrtc.txt) · [WebRTC patent grant](licenses/webrtc-patents.txt)

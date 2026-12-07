@@ -6,6 +6,7 @@ import java.util.Map;
 
 final class DesktopSettings {
     String downloadFolder = Path.of(System.getProperty("user.home"), "Downloads", "Droplet").toString();
+    boolean downloadFolderConfirmed;
     String incompleteFolder = "";
     String watchFolder = "";
     boolean removeImported;

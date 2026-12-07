@@ -89,6 +89,7 @@ data class DropletSettings(
     // General & Storage
     val defaultSavePath: String = "",
     val defaultSaveTreeUri: String = "",
+    val downloadFolderConfirmed: Boolean = false,
     val useIncompleteDir: Boolean = false,
     val incompleteSavePath: String = "",
     val autoMoveOnComplete: Boolean = false,
@@ -219,6 +220,7 @@ class SettingsRepository(private val context: Context) {
                 defaultSavePath = prefs[KEY_DEFAULT_SAVE_PATH]?.takeIf { it.isNotBlank() }
                     ?: defaultAppDownloadDir.absolutePath,
                 defaultSaveTreeUri = prefs[KEY_DEFAULT_SAVE_TREE_URI] ?: "",
+                downloadFolderConfirmed = prefs[KEY_DOWNLOAD_FOLDER_CONFIRMED] == true,
                 useIncompleteDir = prefs[KEY_USE_INCOMPLETE_DIR] ?: false,
                 incompleteSavePath = prefs[KEY_INCOMPLETE_SAVE_PATH]?.takeIf { it.isNotBlank() }
                     ?: defaultIncompleteDir.absolutePath,
@@ -303,8 +305,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun resetPreferences() {
         context.dropletDataStore.edit { prefs ->
             val confirmed = prefs[KEY_DETAIL_MODE_ONBOARDED] == true || prefs[LEGACY_DETAIL_MODE_ONBOARDED] == true
+            val folderConfirmed = prefs[KEY_DOWNLOAD_FOLDER_CONFIRMED] == true
+            val folderPath = prefs[KEY_DEFAULT_SAVE_PATH]
+            val folderTree = prefs[KEY_DEFAULT_SAVE_TREE_URI]
             prefs.clear()
             if (confirmed) prefs[KEY_DETAIL_MODE_ONBOARDED] = true
+            if (folderConfirmed) {
+                prefs[KEY_DOWNLOAD_FOLDER_CONFIRMED] = true
+                folderPath?.let { prefs[KEY_DEFAULT_SAVE_PATH] = it }
+                folderTree?.let { prefs[KEY_DEFAULT_SAVE_TREE_URI] = it }
+            }
         }
     }
 
@@ -332,6 +342,7 @@ class SettingsRepository(private val context: Context) {
         val KEY_SHOW_DISCOVER_IN_NAVIGATION = booleanPreferencesKey("show_discover_in_navigation")
         val KEY_DEFAULT_SAVE_PATH = stringPreferencesKey("default_save_path")
         val KEY_DEFAULT_SAVE_TREE_URI = stringPreferencesKey("default_save_tree_uri")
+        val KEY_DOWNLOAD_FOLDER_CONFIRMED = booleanPreferencesKey("download_folder_confirmed")
         val KEY_USE_INCOMPLETE_DIR = booleanPreferencesKey("use_incomplete_dir")
         val KEY_INCOMPLETE_SAVE_PATH = stringPreferencesKey("incomplete_save_path")
         val KEY_AUTO_MOVE_ON_COMPLETE = booleanPreferencesKey("auto_move_on_complete")

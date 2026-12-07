@@ -45,6 +45,7 @@ final class MobilePairing implements AutoCloseable {
     private static final int MAX_RESPONSE = 250 * 1024;
     private static final String JOBS = "/api/v1/jobs";
     private static final String PAIR = "/api/v1/pair";
+    private static final String RTC = "/api/v1/webrtc";
     private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
     private final TransferEngine engine;
     private final Path data;
@@ -52,6 +53,7 @@ final class MobilePairing implements AutoCloseable {
     private HttpsServer server;
     private ExecutorService workers;
     private HttpsServer internetListener;
+    private RtcPairing rtcPairing;
     private ExecutorService internetWorkers;
     private String internetMode = "off";
     private final Map<String, Device> devices = new LinkedHashMap<>();
@@ -80,6 +82,7 @@ final class MobilePairing implements AutoCloseable {
         next.setHttpsConfigurator(new HttpsConfigurator(context));
         next.createContext(JOBS, this::request);
         next.createContext(PAIR, this::enroll);
+        next.createContext(RTC, exchange -> signal(exchange, false));
         next.createContext("/api/v1/health", exchange -> {
             try (exchange) {
                 if ("GET".equals(exchange.getRequestMethod()) &&
@@ -111,6 +114,7 @@ final class MobilePairing implements AutoCloseable {
             listener.setHttpsConfigurator(new HttpsConfigurator(identity()));
             // The public listener accepts only the paired transfer API. Enrollment stays on the LAN listener.
             listener.createContext(JOBS, this::request);
+            listener.createContext(RTC, exchange -> signal(exchange, true));
             internetWorkers = Executors.newFixedThreadPool(8);
             listener.setExecutor(internetWorkers);
             listener.start();
@@ -130,6 +134,7 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized void stopInternet() {
+        if (rtcPairing != null) rtcPairing.stopRoute(true);
         if (internetListener != null) { internetListener.stop(0); internetListener = null; }
         if (internetWorkers != null) { internetWorkers.shutdownNow(); internetWorkers = null; }
         internetMode = "off";
@@ -174,6 +179,7 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized List<Device> devices() { return List.copyOf(devices.values()); }
+    synchronized boolean webRtcConnected(String id) { return rtcPairing != null && rtcPairing.connected(id); }
     synchronized String boundIp() { return server == null ? "" : server.getAddress().getAddress().getHostAddress(); }
 
     synchronized void revoke(String id) throws IOException {
@@ -182,6 +188,45 @@ final class MobilePairing implements AutoCloseable {
         catch (IOException error) {
             if (removed != null) devices.put(id, removed);
             throw error;
+        }
+        if (rtcPairing != null) rtcPairing.revoke(id);
+    }
+
+    private void signal(HttpExchange exchange, boolean internet) throws IOException {
+        try (exchange) {
+            if (!"POST".equals(exchange.getRequestMethod()) || !RTC.equals(exchange.getRequestURI().getRawPath())
+                || exchange.getRequestURI().getRawQuery() != null) {
+                respond(exchange, 404, Map.of("error", "Unknown signaling route"));
+                return;
+            }
+            String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+            Device authenticated = authenticate(authorization);
+            if (authenticated == null) {
+                respond(exchange, 401, Map.of("error", "Pair with this PC again"));
+                return;
+            }
+            byte[] body = exchange.getRequestBody().readNBytes(65_537);
+            if (body.length > 65_536) {
+                respond(exchange, 413, Map.of("error", "WebRTC offer is too large"));
+                return;
+            }
+            try {
+                var value = com.google.gson.JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+                String offer = DesktopOnline.string(value, "sdp");
+                RtcPairing rtc;
+                synchronized (this) {
+                    requireDevice(authenticated.id);
+                    if (rtcPairing == null) rtcPairing = new RtcPairing(this::request);
+                    rtc = rtcPairing;
+                }
+                respond(exchange, 200, Map.of("sdp", rtc.answer(authenticated.id, authorization, offer, internet)));
+            } catch (IllegalArgumentException | JsonParseException invalid) {
+                respond(exchange, 400, Map.of("error", "Invalid WebRTC offer"));
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            } catch (Exception | LinkageError failed) {
+                respond(exchange, 503, Map.of("error", "Droplet PC could not negotiate a direct WebRTC connection"));
+            }
         }
     }
 
@@ -490,6 +535,7 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized void stopLan() {
+        if (rtcPairing != null) rtcPairing.stopRoute(false);
         tickets.clear();
         if (server != null) { server.stop(0); server = null; }
         if (workers != null) { workers.shutdownNow(); workers = null; }
@@ -498,5 +544,6 @@ final class MobilePairing implements AutoCloseable {
     @Override public synchronized void close() {
         stopLan();
         stopInternet();
+        if (rtcPairing != null) rtcPairing.close();
     }
 }

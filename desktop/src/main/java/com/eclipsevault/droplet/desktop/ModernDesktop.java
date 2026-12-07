@@ -396,6 +396,7 @@ public final class ModernDesktop {
 
         private String picker(JsonObject input) {
             String kind = DesktopSession.s(input,"kind");
+            if (kind.equals("defaultDownloads")) return windowsDownloads().resolve("Droplet").toString();
             if (kind.equals("folder")) {
                 var picker = new DirectoryChooser();
                 picker.setTitle("Choose a folder");
@@ -415,6 +416,27 @@ public final class ModernDesktop {
             if (!label.isBlank()) picker.setInitialFileName(label);
             var choice = kind.startsWith("save") ? picker.showSaveDialog(window) : picker.showOpenDialog(window);
             return choice == null ? "" : choice.getAbsolutePath();
+        }
+
+        private Path windowsDownloads() {
+            var folder = new com.sun.jna.ptr.PointerByReference();
+            try (var id = new com.sun.jna.Memory(16)) {
+                id.setInt(0, 0x374de290);
+                id.setShort(4, (short) 0x123f);
+                id.setShort(6, (short) 0x4565);
+                byte[] end = java.util.HexFormat.of().parseHex("916439c4925e467b");
+                id.write(8, end, 0, end.length);
+                var shell = com.sun.jna.NativeLibrary.getInstance("shell32");
+                int status = shell.getFunction("SHGetKnownFolderPath", com.sun.jna.Function.ALT_CONVENTION)
+                    .invokeInt(new Object[]{id, 0, null, folder});
+                if (status == 0 && folder.getValue() != null) return Path.of(folder.getValue().getWideString(0));
+            } catch (RuntimeException | LinkageError unavailable) {
+                // The conventional user Downloads directory still works without the shell API.
+            } finally {
+                if (folder.getValue() != null) com.sun.jna.NativeLibrary.getInstance("ole32")
+                    .getFunction("CoTaskMemFree", com.sun.jna.Function.ALT_CONVENTION).invokeVoid(new Object[]{folder.getValue()});
+            }
+            return Path.of(System.getProperty("user.home"), "Downloads");
         }
 
         private void reply(String sequence, boolean ok, Object data) {

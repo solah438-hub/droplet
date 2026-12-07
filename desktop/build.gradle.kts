@@ -22,6 +22,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.83")
     implementation("net.java.dev.jna:jna:5.17.0")
+    implementation("dev.onvoid.webrtc:webrtc-java:1.0.2")
+    runtimeOnly("dev.onvoid.webrtc:webrtc-java:1.0.2:windows-x86_64")
     for (module in listOf("base", "graphics", "controls", "media", "web")) {
         implementation("org.openjfx:javafx-$module:21.0.13:win")
     }
