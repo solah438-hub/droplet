@@ -16,9 +16,9 @@ Quit Droplet PC before opening the installer. The themed installer pauses a runn
 
 Update both apps to 1.11.17 or later. If you already use Tailscale for Jellyfin on this PC, use that same tailnet. Droplet PC listens on its Tailscale IPv4 address, and Droplet Android verifies the PC's existing certificate and uses the same paired-device permissions. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
 
-1. Connect both devices to the same tailnet and pair Droplet on Wi-Fi once.
+1. Connect both devices to the same tailnet.
 2. In Droplet PC, open **Mobile pairing → Use Tailscale**. Select **Allow Tailscale in Windows Firewall** if Windows blocks the connection. The rule is scoped to the Droplet program and Tailscale IPv4 range on TCP **46328**.
-3. Copy the HTTPS address shown on Windows. On Android, open **Settings → Desktop handoff → Tailscale** and select **Save and test Tailscale address**. Verify again with Wi-Fi off and Tailscale connected.
+3. Select **Show Tailscale QR** on Windows. On Android, go to **Settings → Connections → Desktop handoff → Scan Tailscale QR**. Review the address and masked access token, then connect. The QR contains a device token and should be treated as a credential. The same dialog can copy the HTTPS address and token for manual pairing. If you already have a working pinned pairing, you can instead copy just the address and use **Save and test Tailscale address**.
 4. If your tailnet restricts traffic by port, allow the phone to reach the PC on TCP **46328** in addition to Jellyfin's port. [Tailscale connectivity troubleshooting](https://tailscale.com/docs/reference/troubleshooting/connectivity/connect-device-failure)
 5. To reconnect after a PC reboot before Windows sign-in, enable **Run unattended** in Tailscale and **Enable startup before sign-in** in Droplet PC. [Tailscale unattended mode](https://tailscale.com/docs/how-to/run-unattended)
 

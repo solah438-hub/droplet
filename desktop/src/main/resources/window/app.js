@@ -681,12 +681,31 @@ window.dropletStart = async (preview, useService = false) => {
   }
 };
 window.dropletNavigate = route => navigate(route,{});
+window.dropletSearchTorrents = query => {
+  if (!engineReady || !query.trim()) return false;
+  navigate('search',{query:query.trim()},ui.current.name==='search');
+  return true;
+};
+window.dropletHandoffReceived = async message => {
+  notice('Received from phone · '+message);
+  if (!engineReady || ui.current.name!=='transfers') return;
+  try {
+    ui.jobs=await api('queue');
+    if (ui.current.name==='transfers') updateQueue();
+  } catch (_) { /* regular polling will retry */ }
+};
 window.dropletActivate = serialized => {
   try { addDialog(JSON.parse(serialized).join('\n')); }
   catch (error) { failed(error); }
 };
 window.dropletOpen = () => addDialog('');
-window.dropletRefresh = () => {
+window.dropletRefresh = async () => {
   if (ui.current.name === 'discover') showDiscover({refresh:true});
+  else if (ui.current.name === 'transfers' && engineReady) {
+    try {
+      ui.jobs=await api('queue');
+      if (ui.current.name==='transfers') updateQueue();
+    } catch (error) { failed(error); }
+  }
   else renderRoute();
 };

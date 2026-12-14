@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 17"
+    const val VERSION_CODENAME = "Vaavu Patch 18"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.17", versionCode = 42, releaseDate = "2026-12-14", codename = "Vaavu Patch 17", isCurrent = true,
+            versionName = "1.11.18", versionCode = 43, releaseDate = "2026-12-14", codename = "Vaavu Patch 18", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Scan a Tailscale pairing code and review the address and access token before connecting.",
+                "Enable Preview updates by default when no update preference has been saved."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.17", versionCode = 42, releaseDate = "2026-12-14", codename = "Vaavu Patch 17", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Connect to a paired PC over your existing private Tailscale network.",
                 "Test the saved Tailscale address and control PC transfers over mobile data.",

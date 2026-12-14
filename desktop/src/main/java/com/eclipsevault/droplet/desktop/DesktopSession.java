@@ -42,6 +42,8 @@ final class DesktopSession implements DesktopBackend {
     private final String systemAccent = registryValue("HKCU\\Software\\Microsoft\\Windows\\DWM", "AccentColor");
     private volatile DesktopSettings settings;
     private volatile List<TransferEngine.Job> jobs = List.of();
+    private final ArrayDeque<HandoffReceipt> handoffReceipts = new ArrayDeque<>();
+    record HandoffReceipt(String device, String name) {}
     private volatile boolean closed;
     private volatile boolean scheduled;
     private volatile boolean idleExit;
@@ -74,7 +76,7 @@ final class DesktopSession implements DesktopBackend {
         engine = new TransferEngine(data, settings);
         online = new DesktopOnline(data.resolve("media"));
         automation = new DesktopAutomation(data, engine, online);
-        pairing = new MobilePairing(data, engine);
+        pairing = new MobilePairing(data, engine, this::recordHandoff);
         media = new LocalMedia(online);
         applyFilter();
         snapshot();
@@ -157,6 +159,21 @@ final class DesktopSession implements DesktopBackend {
         return jobs;
     }
 
+    private void recordHandoff(String device, TransferEngine.Job job) {
+        synchronized (handoffReceipts) {
+            if (handoffReceipts.size() == 64) handoffReceipts.removeFirst();
+            handoffReceipts.addLast(new HandoffReceipt(device, job.name()));
+        }
+    }
+
+    private List<HandoffReceipt> takeHandoffReceipts() {
+        synchronized (handoffReceipts) {
+            var receipts = List.copyOf(handoffReceipts);
+            handoffReceipts.clear();
+            return receipts;
+        }
+    }
+
     @Override public Object command(String action, JsonObject request) throws Exception {
         String id = s(request, "id");
         return switch (action) {
@@ -166,7 +183,8 @@ final class DesktopSession implements DesktopBackend {
             case "confirmDownloadFolder" -> { confirmDownloadFolder(s(request, "path")); yield true; }
             case "savePreferences" -> { savePreferences(DesktopFiles.JSON.fromJson(request, DesktopSettings.class)); yield state(); }
             case "applyLivingTheme" -> { applyLivingTheme(s(request, "scene")); yield state(); }
-            case "queue" -> jobs;
+            case "queue" -> engine.jobs();
+            case "handoffReceipts" -> takeHandoffReceipts();
             case "inspect" -> inspect(s(request, "source"), s(request, "name"), b(request, "resolve"));
             case "add" -> add(request);
             case "batchAdd" -> batchAdd(request);
@@ -212,6 +230,11 @@ final class DesktopSession implements DesktopBackend {
                 yield Map.of("qr", qr(payload), "payload", payload, "address", pairing.address());
             }
             case "pairManual" -> { startPair(s(request, "ip")); yield pairing.manualCredentials(s(request, "name")); }
+            case "pairTailnetQr" -> {
+                var credentials = pairing.tailnetCredentials(s(request, "name"));
+                yield Map.of("address", credentials.address(), "accessToken", credentials.accessToken(),
+                    "qr", qr(credentials.payload()));
+            }
             case "pairFirewall" -> {
                 firewallState = pairingFirewall.allow();
                 if (firewallState.equals("allowed")) restorePairing();

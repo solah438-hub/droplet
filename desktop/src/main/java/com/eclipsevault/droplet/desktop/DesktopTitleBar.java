@@ -9,6 +9,7 @@ import javafx.scene.Cursor;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -17,17 +18,20 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.transform.Scale;
 import javafx.stage.Stage;
 import javafx.util.Duration;
+import java.util.function.Consumer;
 
-final class DesktopTitleBar extends HBox {
+final class DesktopTitleBar extends StackPane {
     private static final double EDGE = 6;
     private double pressX, pressY, x, y, width, height;
     private int horizontal, vertical;
     private boolean dragging;
     private final Button trayButton;
+    private final TextField search = new TextField();
     private boolean iconMotion = true;
     private final Stage window;
 
@@ -35,7 +39,7 @@ final class DesktopTitleBar extends HBox {
     private static final String MAXIMIZE = "M5 3h14q2 0 2 2v14q0 2 -2 2h-14q-2 0 -2 -2v-14q0 -2 2 -2Z";
     private static final String RESTORE = "M10 8h10q2 0 2 2v10q0 2 -2 2h-10q-2 0 -2 -2v-10q0 -2 2 -2Z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2";
 
-    DesktopTitleBar(Stage window, Image image, Runnable hideToTray, Runnable close, Runnable fitWindow) {
+    DesktopTitleBar(Stage window, Image image, Runnable hideToTray, Runnable close, Runnable fitWindow, Consumer<String> searchTorrents) {
         this.window = window;
         getStyleClass().add("desktop-title-bar");
         setAlignment(Pos.CENTER_LEFT);
@@ -89,8 +93,26 @@ final class DesktopTitleBar extends HBox {
         });
         var closeButton = button("Close", "M18 6L6 18 M6 6l12 12", close);
         closeButton.getStyleClass().add("title-close");
-        getChildren().addAll(dragArea, minimize, trayButton, maximize, closeButton);
+        var frame = new HBox(dragArea, minimize, trayButton, maximize, closeButton);
+        frame.setId("title-frame");
+        frame.setAlignment(Pos.CENTER_LEFT);
+        search.getStyleClass().add("title-search");
+        search.setId("title-search");
+        search.setAccessibleText("Search torrent sources");
+        search.setPromptText("Search torrents  ·  Ctrl+K");
+        search.setMinWidth(120);
+        search.setMaxWidth(360);
+        search.setMaxHeight(29);
+        search.prefWidthProperty().bind(window.widthProperty().multiply(.32));
+        StackPane.setAlignment(search, Pos.CENTER);
+        search.setOnAction(event -> {
+            var query = search.getText().strip();
+            if (!query.isEmpty()) searchTorrents.accept(query);
+        });
+        getChildren().addAll(frame, search);
     }
+
+    void focusSearch() { search.requestFocus(); search.selectAll(); }
 
     void setTrayAvailable(boolean available) { trayButton.setDisable(!available); }
     void setIconMotion(boolean enabled) { iconMotion = enabled; }

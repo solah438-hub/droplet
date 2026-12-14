@@ -101,6 +101,7 @@ private data class DesktopEnrollmentResult(val token: String)
 
 private class DesktopLanUnavailable(message: String, cause: IOException) : IOException(message, cause)
 private class DesktopTailnetUnavailable(message: String, cause: IOException) : IOException(message, cause)
+private class DesktopTokenRejected(message: String) : IOException(message)
 private class WebRtcUnavailable : IOException("This PC version does not offer WebRTC.")
 private data class DesktopAccess(val endpoint: HttpUrl, val client: OkHttpClient, val tailnet: Boolean = false)
 
@@ -182,19 +183,34 @@ class DesktopHandoff(context: Context) {
         require(accessToken.length in 16..512 && accessToken.all { it.code in 33..126 }) {
             "Enter the access token from your desktop app"
         }
-        val jobs = listJobs(endpoint, accessToken, identity, 10)
+        val tailnet = isTailnetDesktopIpv4(endpoint.host) && endpoint.port == 46328
+        if (tailnet) {
+            parseTailnetDesktopAddress(server)
+            require(identity != null) { "Use the full Tailscale access token from Droplet PC." }
+        }
+        val samePc = identity != null && prefs.getString("pin", null) == identity
+        var usedToken = accessToken
+        val jobs = if (tailnet && samePc && isPaired) {
+            val savedToken = readToken()
+            try {
+                listJobs(endpoint, savedToken, identity, 5, tailnet = true).also { usedToken = savedToken }
+            } catch (_: DesktopTokenRejected) {
+                listJobs(endpoint, accessToken, identity, 5, tailnet = true)
+            }
+        } else listJobs(endpoint, accessToken, identity, 10, tailnet = tailnet)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
-        val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(accessToken.toByteArray()), Base64.NO_WRAP)
-        val samePc = identity != null && prefs.getString("pin", null) == identity
-        val preferences = prefs.edit().putString("endpoint", endpoint.toString())
+        val sealed = Base64.encodeToString(cipher.iv + cipher.doFinal(usedToken.toByteArray()), Base64.NO_WRAP)
+        val primary = if (tailnet && samePc && address.isNotBlank()) address else endpoint.toString()
+        val preferences = prefs.edit().putString("endpoint", primary)
             .putString("token", sealed).putString("pin", identity)
         if (!samePc) preferences.remove("direct_endpoint").remove("tailnet_endpoint")
+        if (tailnet) preferences.putString("tailnet_endpoint", endpoint.toString())
         check(preferences.commit()) {
             "Could not save the desktop pairing"
         }
         directActive = false
-        activeTailnetAddress = null
+        activeTailnetAddress = endpoint.toString().takeIf { tailnet }
         scopedJobs(jobs)
     }
 
@@ -280,17 +296,21 @@ class DesktopHandoff(context: Context) {
             }
             activeTailnetAddress = null
             val direct = directAccess(pin)
+            val localIsTailnet = pin != null && isTailnetDesktopIpv4(local.host) && local.port == 46328
+            if (tailnetFailure != null && localIsTailnet && direct == null && local.toString() == preferredTailnet) {
+                throw tailnetFailure
+            }
             var usedDirect = direct != null && usingCellular()
             val result = try {
                 if (usedDirect && direct != null) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
-                else listJobs(local, token, pin, if (direct != null) 2 else 5)
+                else listJobs(local, token, pin, if (direct != null) 2 else 5, tailnet = localIsTailnet)
             } catch (failed: IOException) {
                 if (direct == null) throw tailnetFailure ?: failed
                 val directFirst = usedDirect
                 usedDirect = !directFirst
                 try {
                     if (usedDirect) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
-                    else listJobs(local, token, pin, 2)
+                    else listJobs(local, token, pin, 2, tailnet = localIsTailnet)
                 } catch (other: IOException) {
                     throw tailnetFailure ?: if (directFirst) failed else other
                 }
@@ -345,7 +365,8 @@ class DesktopHandoff(context: Context) {
             directAccess(pin)?.let { (endpoint, client) -> return DesktopAccess(endpoint, client) }
         }
         val endpoint = parseAddress(address)
-        return DesktopAccess(endpoint, transport(endpoint, pin))
+        return DesktopAccess(endpoint, transport(endpoint, pin),
+            tailnet = pin != null && isTailnetDesktopIpv4(endpoint.host) && endpoint.port == 46328)
     }
 
     private fun usingCellular(): Boolean =
@@ -435,7 +456,7 @@ class DesktopHandoff(context: Context) {
                     val message = if (request.url.encodedPath.endsWith("/pair"))
                         "This QR code has expired or was used. Show a new code on the PC."
                     else "The desktop rejected this token. Pair again or generate a fresh token."
-                    throw IOException(message)
+                    throw DesktopTokenRejected(message)
                 }
                 val source = response.body?.source() ?: throw IOException("Missing desktop response")
                 if (source.request(256 * 1024L + 1)) throw IOException("Desktop response is too large")
@@ -571,13 +592,28 @@ private fun isTailnetDesktopIpv4(host: String): Boolean {
 
 internal data class CompactDesktopPairing(val address: String, val ticket: String, val pin: String)
 
-internal fun decodeCompactDesktopPairing(encoded: String): CompactDesktopPairing {
+internal fun readTailnetPairingQr(payload: String): Pair<String, String> {
+    val uri = Uri.parse(payload.trim())
+    require(uri.isHierarchical && uri.scheme == "droplet" && uri.authority == "desktop" &&
+        uri.path.isNullOrEmpty() && uri.fragment == null && uri.queryParameterNames == setOf("v", "data") &&
+        uri.getQueryParameters("v") == listOf("4") && uri.getQueryParameters("data").size == 1) {
+        "Scan the Tailscale QR shown in Droplet PC."
+    }
+    val pairing = decodeCompactDesktopPairing(uri.getQueryParameter("data").orEmpty(), tailnet = true)
+    return pairing.address to "droplet-pc.${pairing.pin}.${pairing.ticket}"
+}
+
+internal fun decodeCompactDesktopPairing(encoded: String, tailnet: Boolean = false): CompactDesktopPairing {
     require(encoded.matches(Regex("[A-Za-z0-9_-]{94}"))) { "Invalid desktop pairing code" }
     val bytes = requireNotNull(encoded.decodeBase64()?.toByteArray()) { "Invalid desktop pairing code" }
     require(bytes.size == 70) { "Invalid desktop pairing code" }
     val ip = bytes.take(4).joinToString(".") { (it.toInt() and 255).toString() }
     val port = ((bytes[4].toInt() and 255) shl 8) or (bytes[5].toInt() and 255)
-    require(port > 0 && isPrivateDesktopIpv4(ip)) { "This pairing code does not contain a local IPv4 address" }
+    if (tailnet) {
+        require(isTailnetDesktopIpv4(ip) && port == 46328) { "This QR does not contain a Droplet Tailscale address." }
+    } else {
+        require(port > 0 && isPrivateDesktopIpv4(ip)) { "This pairing code does not contain a local IPv4 address" }
+    }
     return CompactDesktopPairing("https://$ip:$port/",
         bytes.toByteString(6, 32).base64Url().trimEnd('='),
         bytes.toByteString(38, 32).base64Url().trimEnd('='))

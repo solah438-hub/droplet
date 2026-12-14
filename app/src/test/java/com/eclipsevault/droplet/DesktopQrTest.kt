@@ -15,6 +15,24 @@ import java.nio.ByteBuffer
 import java.util.Base64
 
 class DesktopQrTest {
+    @Test fun tailnetQrDecodeKeepsTheFullCredentialAndRejectsLanCodes() {
+        val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+        val secret = ByteArray(32) { it.toByte() }
+        val identity = ByteArray(32) { (it + 32).toByte() }
+        val packed = java.nio.ByteBuffer.allocate(70).put(byteArrayOf(100, 64, 0, 20))
+            .putShort(46328.toShort()).put(secret).put(identity).array()
+        val value = encoder.encodeToString(packed)
+        val pairing = decodeCompactDesktopPairing(value, tailnet = true)
+        assertEquals("https://100.64.0.20:46328/", pairing.address)
+        assertEquals(encoder.encodeToString(secret), pairing.ticket)
+        assertEquals(encoder.encodeToString(identity), pairing.pin)
+        assertThrows(IllegalArgumentException::class.java) { decodeCompactDesktopPairing(value) }
+        packed[0] = 10
+        assertThrows(IllegalArgumentException::class.java) {
+            decodeCompactDesktopPairing(encoder.encodeToString(packed), tailnet = true)
+        }
+    }
+
     private val pin = "p".repeat(43)
     private val ticket = "t".repeat(43)
     private val payload = "droplet://desktop?v=2&url=https%3A%2F%2F192.168.1.20%3A46327%2F&ticket=$ticket&pin=$pin"

@@ -79,7 +79,7 @@ function updateQueue(refreshInspector = true) {
   if(visible.length) renderQueueRows(rows,visible);
   else rows.innerHTML = empty(ui.jobs.length ? 'No matching torrents' : 'Your queue is empty',
       ui.jobs.length ? 'Try clearing a search or filter.' : 'Drop a .torrent file here or paste in a magnet link.',
-      'queue', ui.jobs.length ? '' : btn('Add torrent','addDialog','primary','plus'));
+      'queue', ui.jobs.length ? btn('Clear filters','clearQueueFilters','ghost','refresh') : btn('Add torrent','addDialog','primary','plus'));
   queueMarkup($('#selection-tools'),ui.checked.size ? '<span class="muted small">' + qty(ui.checked.size) + ' selected</span> ' +
     btn('Pause','pauseSelected','ghost') + btn('Resume','resumeSelected','ghost') + btn('Remove','removeSelected','danger') : '');
   if (refreshInspector && job() && $('#inspector-title')) {
@@ -143,7 +143,7 @@ function renderInspector() {
   tabs.push('Trackers','Peers','Pieces');
   if (!tabs.includes(transferState.tab)) transferState.tab = 'Activity';
   inspector.innerHTML = '<div class="top"><div class="inspector-head"><span class="dialog-mark">' + icon('queue') +
-    '</span><div><h2 id="inspector-title">' + e(selected.name) + '</h2><div class="muted small" id="inspector-summary">' +
+    '</span><div class="inspector-title-wrap"><h2 id="inspector-title" title="' + e(selected.name) + '">' + e(selected.name) + '</h2><div class="muted small" id="inspector-summary">' +
     badge(selected.state) + ' · ' + percent(selected.progress) + '% · ' + qty(selected.peers) + ' peers</div></div>' +
     iconBtn('Close details','closeInspector','close') + '</div></div>' +
     '<div class="tabs" role="tablist">' + tabs.map(tab => '<button class="tab" role="tab" aria-selected="' +
@@ -175,10 +175,10 @@ async function readInspector() {
       if (!still()) return;
       transferState.detail = detail;
       body.innerHTML = '<div class="row between"><span class="muted small">Download history</span><span class="accent mono small">' +
-        size(job().downloadBytesPerSecond) + '/s</span></div><div class="graph"><canvas id="speed-chart" width="480" height="125"></canvas></div>' +
-        '<div class="actions">' + btn('Pause','pauseOne','ghost','pause') + btn('Resume','resumeOne','ghost','play') +
-        btn('Health','health','ghost','radio') + btn('More actions','transferMenu','ghost','list') +
-        '</div><div class="data-row"><div class="small muted">' + e(detail.folder) + '</div></div>';
+        size(job().downloadBytesPerSecond) + '/s</span></div><div class="graph inspector-graph"><canvas id="speed-chart" width="480" height="125"></canvas></div>' +
+        '<div class="inspector-actions">' + btn('Pause','pauseOne','ghost','pause') + btn('Resume','resumeOne','ghost','play') +
+        btn('Health','health','ghost','radio') + btn('Actions','transferMenu','ghost','list') +
+        '</div><div class="small muted inspector-folder" title="' + e(detail.folder) + '">' + e(detail.folder) + '</div>';
       plot($('#speed-chart'),detail.history || []);
     } else if (tab === 'Files') {
       const files = await api('files',{id});
@@ -446,6 +446,10 @@ Object.assign(actionHandlers,{
     updateQueue();
   },
   closeInspector:() => { closeInspector(); updateQueue(false); },
+  clearQueueFilters:() => {
+    Object.assign(transferState.filters,{query:'',state:'All states',category:'All categories'});
+    showTransfers();
+  },
   inspectorTab:tab => { transferState.tab=tab; renderInspector(); },
   reloadInspector:readInspector,
   pauseAll:() => queueAction('pause',true),resumeAll:() => queueAction('resume',true),
@@ -455,10 +459,24 @@ Object.assign(actionHandlers,{
   reannounce:async () => { await queueAction('reannounce',false,[ui.selected]); notice('Tracker announce requested'); },
   removeSelected:() => {
     const ids = selectedIds();
-    if (ids.length) promptForm('Remove ' + (ids.length === 1 ? 'torrent' : ids.length + ' torrents'),
-      checkbox('delete','Also delete downloaded files'),'Remove',async fields => {
-        await queueAction('remove',false,ids,fields.delete); ui.checked.clear(); updateQueue(false);
-      });
+    if (!ids.length) return;
+    const label=ids.length===1 ? ui.jobs.find(item=>item.id===ids[0])?.name : ids.length+' selected torrents';
+    const body=dialog('Remove '+(ids.length===1?'torrent':'torrents'),
+      '<form><p class="remove-target" title="'+e(label || '')+'">'+e(label || 'Selected torrent')+'</p>'+
+      checkbox('delete','Also delete downloaded files')+
+      '<footer>'+btn('Cancel','closeDialog','ghost')+'<button class="button danger" type="submit">Remove</button></footer></form>',
+      {icon:'queue'});
+    body.closest('.dialog').classList.add('compact-remove-dialog');
+    $('footer button',body).focus();
+    const form=$('form',body);
+    form.onsubmit=event=>{
+      event.preventDefault();
+      perform(async()=>{
+        await queueAction('remove',false,ids,$('input',form).checked);
+        ui.checked.clear(); updateQueue(false);
+        if (body.isConnected) dismiss();
+      },$('button[type=submit]',form));
+    };
   },
   health:async () => dialog('Transfer health','<pre class="muted" style="white-space:pre-wrap">' + e(await api('health')) + '</pre>'),
   torrentOptions:async () => {

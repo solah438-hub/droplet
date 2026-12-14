@@ -129,7 +129,9 @@ public final class ModernDesktop {
                 stage.setTitle("Droplet PC");
                 var logo = new Image(Objects.requireNonNull(ModernDesktop.class.getResourceAsStream("/droplet.png")));
                 stage.getIcons().add(logo);
-                titleBar = new DesktopTitleBar(stage, logo, stage::hide, this::closeWindow, this::fitCurrentWindow);
+                titleBar = new DesktopTitleBar(stage, logo, stage::hide, this::closeWindow, this::fitCurrentWindow, query -> {
+                    if (page != null && Boolean.TRUE.equals(page.call("dropletSearchTorrents", query))) view.requestFocus();
+                });
                 var root = new VBox(titleBar, view);
                 VBox.setVgrow(view, Priority.ALWAYS);
                 view.setMinHeight(0);
@@ -139,6 +141,12 @@ public final class ModernDesktop {
                     area.getMinY() + (area.getHeight() - 849) / 2, 1310, 849), area);
                 var scene = new Scene(root, capture == null ? initial.getWidth() : 1336,
                     capture == null ? initial.getHeight() : 851);
+                scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                    if (event.isShortcutDown() && event.getCode() == KeyCode.K) {
+                        titleBar.focusSearch();
+                        event.consume();
+                    }
+                });
                 scene.getStylesheets().add(Objects.requireNonNull(ModernDesktop.class.getResource("/window/chrome.css")).toExternalForm());
                 titleBar.installResize(stage, scene);
                 stage.setScene(scene);
@@ -161,6 +169,7 @@ public final class ModernDesktop {
                 var tick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.seconds(4), event -> {
                     if (session.idleExit() && !window.isShowing()) shutdown();
                     else if (tray != null) tray.setToolTip(session.trayText());
+                    if (capture == null && !closing) checkHandoffReceipts();
                 }));
                 tick.setCycleCount(javafx.animation.Animation.INDEFINITE);
                 tick.play();
@@ -308,7 +317,12 @@ public final class ModernDesktop {
             }
             public boolean checkNativeTitleBar() {
                 if (smokeReport == null || titleBar == null) return false;
-                var widgets = titleBar.getChildren();
+                if (!(titleBar.lookup("#title-frame") instanceof javafx.scene.layout.HBox frame) ||
+                    !(titleBar.lookup("#title-search") instanceof javafx.scene.control.TextField search)) return false;
+                var widgets = frame.getChildren();
+                var searchBounds = search.getBoundsInParent();
+                if (Math.abs((searchBounds.getMinX() + searchBounds.getMaxX()) / 2 - titleBar.getWidth() / 2) > 2 ||
+                    searchBounds.getMaxX() >= frame.getLayoutX() + widgets.get(1).getBoundsInParent().getMinX()) return false;
                 return widgets.size() == 5 && widgets.subList(1, 5).stream().allMatch(node -> {
                     var bounds = ((javafx.scene.control.Button) node).getGraphic().getBoundsInLocal();
                     return !bounds.isEmpty() && bounds.getMinX() >= 0 && bounds.getMinY() >= 0 &&
@@ -476,6 +490,30 @@ public final class ModernDesktop {
         }
         private void showNotification(String title, String body) {
             if (tray != null) tray.displayMessage(title, body, TrayIcon.MessageType.INFO);
+        }
+
+        private final java.util.concurrent.atomic.AtomicBoolean checkingReceipts = new java.util.concurrent.atomic.AtomicBoolean();
+
+        private void checkHandoffReceipts() {
+            if (!checkingReceipts.compareAndSet(false, true)) return;
+            workers.execute(() -> {
+                try {
+                    var response = session.command("handoffReceipts", new JsonObject());
+                    var receipts = DesktopFiles.JSON.fromJson(DesktopFiles.JSON.toJsonTree(response),
+                        DesktopSession.HandoffReceipt[].class);
+                    if (receipts.length == 0) return;
+                    var first = receipts[0];
+                    String message = receipts.length == 1 ? first.name() + " · " + first.device() :
+                        receipts.length + " torrents added to the queue";
+                    Platform.runLater(() -> {
+                        if (closing) return;
+                        showNotification("Torrent received from phone", message);
+                        if (page != null) page.call("dropletHandoffReceived", message);
+                    });
+                } catch (Exception unavailable) {
+                    // The next poll can reconnect to the Windows service.
+                } finally { checkingReceipts.set(false); }
+            });
         }
 
         private void capture() {

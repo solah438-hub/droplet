@@ -1,4 +1,4 @@
-const pair = {status:null, ip:'', qr:'', payload:'', manual:null, expires:0, timer:0};
+const pair = {status:null, ip:'', qr:'', payload:'', manual:null, expires:0, timer:0, advanced:false};
 function showPairing() {
   top('Mobile pairing','Send torrents from Android and control them on this PC',btn('Refresh devices','refreshPairing','ghost','refresh'));
   page('<section class="panel pad section pairing-guide"><div class="panel-heading"><h2>Pair your phone on Wi-Fi</h2>' + icon('phone') +
@@ -11,12 +11,12 @@ function showPairing() {
     btn('Show new QR','showPairQr','primary','qr') + '<div id="pair-qr"></div></section>' +
     '<section class="panel pad"><div class="panel-heading"><h2>Enter details manually</h2>' + icon('phone') +
     '</div><p class="pair-note">Copy this address and generate a separate access token for each phone. Paste both into Android’s desktop handoff settings.</p>' +
-    '<label class="small muted" for="manual-address">Desktop HTTPS address</label><div class="row section">' +
+    '<label class="small muted" for="manual-address">Desktop HTTPS address</label><div class="pair-address-row section">' +
     '<input readonly class="secret-field" id="manual-address" type="text"><button class="button ghost" data-action="copyPairAddress">' +
     icon('copy') + 'Copy address</button></div>' + btn('Generate access token','pairManualDialog','primary','plus') +
     '<div id="pair-manual"></div></section></div>' +
-    '<section id="pair-remote" class="panel pad section"></section>' +
-    '<section class="panel pad"><div class="panel-heading"><h2>Paired devices</h2></div><div id="pair-devices"></div></section>');
+    '<section id="pair-remote" class="panel pad section pair-remote"></section>' +
+    '<section class="panel pad"><div class="panel-heading"><h2>Paired devices</h2></div><div id="pair-devices"></div></section>', 'pairing-page');
   updatePairing();
   showPairCredentials();
   clearInterval(pair.timer);
@@ -35,6 +35,9 @@ async function updatePairing(quiet = false) {
     pair.status = status;
     const remote = $('#pair-remote');
     const mode = status.internetMode || 'off', port = Number(status.internetPort) || 46328;
+    const routes={direct:'Router or public IPv6',tunnel:'Desktop tunnel',tailnet:'Tailscale',off:'Off'};
+    const previousAdvanced=$('.pair-advanced',remote);
+    if(previousAdvanced) pair.advanced=previousAdvanced.open;
     const help = mode === 'direct'
       ? '<ol class="pair-steps"><li>For public IPv4, forward TCP '+port+' on your router to the same port on this PC.</li>' +
         '<li>For public IPv6, allow inbound TCP '+port+' to this PC on your router.</li>' +
@@ -51,23 +54,34 @@ async function updatePairing(quiet = false) {
       ? '<ol class="pair-steps"><li>Keep this PC and your phone connected to the same Tailscale network.</li>' +
         '<li>On your paired phone, open <strong>Settings → Desktop handoff → Tailscale</strong>. Paste and test the address below.</li></ol>' +
         (status.tailnetEndpoint
-          ? '<p class="pair-endpoint"><code>'+e(status.tailnetEndpoint)+'</code> ' +
-            btn('Copy address','copyPairInternetAddress','ghost','copy',status.tailnetEndpoint)+'</p>'
+          ? '<div class="pair-address-row pair-endpoint"><code>'+e(status.tailnetEndpoint)+'</code>' +
+            btn('Copy address','copyPairInternetAddress','ghost','copy',status.tailnetEndpoint)+'</div>'+
+            '<div class="pair-route-actions pair-qr-actions">'+btn('Show Tailscale QR','pairTailnetQr','primary','qr')+'</div>'
           : '<p class="pair-note" role="status">Waiting for Tailscale on this PC. The address will appear when it connects.</p>') +
         '<p class="small muted">For access before Windows sign-in, also enable Run unattended in Tailscale.</p>' +
         btn('Allow Tailscale in Windows Firewall','pairTailnetFirewall','ghost','check')
       : '<p class="pair-note">After pairing locally, choose a route to this PC. Use Tailscale if both devices are already on the same tailnet.</p>';
-    queueMarkup(remote, '<div class="panel-heading"><h2>Internet access</h2><span class="small muted">' +
-      (mode === 'direct' ? 'Direct' : mode === 'tunnel' ? 'Desktop tunnel' : mode === 'tailnet' ? 'Private tailnet' : 'Off') + '</span></div>' + help +
-      (['direct','tunnel'].includes(mode) ? '<p class="small muted">Turn off phone Wi-Fi and tap Save and test internet address in Droplet on Android.</p>' : '') +
-      (status.internetProblem ? '<p class="small semantic-error">'+e(status.internetProblem)+'</p>' : '') +
-      '<div class="actions">' +
-      (mode !== 'tailnet' ? btn('Use Tailscale','pairInternetMode','primary','phone','tailnet') : '') +
-      (mode !== 'direct' ? btn('Use router or public IPv6','confirmInternetListener','ghost','globe') : '') +
-      (mode !== 'tunnel' ? btn('Use a desktop tunnel','pairInternetMode','ghost','phone','tunnel') : '') +
-      (mode !== 'off' ? btn('Turn off internet access','pairInternetMode','ghost','','off') : '') +
-      '</div>' + (status.engineService ? '<p class="small muted">Windows starts the engine before sign-in.</p>' :
-      btn('Enable startup before sign-in','remoteServiceInstall','primary','check')));
+    const options='<details class="pair-advanced"><summary>Other connection methods</summary>'+
+      '<div class="pair-route-actions">'+
+      (mode !== 'direct' ? btn('Use router or public IPv6','confirmInternetListener','ghost','globe') : '')+
+      (mode !== 'tunnel' ? btn('Use a desktop tunnel','pairInternetMode','ghost','phone','tunnel') : '')+'</div></details>';
+    const markup='<div class="panel-heading"><h2>Internet access</h2><span class="status '+(mode==='off'?'':'live')+'">'+e(routes[mode] || routes.off)+'</span></div>'+
+      '<div class="pair-route-card">'+help+
+      (['direct','tunnel'].includes(mode) ? '<p class="small muted">Test the saved internet address on Android with Wi-Fi off.</p>' : '')+
+      (status.internetProblem ? '<p class="small semantic-error" role="status">'+e(status.internetProblem)+'</p>' : '')+
+      (mode !== 'tailnet' ? btn('Use Tailscale','pairInternetMode','primary','phone','tailnet') : '')+'</div>'+
+      options+'<div class="pair-startup"><div><strong>Startup before sign-in</strong><p class="pair-note">'+
+      (status.engineService ? 'Windows starts the transfer engine before anyone signs in.' : 'Keep the engine reachable after Windows reboots.')+
+      '</p></div>'+(status.engineService ? '<span class="status done">Enabled</span>' :
+      btn('Enable startup before sign-in','remoteServiceInstall','ghost','check'))+'</div>'+
+      (mode !== 'off' ? '<div class="pair-disable">'+btn('Turn off internet access','pairInternetMode','ghost','','off')+'</div>' : '');
+    if(remote.pairMarkup!==markup){
+      remote.pairMarkup=markup;
+      remote.innerHTML=markup;
+      const advanced=$('.pair-advanced',remote);
+      advanced.open=pair.advanced;
+      advanced.ontoggle=event=>{pair.advanced=event.target.open;};
+    }
     if (!status.addresses.includes(pair.ip)) {
       pair.ip = status.addresses.includes(status.preferred) ? status.preferred : status.addresses[0] || '';
       pair.qr=''; pair.payload=''; pair.manual=null;
@@ -81,8 +95,8 @@ async function updatePairing(quiet = false) {
         unknown:'Firewall status is unavailable. You can still allow access or check Windows Firewall.',
         unavailable:'The installed Windows app can request firewall access.'
       };
-      band.innerHTML = '<div class="row between"><div><h2>Desktop on your network</h2><p class="pair-note">Keep both devices on the same local network.</p></div>' +
-        '<div class="actions"><label for="pair-ip" class="small muted">Network adapter</label><select id="pair-ip">' +
+      band.innerHTML = '<div class="pair-startup"><div><h2>Local network</h2><p class="pair-note">Choose the adapter used for pairing on Wi-Fi.</p></div>' +
+        '<div class="pair-route-actions"><label for="pair-ip" class="small muted">Network adapter</label><select id="pair-ip">' +
         (status.adapters || []).map(item => '<option value="' + e(item.ip) + '"' + (item.ip===pair.ip?' selected':'') +
           '>' + e(item.label+' · '+item.ip) + '</option>').join('') + '</select>' +
         (status.active ? btn('Stop LAN pairing','pairStop','ghost') : '') + '</div></div><div class="network-status row between">' +
@@ -528,6 +542,21 @@ Object.assign(actionHandlers,{
     pair.qr=ready.qr; pair.payload=ready.payload; pair.expires=Date.now()+180000;
     showPairCredentials(); await updatePairing(true);
   },control)),
+  pairTailnetQr:()=>promptForm('Create Tailscale pairing code',
+    input('name','Name for this device','Android phone','text','required maxlength="80"'),'Show QR',async values=>{
+      const details=await api('pairTailnetQr',{name:values.name});
+      const body=dialog('Scan Tailscale QR','<p class="pair-note">On Android, open Desktop handoff and choose Scan Tailscale QR. The code contains a new device token. Scan it privately.</p>'+
+        '<img class="pair-code pair-tailnet-code" alt="Tailscale pairing QR code" src="'+e(details.qr)+'">'+
+        '<div class="pair-address-row pair-endpoint"><code>'+e(details.address)+'</code>'+
+        btn('Copy address','copyPairInternetAddress','ghost','copy',details.address)+'</div>'+
+        '<footer><button class="button ghost" type="button" id="tailnet-copy-token">Copy access token</button>'+
+        btn('Done','closeDialog','primary')+'</footer>',{icon:'qr'});
+      $('#tailnet-copy-token',body).onclick=()=>perform(async()=>{
+        await api('copy',{text:details.accessToken}); notice('Tailscale access token copied');
+      },$('#tailnet-copy-token',body));
+      await updatePairing(true);
+      return false;
+    },'Create a separate code for each phone. You can revoke a token under Paired devices.'),
   copyPairLink:async()=>{
     if(!pair.payload || pair.expires<=Date.now()) { notice('Show a fresh QR code first.',true); return; }
     await api('copy',{text:pair.payload}); notice('Pairing link copied. It expires after three minutes.');

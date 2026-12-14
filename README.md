@@ -83,7 +83,9 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Both apps also support connecting over an existing private Tailscale network from **Mobile pairing** on Windows and **Desktop handoff** on Android. Pair locally first. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.17-preview) · [Internet access setup](docs/internet-access.md)
+Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Preview updates are enabled by default until you choose a channel in Settings. [Windows and Android Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.18-preview)
+
+To use the same **private Tailscale network** as a service such as Jellyfin, connect both devices to the tailnet. In Droplet PC, open **Mobile pairing → Use Tailscale → Show Tailscale QR**. In Android, open **Settings → Connections → Desktop handoff → Scan Tailscale QR**, review the filled-in address and access token, and connect. The QR dialog on PC can also copy the address and token for manual entry. If your tailnet is restricted by port, allow the phone to reach TCP **46328** on the PC. [Tailscale setup and reboot test](docs/internet-access.md#connect-through-your-private-tailscale-network)
 
 On the first launch after installation or upgrade, choose a folder for new downloads or select **Downloads / Droplet**. Android exports completed torrent files there and retains the working files for seeding. Existing torrents keep their saved locations.
 

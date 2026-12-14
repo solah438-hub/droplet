@@ -113,7 +113,7 @@ class AppUpdates(private val context: Context) {
     val ui = _ui.asStateFlow()
     private val _reminders = MutableStateFlow(prefs.getBoolean("daily_reminders", true))
     val reminders = _reminders.asStateFlow()
-    private val _previewUpdates = MutableStateFlow(prefs.getBoolean("preview_updates", false))
+    private val _previewUpdates = MutableStateFlow(prefs.getBoolean("preview_updates", true))
     val previewUpdates = _previewUpdates.asStateFlow()
 
     fun schedule() {

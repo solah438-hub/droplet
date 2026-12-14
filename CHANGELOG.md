@@ -3,6 +3,14 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.18 preview - 2026-12-14 — Vaavu Patch 18
+
+- Read the desktop transfer queue directly from the engine so jobs received from Android appear even if the last statistics snapshot is stale.
+- Notify the Windows app when a paired phone adds a torrent, including through the background service.
+- Fit the torrent details and removal prompt into less space, separate the Mobile pairing controls, and add title-bar torrent search with Ctrl+K.
+- Generate a Tailscale QR in Droplet PC and populate the reviewable address and full access token in Droplet Android.
+- Enable Preview updates by default when no update preference has been saved.
+
 ## 1.11.17 preview - 2026-12-14 — Vaavu Patch 17
 
 - Added a private Tailscale route in Droplet PC and Android. Reuses existing pairings and transfer permissions.

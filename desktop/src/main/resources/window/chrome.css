@@ -11,6 +11,17 @@
 }
 .title-drag-area { -fx-padding: 0 0 0 8px; }
 .title-drag-area .label { -fx-text-fill: -droplet-title-text; -fx-font-size: 12px; -fx-font-weight: bold; }
+.title-search {
+    -fx-background-color: derive(-droplet-title, 10%);
+    -fx-background-radius: 9px;
+    -fx-border-color: -droplet-title-line;
+    -fx-border-radius: 9px;
+    -fx-text-fill: -droplet-title-text;
+    -fx-prompt-text-fill: derive(-droplet-title-text, -20%);
+    -fx-padding: 3px 10px;
+    -fx-font-size: 12px;
+}
+.title-search:focused { -fx-border-color: derive(-droplet-title-text, -24%); }
 .title-button {
     -fx-min-width: 42px;
     -fx-pref-height: 32px;

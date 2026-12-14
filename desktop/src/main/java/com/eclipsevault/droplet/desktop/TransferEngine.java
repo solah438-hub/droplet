@@ -102,14 +102,16 @@ final class TransferEngine implements AutoCloseable {
     }
 
     synchronized Job add(Request request, Path destination, boolean paused, boolean seedMode) throws IOException {
-        return add(request, destination, paused, seedMode, null, true);
+        return add(request, destination, paused, seedMode, null, true).job();
     }
 
-    synchronized Job addForDevice(Request request, String device, boolean fullQueue) throws IOException {
+    record Addition(Job job, boolean added) {}
+
+    synchronized Addition addForDevice(Request request, String device, boolean fullQueue) throws IOException {
         return add(request, null, false, false, device, fullQueue);
     }
 
-    private Job add(Request request, Path destination, boolean paused, boolean seedMode, String device, boolean fullQueue) throws IOException {
+    private Addition add(Request request, Path destination, boolean paused, boolean seedMode, String device, boolean fullQueue) throws IOException {
         if (request == null) throw new IllegalArgumentException("Missing transfer request");
         if (request.magnet != null && request.magnet.length() > 32_768) throw new IllegalArgumentException("Magnet is too long");
         List<Integer> priorities = request.filePriorities;
@@ -140,7 +142,7 @@ final class TransferEngine implements AutoCloseable {
                     throw new IllegalStateException("This torrent is already in the desktop queue");
                 }
                 if (device == null && info != null) mergeTrackers(existing.id, torrentParams(request.torrentBase64));
-                return snapshot(existing);
+                return new Addition(snapshot(existing), false);
             }
         }
         Saved item = new Saved();
@@ -160,7 +162,7 @@ final class TransferEngine implements AutoCloseable {
             attach(item, false);
             transfers.put(item.id, item);
             persist();
-            return snapshot(item);
+            return new Addition(snapshot(item), true);
         } catch (IOException | RuntimeException failure) {
             detach(item, false);
             transfers.remove(item.id);

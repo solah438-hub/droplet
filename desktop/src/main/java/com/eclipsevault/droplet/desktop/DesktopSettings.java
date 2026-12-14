@@ -87,7 +87,7 @@ final class DesktopSettings {
     boolean rssAutoAdd;
     java.util.List<FeedRule> feeds = new java.util.ArrayList<>();
     boolean dailyUpdates = true;
-    boolean previewUpdates;
+    boolean previewUpdates = true;
     Map<String, String> categories = defaultCategories();
     Map<String, String> downloadLocations = new LinkedHashMap<>();
     boolean autoCategoryFolders = true;

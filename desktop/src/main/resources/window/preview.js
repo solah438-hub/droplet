@@ -10,6 +10,9 @@ const previewTitles=[
 function previewPayload(action,input) {
   switch(action) {
     case 'queue': return ui.jobs;
+    case 'pairStatus': return {addresses:['192.168.1.20'],adapters:[{ip:'192.168.1.20',label:'Wi-Fi'}],
+      active:true,preferred:'192.168.1.20',firewall:'allowed',devices:[],internetMode:'tailnet',internetPort:46328,
+      tailnetEndpoint:'https://100.64.0.20:46328/',engineService:true};
     case 'discoverItems': return previewTitles.slice().sort((a,b) => (a.id+input.shelf)%5-(b.id+input.shelf)%5);
     case 'recommendations': return previewTitles.slice(1,4);
     case 'catalogSearch': return previewTitles;
@@ -65,12 +68,27 @@ async function runUiSmoke() {
     await settle('#speed-chart');
   });
   await check('Torrent search and file preview',async()=>{
-    navigate('search',{query:'Fedora'},true);
+    if(!window.dropletSearchTorrents('Fedora'))stop('Title-bar search did not start');
     const inspect=await settle('[data-action=searchInspect]');
     inspect.click();
     await settle('[data-priority]');
     if((await settle('.dialog h2')).textContent!=='Fedora Workstation')stop('Wrong preview');
     dismiss();
+  });
+  await check('Compact removal prompt and optional file deletion',async()=>{
+    navigate('transfers',{},true);
+    (await settle('#queue-rows .queue-item')).click();
+    actionHandlers.removeSelected();
+    const dialog=await settle('.compact-remove-dialog');
+    if(dialog.getBoundingClientRect().width>406 || $('input[name=delete]',dialog).checked)stop('Removal prompt is not compact or defaults to deleting files');
+    dismiss();
+  });
+  await check('Tailscale pairing has separate route and startup controls',async()=>{
+    navigate('pairing',{},true);
+    await settle('.pair-route-card .pair-endpoint');
+    await settle('.pair-startup .status');
+    const alternatives=await settle('.pair-advanced');
+    if(alternatives.open)stop('Alternate connection buttons should start collapsed');
   });
   await check('Living Theme and independent transfer states',async()=>{
     navigate('transfers',{},true);

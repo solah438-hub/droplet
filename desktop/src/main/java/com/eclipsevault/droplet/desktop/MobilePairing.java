@@ -37,6 +37,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
+import java.util.function.BiConsumer;
 
 final class MobilePairing implements AutoCloseable {
     static final int PORT = 46327;
@@ -49,6 +50,7 @@ final class MobilePairing implements AutoCloseable {
     private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
     private final TransferEngine engine;
     private final Path data;
+    private final BiConsumer<String, TransferEngine.Job> received;
     private final SecureRandom random = new SecureRandom();
     private HttpsServer server;
     private ExecutorService workers;
@@ -64,11 +66,17 @@ final class MobilePairing implements AutoCloseable {
         @Override public String toString() { return name + "  ·  " + pairedAt.substring(0, 10); }
     }
     record ManualCredentials(String address, String accessToken) {}
+    record TailnetCredentials(String address, String accessToken, String payload) {}
     record Adapter(String ip, String label) {}
 
     MobilePairing(Path data, TransferEngine engine) throws IOException {
+        this(data, engine, (device, job) -> {});
+    }
+
+    MobilePairing(Path data, TransferEngine engine, BiConsumer<String, TransferEngine.Job> received) throws IOException {
         this.data = data;
         this.engine = engine;
+        this.received = received;
         for (Device device : DesktopFiles.read(data.resolve("paired-devices.json"), Device[].class, new Device[0])) {
             devices.put(device.id, device);
         }
@@ -192,11 +200,24 @@ final class MobilePairing implements AutoCloseable {
         tickets.values().removeIf(expires -> expires.isBefore(now));
         if (tickets.size() >= 16) tickets.clear();
         tickets.put(secretHash(ticket), Instant.now().plusSeconds(180));
-        var bound = server.getAddress();
+        return compactPayload(3, server.getAddress(), ticket);
+    }
+
+    synchronized TailnetCredentials tailnetCredentials(String name) throws IOException {
+        if (!"tailnet".equals(internetMode) || internetBinding() == null) {
+            throw new IllegalStateException("Connect Tailscale and enable it in Droplet PC first.");
+        }
+        var bound = internetBinding();
+        var token = createDevice(name);
+        return new TailnetCredentials(tailnetEndpoint(), "droplet-pc." + pin + "." + token,
+            compactPayload(4, bound, token));
+    }
+
+    private String compactPayload(int version, InetSocketAddress bound, String secret) {
         var decoder = Base64.getUrlDecoder();
         var data = ByteBuffer.allocate(70).put(bound.getAddress().getAddress()).putShort((short) bound.getPort())
-            .put(decoder.decode(ticket)).put(decoder.decode(pin));
-        return "droplet://desktop?v=3&data=" + BASE64.encodeToString(data.array());
+            .put(decoder.decode(secret)).put(decoder.decode(pin));
+        return "droplet://desktop?v=" + version + "&data=" + BASE64.encodeToString(data.array());
     }
 
     synchronized String address() {
@@ -431,12 +452,14 @@ final class MobilePairing implements AutoCloseable {
                             (request.category() != null && request.category().length() > 128)) {
                             throw new IllegalArgumentException("Torrent label is too long");
                         }
-                        TransferEngine.Job job;
+                        TransferEngine.Addition addition;
+                        Device current;
                         synchronized (this) {
-                            Device current = requireDevice(device.id);
-                            job = engine.addForDevice(request, current.id, current.fullQueue);
+                            current = requireDevice(device.id);
+                            addition = engine.addForDevice(request, current.id, current.fullQueue);
                         }
-                        respond(exchange, 200, job);
+                        if (addition.added()) received.accept(current.name, addition.job());
+                        respond(exchange, 200, addition.job());
                     }
                     default -> {
                         exchange.getResponseHeaders().set("Allow", "GET, POST");

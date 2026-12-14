@@ -37,6 +37,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.eclipsevault.droplet.DropletApplication
+import com.eclipsevault.droplet.core.desktop.readTailnetPairingQr
+import com.eclipsevault.droplet.core.desktop.parseTailnetDesktopAddress
 import com.eclipsevault.droplet.data.settings.DropletSettings
 import com.eclipsevault.droplet.ui.theme.DropletTheme
 import com.eclipsevault.droplet.ui.theme.LivingThemeHost
@@ -70,6 +72,10 @@ class DesktopHandoffActivity : ComponentActivity() {
             var tailnetResult by remember { mutableStateOf<String?>(null) }
             var tailnetTestPassed by remember { mutableStateOf(false) }
             var scanPairingCode by remember { mutableStateOf(false) }
+            var scanTailnetCode by remember { mutableStateOf(false) }
+            var reviewTailnet by remember { mutableStateOf(false) }
+            var scannedAddress by remember { mutableStateOf("") }
+            var scannedToken by remember { mutableStateOf("") }
             var editConnection by remember { mutableStateOf(false) }
             var pastePairingLink by remember { mutableStateOf(false) }
             var pairingLink by remember { mutableStateOf("") }
@@ -80,6 +86,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                     try {
                         when {
                             qr != null -> desktop.pairFromQr(qr)
+                            reviewTailnet -> desktop.pair(parseTailnetDesktopAddress(scannedAddress).toString(), scannedToken)
                             paired -> desktop.reconnectAt(address)
                             else -> desktop.pair(address, token)
                         }
@@ -87,6 +94,8 @@ class DesktopHandoffActivity : ComponentActivity() {
                         internetAddress = desktop.directAddress
                         tailnetAddress = desktop.tailnetAddress
                         token = ""
+                        scannedToken = ""
+                        reviewTailnet = false
                         paired = true
                         editConnection = false
                     } catch (cancelled: CancellationException) {
@@ -98,8 +107,8 @@ class DesktopHandoffActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(paired, busy, editConnection, testingDirect, testingTailnet) {
-                if (!paired || busy || editConnection || testingDirect || testingTailnet) return@LaunchedEffect
+            LaunchedEffect(paired, busy, editConnection, testingDirect, testingTailnet, reviewTailnet) {
+                if (!paired || busy || editConnection || testingDirect || testingTailnet || reviewTailnet) return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
                         try {
@@ -127,6 +136,9 @@ class DesktopHandoffActivity : ComponentActivity() {
                             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            OutlinedButton(onClick = { scanTailnetCode = true }, enabled = !busy && !testingTailnet && !testingDirect) {
+                                Text("Scan Tailscale QR")
+                            }
                             if (paired) {
                                 Text("Paired desktop", style = MaterialTheme.typography.titleLarge)
                                 Text(desktop.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,6 +267,56 @@ class DesktopHandoffActivity : ComponentActivity() {
                             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }
                     }
+                }
+                if (scanTailnetCode) {
+                    QrScannerDialog(
+                        onQrDecoded = { payload ->
+                            scanTailnetCode = false
+                            try {
+                                val credentials = readTailnetPairingQr(payload)
+                                scannedAddress = credentials.first
+                                scannedToken = credentials.second
+                                error = null
+                                reviewTailnet = true
+                            } catch (failure: IllegalArgumentException) {
+                                error = failure.message
+                            }
+                        },
+                        onDismiss = { scanTailnetCode = false },
+                        title = "Scan Tailscale QR",
+                        instruction = "On Droplet PC, open Mobile pairing, choose Use Tailscale, then Show Tailscale QR.",
+                        accepts = { it.startsWith("droplet://desktop?v=4&") }
+                    )
+                }
+                if (reviewTailnet) {
+                    val cancelReview = {
+                        reviewTailnet = false
+                        scannedToken = ""
+                        scannedAddress = ""
+                        error = null
+                    }
+                    AlertDialog(
+                        onDismissRequest = { if (!busy) cancelReview() },
+                        title = { Text("Connect over Tailscale") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Review the address and token from your PC. Both devices need to be on the same tailnet.")
+                                OutlinedTextField(scannedAddress, { scannedAddress = it },
+                                    label = { Text("PC Tailscale HTTPS address") }, singleLine = true, enabled = !busy)
+                                OutlinedTextField(scannedToken, { scannedToken = it },
+                                    label = { Text("Access token") }, singleLine = true, enabled = !busy,
+                                    visualTransformation = PasswordVisualTransformation())
+                                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = { connect(null) },
+                                enabled = !busy && scannedAddress.isNotBlank() && scannedToken.isNotBlank()) {
+                                Text(if (busy) "Connecting…" else "Connect desktop")
+                            }
+                        },
+                        dismissButton = { TextButton(onClick = cancelReview, enabled = !busy) { Text("Cancel") } }
+                    )
                 }
                 if (scanPairingCode) {
                     QrScannerDialog(

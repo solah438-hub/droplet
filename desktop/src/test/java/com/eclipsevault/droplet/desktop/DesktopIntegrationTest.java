@@ -98,6 +98,52 @@ public final class DesktopIntegrationTest {
         }
     }
 
+    @Test public void desktopServiceQueueShowsATailnetHandoffBeforeTheNextMaintenanceSnapshot() throws Exception {
+        Path profile = files.newFolder().toPath();
+        var settings = config(files.newFolder().toPath());
+        settings.dailyUpdates = false;
+        DesktopFiles.write(profile.resolve("settings.json"), settings);
+        try (var session = new DesktopSession(profile, (title, body) -> {}, true);
+             var bridge = new DesktopServiceBridge(profile, session);
+             var desktop = new DesktopServiceBridge.Client(profile)) {
+            var pairingField = DesktopSession.class.getDeclaredField("pairing");
+            pairingField.setAccessible(true);
+            var pairing = (MobilePairing) pairingField.get(session);
+            var loopback = InetAddress.getByName("127.0.0.1");
+            pairing.start(loopback, 0);
+            var code = qr(pairing.payload());
+            var phone = new Phone(code);
+            String token = phone.enroll(code.get("ticket"), "Test phone");
+            String hash = "01".repeat(20);
+            String magnet = "magnet:?xt=urn:btih:" + hash + "&dn=Handoff";
+            String request = DesktopFiles.JSON.toJson(Map.of("infoHash", hash, "name", "Handoff", "magnet", magnet, "startPaused", true));
+            // Hold the session monitor so the scheduled statistics snapshot cannot refresh the queue.
+            synchronized (session) {
+                pairing.setInternetMode("tailnet", 0, loopback);
+                var tailnet = new Phone(Map.of("pin", code.get("pin"), "url", pairing.tailnetEndpoint()));
+                assertEquals(200, tailnet.call("jobs", token, request).code);
+                var queue = ((com.google.gson.JsonElement) desktop.command("queue", new JsonObject())).getAsJsonArray();
+                assertEquals(hash, queue.get(0).getAsJsonObject().get("id").getAsString());
+                assertEquals(200, tailnet.call("jobs", token, request).code);
+                var receipts = ((com.google.gson.JsonElement) desktop.command("handoffReceipts", new JsonObject())).getAsJsonArray();
+                assertEquals(1, receipts.size());
+                assertEquals("Test phone", receipts.get(0).getAsJsonObject().get("device").getAsString());
+                assertTrue(((com.google.gson.JsonElement) desktop.command("handoffReceipts", new JsonObject())).getAsJsonArray().isEmpty());
+                var codeInput = new JsonObject();
+                codeInput.addProperty("name", "Second phone");
+                var generated = ((com.google.gson.JsonElement) desktop.command("pairTailnetQr", codeInput)).getAsJsonObject();
+                assertEquals(pairing.tailnetEndpoint(), generated.get("address").getAsString());
+                assertTrue(generated.get("qr").getAsString().startsWith("data:image/png;base64,"));
+                String[] credentials = generated.get("accessToken").getAsString().split("\\.");
+                assertEquals("droplet-pc", credentials[0]);
+                assertEquals(code.get("pin"), credentials[1]);
+                var secondQueue = tailnet.call("jobs", credentials[2], null);
+                assertEquals(200, secondQueue.code);
+                assertTrue(secondQueue.json.getAsJsonArray("jobs").isEmpty());
+            }
+        }
+    }
+
     @Test public void phonesReceiveIndependentCredentialsAndCanSendOnePersistentJob() throws Exception {
         Path directory = files.newFolder().toPath();
         Path downloads = files.newFolder().toPath();
@@ -318,7 +364,7 @@ public final class DesktopIntegrationTest {
         Files.write(download, bytes);
         byte[] torrent = new TorrentBuilder().path(download.toFile()).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode();
         try (var engine = new TransferEngine(files.newFolder().toPath(), config(root))) {
-            var job = engine.addForDevice(DesktopAutomation.torrentBytes("Fixture", torrent), "owner", false);
+            var job = engine.addForDevice(DesktopAutomation.torrentBytes("Fixture", torrent), "owner", false).job();
             assertFalse(engine.controlForDevice(job.id(), "other", false, "stop"));
             assertTrue(engine.controlForDevice(job.id(), "owner", false, "stop"));
             assertTrue(engine.jobs().isEmpty());
@@ -332,7 +378,7 @@ public final class DesktopIntegrationTest {
         Path unrelated = Files.writeString(root.resolve("keep.txt"), "unrelated contents");
         byte[] torrent = new TorrentBuilder().path(downloaded.toFile()).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode();
         try (var engine = new TransferEngine(files.newFolder().toPath(), config(root))) {
-            var job = engine.addForDevice(DesktopAutomation.torrentBytes("Fixture", torrent), "owner", false);
+            var job = engine.addForDevice(DesktopAutomation.torrentBytes("Fixture", torrent), "owner", false).job();
             assertFalse(engine.controlForDevice(job.id(), "other", false, "remove-with-files"));
             assertTrue(Files.exists(downloaded));
             assertTrue(engine.controlForDevice(job.id(), "owner", false, "remove-with-files"));
