@@ -9,7 +9,7 @@ The format is based on Semantic Versioning, and codenames honor Maldives heritag
 - Added a copyable Tailscale HTTPS address in Windows Mobile pairing and a connection test in Android Desktop handoff.
 - Restores the private listener when the Tailscale adapter becomes available after a restart.
 - Fixed the Android navigation highlight so a single pill slides between Torrents, Discover, and Settings.
-- Redesigned Windows setup and the in-app updater with Living Theme colors and clear download, verification, and installation states.
+- Redesigned Windows setup and the in-app updater with animated Living Theme backgrounds, a matching Windows 11 setup frame, and clear download, verification, and installation states.
 
 ## 1.11.16 Android preview - 2026-12-14 — Vaavu Patch 16
 

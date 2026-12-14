@@ -162,6 +162,9 @@ internal sealed class SetupWindow : Form
     private readonly SetupProgress progress;
     private readonly LivingBackdrop backdrop;
     private readonly bool darkCaption;
+    private readonly Color frameSurface;
+    private readonly Color frameText;
+    private readonly Color frameAccent;
     private readonly string operation;
     private bool working;
     private bool completed;
@@ -190,6 +193,9 @@ internal sealed class SetupWindow : Form
         Color secondary = highContrast ? SystemColors.WindowText : light ? Color.FromArgb(72, 78, 97) : Color.FromArgb(194, 188, 209);
         Color onAccent = highContrast ? SystemColors.HighlightText : light ? Color.White : Color.FromArgb(22, 25, 40);
         if (highContrast) accent = SystemColors.Highlight;
+        frameSurface = panel;
+        frameText = foreground;
+        frameAccent = accent;
         BackColor = surface;
         ForeColor = foreground;
 
@@ -222,26 +228,44 @@ internal sealed class SetupWindow : Form
         CancelButton = cancel;
         backdrop.Controls.AddRange(new Control[] { image, title, subtitle, details, startAfter, cancel, apply });
         Controls.Add(backdrop);
-        Activated += delegate { backdrop.SetActive(true); };
-        Deactivate += delegate { backdrop.SetActive(false); };
+        Activated += delegate { backdrop.SetActive(true); ApplyFrame(true); };
+        Deactivate += delegate { backdrop.SetActive(false); ApplyFrame(false); };
         FormClosing += delegate(object sender, FormClosingEventArgs args) { args.Cancel = working; };
     }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+    private const int ImmersiveDarkMode = 20;
+    private const int BorderColor = 34;
+    private const int CaptionColor = 35;
+    private const int CaptionTextColor = 36;
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (SystemInformation.HighContrast) return;
+        ApplyFrame(false);
+    }
+
+    private void ApplyFrame(bool active)
+    {
+        if (!IsHandleCreated || SystemInformation.HighContrast) return;
         int dark = darkCaption ? 1 : 0;
         try
         {
-            if (DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)) != 0)
+            if (DwmSetWindowAttribute(Handle, ImmersiveDarkMode, ref dark, sizeof(int)) != 0)
                 DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
+            SetFrameColor(CaptionColor, frameSurface);
+            SetFrameColor(CaptionTextColor, frameText);
+            SetFrameColor(BorderColor, Blend(frameSurface, frameAccent, active ? .55f : .26f));
         }
         catch (DllNotFoundException) { }
         catch (EntryPointNotFoundException) { }
+    }
+
+    private void SetFrameColor(int attribute, Color color)
+    {
+        int value = ColorTranslator.ToWin32(color);
+        DwmSetWindowAttribute(Handle, attribute, ref value, sizeof(int));
     }
 
     private static Button ActionButton(string label, Color background, Color foreground, Rectangle bounds)
