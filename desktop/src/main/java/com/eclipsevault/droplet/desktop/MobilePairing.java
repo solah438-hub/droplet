@@ -102,19 +102,29 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized void setInternetMode(String mode, int port) throws Exception {
-        if (!Set.of("off", "direct", "tunnel").contains(mode)) throw new IllegalArgumentException("Unknown internet access mode");
-        if (mode.equals(internetMode)) return;
+        setInternetMode(mode, port, "tailnet".equals(mode) ? tailnetAddress() : null);
+    }
+
+    synchronized void setInternetMode(String mode, int port, InetAddress tailnet) throws Exception {
+        if (!Set.of("off", "direct", "tunnel", "tailnet").contains(mode)) {
+            throw new IllegalArgumentException("Unknown internet access mode");
+        }
+        boolean privateTunnel = mode.equals("tailnet");
+        if (mode.equals(internetMode) && (!privateTunnel || (internetListener != null &&
+            internetListener.getAddress().getAddress().equals(tailnet)))) return;
         stopInternet();
-        if (mode.equals("off")) return;
-        var address = mode.equals("tunnel")
-            ? new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port)
-            : new InetSocketAddress(port);
+        if (mode.equals("off") || (privateTunnel && tailnet == null)) return;
+        var address = switch (mode) {
+            case "tailnet" -> new InetSocketAddress(tailnet, port);
+            case "tunnel" -> new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port);
+            default -> new InetSocketAddress(port);
+        };
         var listener = HttpsServer.create(address, 12);
         try {
             listener.setHttpsConfigurator(new HttpsConfigurator(identity()));
             // The public listener accepts only the paired transfer API. Enrollment stays on the LAN listener.
             listener.createContext(JOBS, this::request);
-            listener.createContext(RTC, exchange -> signal(exchange, true));
+            if (!privateTunnel) listener.createContext(RTC, exchange -> signal(exchange, true));
             internetWorkers = Executors.newFixedThreadPool(8);
             listener.setExecutor(internetWorkers);
             listener.start();
@@ -129,6 +139,28 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized String internetMode() { return internetMode; }
+    synchronized String tailnetEndpoint() {
+        if (!"tailnet".equals(internetMode)) return "";
+        var address = internetListener.getAddress();
+        return "https://" + address.getAddress().getHostAddress() + ":" + address.getPort() + "/";
+    }
+
+    static boolean isTailnetIpv4(InetAddress address) {
+        if (!(address instanceof Inet4Address)) return false;
+        byte[] bytes = address.getAddress();
+        return bytes[0] == 100 && (bytes[1] & 0xc0) == 0x40;
+    }
+
+    private static InetAddress tailnetAddress() throws SocketException {
+        for (var adapter : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            var name = Objects.toString(adapter.getDisplayName(), "").toLowerCase(Locale.ROOT);
+            if (!name.startsWith("tailscale") || !adapter.isUp() || adapter.isLoopback()) continue;
+            for (var address : Collections.list(adapter.getInetAddresses())) {
+                if (isTailnetIpv4(address)) return address;
+            }
+        }
+        return null;
+    }
     synchronized InetSocketAddress internetBinding() {
         return internetListener == null ? null : internetListener.getAddress();
     }

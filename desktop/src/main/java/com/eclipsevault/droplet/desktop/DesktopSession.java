@@ -219,6 +219,7 @@ final class DesktopSession implements DesktopBackend {
             }
             case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); yield true; }
             case "pairAllowInternet" -> { pairingFirewall.allowInternet(); yield true; }
+            case "pairAllowTailnet" -> { pairingFirewall.allowTailnet(); yield true; }
             case "pairInternetMode" -> { setInternetAccess(s(request, "mode")); yield pairingState(false); }
             case "pairRevoke" -> { pairing.revoke(id); yield pairingState(false); }
             case "pairPermissions" -> { pairing.setFullQueue(id, b(request, "fullQueue")); yield pairingState(false); }
@@ -481,7 +482,8 @@ final class DesktopSession implements DesktopBackend {
         return Map.ofEntries(Map.entry("addresses", adapters.stream().map(MobilePairing.Adapter::ip).toList()),
             Map.entry("adapters", adapters), Map.entry("active", !ip.isBlank()), Map.entry("boundIp", ip),
             Map.entry("preferred", settings.pairAddress), Map.entry("devices", devices), Map.entry("firewall", firewallState),
-            Map.entry("problem", pairingProblem), Map.entry("internetMode", pairing.internetMode()),
+            Map.entry("problem", pairingProblem), Map.entry("internetMode", Objects.requireNonNullElse(settings.internetAccess, "off")),
+            Map.entry("tailnetEndpoint", pairing.tailnetEndpoint()),
             Map.entry("internetProblem", internetProblem), Map.entry("internetPort", MobilePairing.INTERNET_PORT),
             Map.entry("internetIpv6", MobilePairing.internetIpv6Addresses()),
             Map.entry("engineService", serviceMode));

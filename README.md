@@ -83,7 +83,7 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-The preview connects paired phones to Droplet PC over a WebRTC data channel. Droplet PC handles signaling itself. Pair locally first. For internet access, configure a reachable signaling address and use a network that allows a direct WebRTC path. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Windows and Android preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.15-preview) · [Internet access setup](docs/internet-access.md)
+Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Both apps also support connecting over an existing private Tailscale network from **Mobile pairing** on Windows and **Desktop handoff** on Android. Pair locally first. Enable **Preview updates** in Android or **Include preview updates** in Droplet PC to receive test releases in the app. [Android Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.16-preview) · [Windows Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.15-preview) · [Internet access setup](docs/internet-access.md)
 
 On the first launch after installation or upgrade, choose a folder for new downloads or select **Downloads / Droplet**. Android exports completed torrent files there and retains the working files for seeding. Existing torrents keep their saved locations.
 

@@ -47,12 +47,22 @@ async function updatePairing(quiet = false) {
         '<li>Enter the public hostname from PowerShell in Android’s Desktop handoff settings, starting with https://. Enable Run unattended in Tailscale for access before Windows sign-in.</li></ol>' +
         '<p><code>tailscale funnel --bg --tcp=443 tcp://127.0.0.1:'+port+'</code></p>' +
         btn('Copy Funnel command','copyFunnelCommand','ghost','copy')
-      : '<p class="pair-note">After pairing locally, choose a route to this PC. Use your router if your connection accepts inbound traffic. Use a Windows desktop tunnel if your ISP blocks it.</p>';
+      : mode === 'tailnet'
+      ? '<ol class="pair-steps"><li>Keep this PC and your phone connected to the same Tailscale network.</li>' +
+        '<li>On your paired phone, open <strong>Settings → Desktop handoff → Tailscale</strong>. Paste and test the address below.</li></ol>' +
+        (status.tailnetEndpoint
+          ? '<p class="pair-endpoint"><code>'+e(status.tailnetEndpoint)+'</code> ' +
+            btn('Copy address','copyPairInternetAddress','ghost','copy',status.tailnetEndpoint)+'</p>'
+          : '<p class="pair-note" role="status">Waiting for Tailscale on this PC. The address will appear when it connects.</p>') +
+        '<p class="small muted">For access before Windows sign-in, also enable Run unattended in Tailscale.</p>' +
+        btn('Allow Tailscale in Windows Firewall','pairTailnetFirewall','ghost','check')
+      : '<p class="pair-note">After pairing locally, choose a route to this PC. Use Tailscale if both devices are already on the same tailnet.</p>';
     queueMarkup(remote, '<div class="panel-heading"><h2>Internet access</h2><span class="small muted">' +
-      (mode === 'direct' ? 'Direct' : mode === 'tunnel' ? 'Desktop tunnel' : 'Off') + '</span></div>' + help +
-      (mode === 'off' ? '' : '<p class="small muted">Turn off phone Wi-Fi and tap Save and test internet address in Droplet on Android.</p>') +
+      (mode === 'direct' ? 'Direct' : mode === 'tunnel' ? 'Desktop tunnel' : mode === 'tailnet' ? 'Private tailnet' : 'Off') + '</span></div>' + help +
+      (['direct','tunnel'].includes(mode) ? '<p class="small muted">Turn off phone Wi-Fi and tap Save and test internet address in Droplet on Android.</p>' : '') +
       (status.internetProblem ? '<p class="small semantic-error">'+e(status.internetProblem)+'</p>' : '') +
       '<div class="actions">' +
+      (mode !== 'tailnet' ? btn('Use Tailscale','pairInternetMode','primary','phone','tailnet') : '') +
       (mode !== 'direct' ? btn('Use router or public IPv6','confirmInternetListener','ghost','globe') : '') +
       (mode !== 'tunnel' ? btn('Use a desktop tunnel','pairInternetMode','ghost','phone','tunnel') : '') +
       (mode !== 'off' ? btn('Turn off internet access','pairInternetMode','ghost','','off') : '') +
@@ -486,6 +496,10 @@ Object.assign(actionHandlers,{
     await api('pairInternetMode',{mode});
     if(mode==='direct') dismiss();
     await updatePairing(false);
+  },control),
+  pairTailnetFirewall:(_key,control)=>perform(async()=>{
+    await api('pairAllowTailnet');
+    notice('Windows Firewall now allows the Droplet Tailscale port.');
   },control),
   copyFunnelCommand:async()=>{
     await api('copy',{text:'tailscale funnel --bg --tcp=443 tcp://127.0.0.1:46328'});

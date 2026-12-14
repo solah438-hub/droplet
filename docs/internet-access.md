@@ -12,6 +12,16 @@ Quit Droplet PC before opening the installer. The themed installer pauses a runn
 2. If prompted, allow Droplet through Windows Firewall. Choose **Show new QR**, then go to **Settings → Desktop handoff → Scan desktop QR** on Android. Select **Zoom** in Droplet PC if you want a larger code.
 3. Confirm the PC appears under **Paired devices** on the phone. If you already paired this PC and local access still works, use the existing pairing.
 
+## Connect through your private Tailscale network
+
+If you already use Tailscale for Jellyfin on this PC, use that same tailnet. Droplet PC listens on its Tailscale IPv4 address, and Droplet Android verifies the PC's existing certificate and uses the same paired-device permissions. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
+
+1. Connect both devices to the same tailnet and pair Droplet on Wi-Fi once.
+2. In Droplet PC, open **Mobile pairing → Use Tailscale**. Select **Allow Tailscale in Windows Firewall** if Windows blocks the connection. The rule is scoped to the Droplet program and Tailscale IPv4 range on TCP **46328**.
+3. Copy the HTTPS address shown on Windows. On Android, open **Settings → Desktop handoff → Tailscale** and select **Save and test Tailscale address**. Verify again with Wi-Fi off and Tailscale connected.
+4. If your tailnet restricts traffic by port, allow the phone to reach the PC on TCP **46328** in addition to Jellyfin's port. [Tailscale connectivity troubleshooting](https://tailscale.com/docs/reference/troubleshooting/connectivity/connect-device-failure)
+5. To reconnect after a PC reboot before Windows sign-in, enable **Run unattended** in Tailscale and **Enable startup before sign-in** in Droplet PC. [Tailscale unattended mode](https://tailscale.com/docs/how-to/run-unattended)
+
 ## Option A. Connect directly
 
 Choose **Use router or public IPv6** in Droplet PC and approve the Windows prompt.
@@ -19,7 +29,7 @@ Choose **Use router or public IPv6** in Droplet PC and approve the Windows promp
 - For public IPv4, forward TCP **46328** on your router to this PC on the same port. Reserve the PC’s LAN address in the router. Use `https://your-public-address:46328/` on Android. If the public address changes, use a dynamic DNS hostname or enter the new address.
 - For global IPv6, allow inbound TCP **46328** to this PC on the router. Copy the matching bracketed HTTPS address shown in Droplet PC. The phone’s network needs a working route to that IPv6 address.
 
-If your ISP uses carrier-grade NAT or your router cannot accept inbound connections, use Option B. [Carrier-grade NAT address range](https://www.rfc-editor.org/info/rfc6598/)
+If your ISP uses carrier-grade NAT or your router cannot accept inbound connections, try the private Tailscale route or the signaling fallback below. [Carrier-grade NAT address range](https://www.rfc-editor.org/info/rfc6598/)
 
 ## Optional signaling fallback. Run Tailscale on Windows
 

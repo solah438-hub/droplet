@@ -46,18 +46,29 @@ final class WindowsPairingFirewall {
     }
 
     synchronized void allowInternet() throws IOException {
+        allowRemote(false);
+    }
+
+    synchronized void allowTailnet() throws IOException {
+        allowRemote(true);
+    }
+
+    private void allowRemote(boolean tailnet) throws IOException {
         if (powershell == null) throw new IOException("Install Droplet PC to enable its Windows firewall rule.");
+        var suffix = tailnet ? ".Tailnet" : ".Internet";
+        var scope = tailnet ? "-LocalAddress 100.64.0.0/10 -RemoteAddress 100.64.0.0/10 " : "";
+        var title = tailnet ? "Droplet PC Tailscale access" : "Droplet PC internet access";
         var rule = """
             $existing = Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
             if ($existing) {
                 Enable-NetFirewallRule -Name $name
             } else {
-                New-NetFirewallRule -Name $name -DisplayName 'Droplet PC internet access' -Group 'Droplet Desktop' -Program $program -Protocol TCP -LocalPort $port -Direction Inbound -Action Allow -Profile Any -EdgeTraversalPolicy Block | Out-Null
+                New-NetFirewallRule -Name $name -DisplayName '%s' -Group 'Droplet Desktop' -Program $program -Protocol TCP -LocalPort $port %s-Direction Inbound -Action Allow -Profile Any -EdgeTraversalPolicy Block | Out-Null
             }
-            """;
+            """.formatted(title, scope);
         var alternate = alternateLauncher();
-        var elevated = "try { " + setupFor(launcher, MobilePairing.INTERNET_PORT, ".Internet") + rule
-            + (alternate == null ? "" : setupFor(alternate, MobilePairing.INTERNET_PORT, ".Internet") + rule)
+        var elevated = "try { " + setupFor(launcher, MobilePairing.INTERNET_PORT, suffix) + rule
+            + (alternate == null ? "" : setupFor(alternate, MobilePairing.INTERNET_PORT, suffix) + rule)
             + " exit 0 } catch { exit 1 }";
         run("$ErrorActionPreference='Stop'; $ps=Join-Path $PSHOME 'powershell.exe'; " +
             "$process=Start-Process -FilePath $ps -Verb RunAs -WindowStyle Hidden -Wait -PassThru " +

@@ -34,6 +34,7 @@ import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.Proxy
+import java.net.SocketException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.CertificateException
@@ -99,7 +100,9 @@ private data class DesktopEnrollment(val ticket: String, val name: String)
 private data class DesktopEnrollmentResult(val token: String)
 
 private class DesktopLanUnavailable(message: String, cause: IOException) : IOException(message, cause)
+private class DesktopTailnetUnavailable(message: String, cause: IOException) : IOException(message, cause)
 private class WebRtcUnavailable : IOException("This PC version does not offer WebRTC.")
+private data class DesktopAccess(val endpoint: HttpUrl, val client: OkHttpClient, val tailnet: Boolean = false)
 
 class DesktopHandoff(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -110,7 +113,9 @@ class DesktopHandoff(context: Context) {
     @Volatile private var legacyEndpoint: Pair<String, Long>? = null
     private var pinnedLanClient: Pair<String, OkHttpClient>? = null
     private var pinnedInternetClient: Pair<String, OkHttpClient>? = null
+    private var pinnedTailnetClient: Pair<String, OkHttpClient>? = null
     @Volatile private var directActive = false
+    @Volatile private var activeTailnetAddress: String? = null
     init {
         if (prefs.contains("relay")) prefs.edit().remove("relay").apply()
     }
@@ -127,6 +132,7 @@ class DesktopHandoff(context: Context) {
     }
     val address: String get() = prefs.getString("endpoint", "").orEmpty()
     val directAddress: String get() = prefs.getString("direct_endpoint", "").orEmpty()
+    val tailnetAddress: String get() = prefs.getString("tailnet_endpoint", "").orEmpty()
     val isPaired: Boolean get() = address.isNotBlank() && prefs.contains("token")
     val canUpdateAddress: Boolean get() = isPaired && prefs.contains("pin")
 
@@ -183,17 +189,19 @@ class DesktopHandoff(context: Context) {
         val samePc = identity != null && prefs.getString("pin", null) == identity
         val preferences = prefs.edit().putString("endpoint", endpoint.toString())
             .putString("token", sealed).putString("pin", identity)
-        if (!samePc) preferences.remove("direct_endpoint")
+        if (!samePc) preferences.remove("direct_endpoint").remove("tailnet_endpoint")
         check(preferences.commit()) {
             "Could not save the desktop pairing"
         }
         directActive = false
+        activeTailnetAddress = null
         scopedJobs(jobs)
     }
 
     fun unpair() {
         prefs.edit().clear().apply()
         directActive = false
+        activeTailnetAddress = null
         _connected.value = false
         _queueScope.value = null
         _homeQueue.value = DesktopHomeQueue()
@@ -232,27 +240,59 @@ class DesktopHandoff(context: Context) {
         if (completed == null) throw IOException("The internet access test timed out. Check the PC’s address and network settings.")
     }
 
+    fun setTailnetAddress(value: String) {
+        check(canUpdateAddress) { "Pair with this PC before setting up Tailscale." }
+        val normalized = value.takeUnless(String::isBlank)?.let(::parseTailnetDesktopAddress)?.toString()
+        check(prefs.edit().putString("tailnet_endpoint", normalized).commit()) { "Could not save the Tailscale address." }
+        activeTailnetAddress = null
+    }
+
+    suspend fun testTailnetAccess() = withContext(Dispatchers.IO) {
+        val endpoint = parseTailnetDesktopAddress(tailnetAddress)
+        val pin = requireNotNull(prefs.getString("pin", null)) { "Pair with this PC first." }
+        val request = request(endpoint, readToken()).build()
+        val result = json.decodeFromString<DesktopJobList>(execute(request, transport(endpoint, pin), 5))
+        check(result.scope in setOf("own", "all")) { "The PC did not return a paired transfer queue." }
+    }
+
     private suspend fun fetchJobs(): List<DesktopJob> = withContext(Dispatchers.IO) {
         val endpoint = address
         val credential = prefs.getString("token", null)
+        val preferredTailnet = tailnetAddress
         try {
             val local = parseAddress(endpoint)
             val token = readToken()
             val pin = prefs.getString("pin", null)
+            var tailnetFailure: DesktopTailnetUnavailable? = null
+            if (pin != null && preferredTailnet.isNotBlank()) {
+                val tailnet = parseTailnetDesktopAddress(preferredTailnet)
+                try {
+                    val result = listJobs(tailnet, token, pin, 3, tailnet = true)
+                    if (credential == prefs.getString("token", null) && preferredTailnet == tailnetAddress) {
+                        activeTailnetAddress = preferredTailnet
+                        directActive = false
+                        return@withContext scopedJobs(result)
+                    }
+                    return@withContext emptyList()
+                } catch (failed: DesktopTailnetUnavailable) {
+                    tailnetFailure = failed
+                }
+            }
+            activeTailnetAddress = null
             val direct = directAccess(pin)
             var usedDirect = direct != null && usingCellular()
             val result = try {
                 if (usedDirect && direct != null) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
                 else listJobs(local, token, pin, if (direct != null) 2 else 5)
             } catch (failed: IOException) {
-                if (direct == null) throw failed
+                if (direct == null) throw tailnetFailure ?: failed
                 val directFirst = usedDirect
                 usedDirect = !directFirst
                 try {
                     if (usedDirect) listJobs(direct.first, token, pin, 10, direct.second, direct = true)
                     else listJobs(local, token, pin, 2)
                 } catch (other: IOException) {
-                    throw if (directFirst) failed else other
+                    throw tailnetFailure ?: if (directFirst) failed else other
                 }
             }
             if (credential != null && address == endpoint && prefs.getString("token", null) == credential) {
@@ -263,6 +303,7 @@ class DesktopHandoff(context: Context) {
             throw cancelled
         } catch (failure: Exception) {
             if (address == endpoint && prefs.getString("token", null) == credential) {
+                activeTailnetAddress = null
                 _connected.value = false
                 _queueScope.value = null
                 _homeQueue.value = DesktopHomeQueue(paired = isPaired)
@@ -272,29 +313,39 @@ class DesktopHandoff(context: Context) {
     }
 
     suspend fun send(job: DesktopJobRequest): DesktopJob = withContext(Dispatchers.IO) {
-        val (endpoint, network) = activeAccess()
+        val access = activeAccess()
         val body = json.encodeToString(job)
-        val request = request(endpoint, readToken()).post(body.toRequestBody(JSON_TYPE)).build()
-        json.decodeFromString<DesktopJob>(transfer(request, network, 20, canUpdateAddress,
-            direct = endpoint.toString() == directAddress))
+        val request = request(access.endpoint, readToken()).post(body.toRequestBody(JSON_TYPE)).build()
+        json.decodeFromString<DesktopJob>(sendCommand(request, access))
     }
 
     suspend fun control(id: String, action: DesktopJobAction) = withContext(Dispatchers.IO) {
         check(_queueScope.value in setOf("own", "all")) { "Update Droplet PC to control transfers" }
         require(id.matches(Regex("[a-f0-9]{40}|[a-f0-9]{64}"))) { "Invalid desktop transfer ID" }
-        val (endpoint, network) = activeAccess()
+        val access = activeAccess()
+        val endpoint = access.endpoint
         val url = endpoint.newBuilder().addPathSegments("api/v1/jobs").addPathSegment(id).addPathSegment("action").build()
         val body = json.encodeToString(DesktopActionRequest(action.wire)).toRequestBody(JSON_TYPE)
-        transfer(request(endpoint, readToken()).url(url).post(body).build(), network, 20, canUpdateAddress,
-            direct = endpoint.toString() == directAddress)
+        sendCommand(request(endpoint, readToken()).url(url).post(body).build(), access)
         Unit
     }
 
-    private fun activeAccess(): Pair<HttpUrl, OkHttpClient> {
+    private fun sendCommand(request: Request, access: DesktopAccess): String =
+        transfer(request, access.client, 20, canUpdateAddress && !access.tailnet,
+            direct = access.endpoint.toString() == directAddress)
+
+    private fun activeAccess(): DesktopAccess {
         val pin = prefs.getString("pin", null)
-        if (directActive || usingCellular()) directAccess(pin)?.let { return it }
+        val tailnet = activeTailnetAddress
+        if (pin != null && tailnet != null && tailnet == tailnetAddress) {
+            val endpoint = parseTailnetDesktopAddress(tailnet)
+            return DesktopAccess(endpoint, transport(endpoint, pin), tailnet = true)
+        }
+        if (directActive || usingCellular()) {
+            directAccess(pin)?.let { (endpoint, client) -> return DesktopAccess(endpoint, client) }
+        }
         val endpoint = parseAddress(address)
-        return endpoint to transport(endpoint, pin)
+        return DesktopAccess(endpoint, transport(endpoint, pin))
     }
 
     private fun usingCellular(): Boolean =
@@ -318,10 +369,12 @@ class DesktopHandoff(context: Context) {
     }
 
     private fun listJobs(endpoint: HttpUrl, token: String, pin: String?, timeoutSeconds: Long = 5,
-                         network: OkHttpClient = transport(endpoint, pin), direct: Boolean = false): DesktopJobList {
+                         network: OkHttpClient = transport(endpoint, pin), direct: Boolean = false,
+                         tailnet: Boolean = false): DesktopJobList {
         val firstRequest = request(endpoint, token).build()
+        val useRtc = pin != null && !tailnet
         val first = json.decodeFromString<DesktopJobList>(
-            transfer(firstRequest, network, timeoutSeconds, pin != null, direct))
+            transfer(firstRequest, network, timeoutSeconds, useRtc, direct))
         if (first.scope !in setOf("own", "all") || first.next == null) return first
         val jobs = first.jobs.associateByTo(LinkedHashMap()) { it.id }
         val visited = HashSet<String>()
@@ -329,7 +382,7 @@ class DesktopHandoff(context: Context) {
         while (cursor != null && visited.size < 128 && visited.add(cursor)) {
             val url = firstRequest.url.newBuilder().addQueryParameter("after", cursor).build()
             val page = json.decodeFromString<DesktopJobList>(
-                transfer(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds, pin != null, direct)
+                transfer(firstRequest.newBuilder().url(url).build(), network, timeoutSeconds, useRtc, direct)
             )
             if (page.scope != first.scope) return page.copy(jobs = emptyList(), next = null)
             page.jobs.forEach { jobs[it.id] = it }
@@ -395,6 +448,12 @@ class DesktopHandoff(context: Context) {
             }
         } catch (failure: IOException) {
             val endpoint = "${request.url.host}:${request.url.port}"
+            if (isTailnetDesktopIpv4(request.url.host) &&
+                (failure is SocketException || failure is InterruptedIOException)) {
+                throw DesktopTailnetUnavailable(
+                    "Can’t reach $endpoint over Tailscale. Check both devices are connected and the PC allows Droplet’s port.", failure
+                )
+            }
             val message = when (failure) {
                 is InterruptedIOException, is ConnectException, is NoRouteToHostException, is java.net.UnknownHostException -> {
                     if (direct) throw IOException("Can’t reach the PC at $endpoint. Check Internet access in Droplet PC and its router or tunnel.", failure)
@@ -411,8 +470,13 @@ class DesktopHandoff(context: Context) {
     private fun transport(endpoint: HttpUrl, pin: String?, direct: Boolean = false): OkHttpClient {
         if (pin == null) return client
         require(pin.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Invalid desktop identity in pairing code" }
+        val tailnet = isTailnetDesktopIpv4(endpoint.host)
         val key = "${endpoint.host}:${endpoint.port}|$pin|$direct"
-        val saved = if (direct) pinnedInternetClient else pinnedLanClient
+        val saved = when {
+            tailnet -> pinnedTailnetClient
+            direct -> pinnedInternetClient
+            else -> pinnedLanClient
+        }
         saved?.takeIf { it.first == key }?.let { return it.second }
         val expected = Base64.decode(pin, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val trust = object : X509TrustManager {
@@ -431,10 +495,14 @@ class DesktopHandoff(context: Context) {
         val builder = client.newBuilder().sslSocketFactory(tls.socketFactory, trust)
             // The scanned public key identifies this PC even when its LAN address changes.
             .hostnameVerifier { host, _ -> host == endpoint.host }
-        if (isPrivateDesktopIpv4(endpoint.host)) builder.proxy(Proxy.NO_PROXY)
-        if (direct) builder.retryOnConnectionFailure(false)
+        if (tailnet || isPrivateDesktopIpv4(endpoint.host)) builder.proxy(Proxy.NO_PROXY)
+        if (tailnet || direct) builder.retryOnConnectionFailure(false)
         return builder.build().also {
-            if (direct) pinnedInternetClient = key to it else pinnedLanClient = key to it
+            when {
+                tailnet -> pinnedTailnetClient = key to it
+                direct -> pinnedInternetClient = key to it
+                else -> pinnedLanClient = key to it
+            }
         }
     }
 
@@ -486,6 +554,19 @@ internal fun parseDirectDesktopAddress(value: String): HttpUrl {
         "Enter an HTTPS address with only a hostname or IP address and optional port."
     }
     return url
+}
+
+internal fun parseTailnetDesktopAddress(value: String): HttpUrl {
+    val url = parseDirectDesktopAddress(value)
+    require(isTailnetDesktopIpv4(url.host) && url.port == 46328) {
+        "Copy the PC’s Tailscale HTTPS address with port 46328 from Mobile pairing."
+    }
+    return url
+}
+
+private fun isTailnetDesktopIpv4(host: String): Boolean {
+    val bytes = host.split('.').map { it.toIntOrNull() ?: return false }
+    return bytes.size == 4 && bytes.all { it in 0..255 } && bytes[0] == 100 && bytes[1] in 64..127
 }
 
 internal data class CompactDesktopPairing(val address: String, val ticket: String, val pin: String)

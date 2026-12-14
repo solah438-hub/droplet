@@ -59,12 +59,16 @@ class DesktopHandoffActivity : ComponentActivity() {
             var paired by remember { mutableStateOf(desktop.isPaired) }
             var address by remember { mutableStateOf(desktop.address) }
             var internetAddress by remember { mutableStateOf(desktop.directAddress) }
+            var tailnetAddress by remember { mutableStateOf(desktop.tailnetAddress) }
             var token by remember { mutableStateOf("") }
             var error by remember { mutableStateOf<String?>(null) }
             var busy by remember { mutableStateOf(false) }
             var testingDirect by remember { mutableStateOf(false) }
             var directTestResult by remember { mutableStateOf<String?>(null) }
             var directTestPassed by remember { mutableStateOf(false) }
+            var testingTailnet by remember { mutableStateOf(false) }
+            var tailnetResult by remember { mutableStateOf<String?>(null) }
+            var tailnetTestPassed by remember { mutableStateOf(false) }
             var scanPairingCode by remember { mutableStateOf(false) }
             var editConnection by remember { mutableStateOf(false) }
             var pastePairingLink by remember { mutableStateOf(false) }
@@ -81,6 +85,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                         }
                         address = desktop.address
                         internetAddress = desktop.directAddress
+                        tailnetAddress = desktop.tailnetAddress
                         token = ""
                         paired = true
                         editConnection = false
@@ -93,8 +98,8 @@ class DesktopHandoffActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(paired, busy, editConnection, testingDirect) {
-                if (!paired || busy || editConnection || testingDirect) return@LaunchedEffect
+            LaunchedEffect(paired, busy, editConnection, testingDirect, testingTailnet) {
+                if (!paired || busy || editConnection || testingDirect || testingTailnet) return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
                         try {
@@ -145,9 +150,49 @@ class DesktopHandoffActivity : ComponentActivity() {
                                     error = null
                                     directTestResult = null
                                     internetAddress = ""
-                                }, enabled = !busy && !testingDirect) { Text("Disconnect") }
+                                    tailnetResult = null
+                                    tailnetAddress = ""
+                                }, enabled = !busy && !testingDirect && !testingTailnet) { Text("Disconnect") }
                                 Text(if (connected) "Connected. View and control PC transfers on the Torrents home screen." else "Reconnecting to the PC. Transfers appear on the Torrents home screen when connected.")
                                 if (desktop.canUpdateAddress) {
+                                    Text("Tailscale", style = MaterialTheme.typography.titleMedium)
+                                    Text("Use the same Tailscale network on both devices. In Droplet PC, open Mobile pairing, select Use Tailscale, and copy its address here.")
+                                    OutlinedTextField(
+                                        tailnetAddress, { tailnetAddress = it }, label = { Text("PC Tailscale HTTPS address") },
+                                        singleLine = true, enabled = !testingTailnet, modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedButton(onClick = {
+                                        testingTailnet = true
+                                        tailnetResult = null
+                                        lifecycleScope.launch {
+                                            try {
+                                                desktop.setTailnetAddress(tailnetAddress)
+                                                tailnetAddress = desktop.tailnetAddress
+                                                desktop.testTailnetAccess()
+                                                tailnetTestPassed = true
+                                                tailnetResult = "Connected to your paired PC over Tailscale."
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                tailnetTestPassed = false
+                                                tailnetResult = failure.message ?: "Could not reach the PC over Tailscale."
+                                            } finally {
+                                                testingTailnet = false
+                                            }
+                                        }
+                                    }, enabled = !busy && !testingTailnet && !testingDirect && !editConnection && tailnetAddress.isNotBlank()) {
+                                        Text(if (testingTailnet) "Testing Tailscale…" else "Save and test Tailscale address")
+                                    }
+                                    if (desktop.tailnetAddress.isNotBlank()) {
+                                        TextButton(onClick = {
+                                            desktop.setTailnetAddress("")
+                                            tailnetAddress = ""
+                                            tailnetResult = null
+                                        }, enabled = !testingTailnet) { Text("Remove Tailscale address") }
+                                    }
+                                    tailnetResult?.let {
+                                        Text(it, color = if (tailnetTestPassed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                                    }
                                     Text("Internet access", style = MaterialTheme.typography.titleMedium)
                                     Text("Enable Internet access in Droplet PC and enter its public HTTPS address here. Test with Wi-Fi off to verify it from outside your PC’s network.")
                                     OutlinedTextField(
@@ -173,7 +218,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                                                 testingDirect = false
                                             }
                                         }
-                                    }, enabled = !busy && !testingDirect && !editConnection && internetAddress.isNotBlank()) {
+                                    }, enabled = !busy && !testingDirect && !testingTailnet && !editConnection && internetAddress.isNotBlank()) {
                                         Text(if (testingDirect) "Testing internet access…" else "Save and test internet address")
                                     }
                                     if (desktop.directAddress.isNotBlank()) {

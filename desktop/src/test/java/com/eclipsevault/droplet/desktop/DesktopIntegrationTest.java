@@ -189,12 +189,33 @@ public final class DesktopIntegrationTest {
             assertEquals(404, remote.call("pair", token, null).code);
             assertEquals(404, remote.call("health", token, null).code);
 
+            var tailnetInterface = InetAddress.getByName("127.0.0.1");
+            pairing.setInternetMode("tailnet", 0, tailnetInterface);
+            assertEquals(tailnetInterface, pairing.internetBinding().getAddress());
+            var tailnet = new Phone(Map.of("pin", qr.get("pin"), "url", pairing.tailnetEndpoint()));
+            assertEquals(401, tailnet.call("jobs", null, null).code);
+            assertEquals("own", tailnet.call("jobs", token, null).json.get("scope").getAsString());
+            assertEquals(404, tailnet.call("pair", token, null).code);
+            assertEquals(404, tailnet.call("webrtc", token, null).code);
+            pairing.setInternetMode("tailnet", 0, null);
+            assertNull(pairing.internetBinding());
+            pairing.setInternetMode("tailnet", 0, tailnetInterface);
+            assertEquals(tailnetInterface, pairing.internetBinding().getAddress());
+
             pairing.setInternetMode("direct", 0);
             assertTrue(pairing.internetBinding().getAddress().isAnyLocalAddress());
             pairing.setInternetMode("off", 0);
             assertNull(pairing.internetBinding());
             assertEquals(200, lan.call("jobs", token, null).code);
         }
+    }
+
+    @Test public void tailnetAddressRangeDoesNotMatchTheRestOfIpv4OrIpv6() throws Exception {
+        assertTrue(MobilePairing.isTailnetIpv4(InetAddress.getByName("100.64.0.0")));
+        assertTrue(MobilePairing.isTailnetIpv4(InetAddress.getByName("100.127.255.255")));
+        assertFalse(MobilePairing.isTailnetIpv4(InetAddress.getByName("100.63.255.255")));
+        assertFalse(MobilePairing.isTailnetIpv4(InetAddress.getByName("100.128.0.0")));
+        assertFalse(MobilePairing.isTailnetIpv4(InetAddress.getByName("fd7a:115c:a1e0::1")));
     }
 
     @Test public void pairedPhoneNegotiatesWebRtcAndReceivesItsScopedQueue() throws Exception {
