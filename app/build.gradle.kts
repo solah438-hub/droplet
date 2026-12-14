@@ -26,8 +26,8 @@ android {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 40
-    versionName = "1.11.15"
+    versionCode = 41
+    versionName = "1.11.16"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -77,6 +77,7 @@ android {
     compose = true
     buildConfig = true
   }
+  packaging { jniLibs { useLegacyPackaging = true } }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false

@@ -8,7 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
 import com.eclipsevault.droplet.data.settings.DropletSettings
-import com.eclipsevault.droplet.ui.components.FloatingPillNavBar
+import com.eclipsevault.droplet.ui.components.DropletNavigationDock
 import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.DropletTheme
 import org.junit.Assert.assertEquals
@@ -29,7 +29,7 @@ class DiscoverAccessTest {
         val settingsSelected = mutableStateOf(false)
         compose.setContent {
             DropletTheme {
-                FloatingPillNavBar(
+                DropletNavigationDock(
                     isTorrentsSelected = !settingsSelected.value,
                     isSettingsSelected = settingsSelected.value,
                     hasActiveDownloads = false,
@@ -69,7 +69,7 @@ class DiscoverAccessTest {
         var opens = 0
         compose.setContent {
             DropletTheme {
-                FloatingPillNavBar(
+                DropletNavigationDock(
                     isTorrentsSelected = true,
                     isSettingsSelected = false,
                     hasActiveDownloads = false,

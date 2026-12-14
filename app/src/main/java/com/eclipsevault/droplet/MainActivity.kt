@@ -95,7 +95,7 @@ import com.eclipsevault.droplet.ui.components.NowPlayingSheet
 import com.eclipsevault.droplet.ui.components.OnlineSubtitleDialog
 import com.eclipsevault.droplet.core.stream.SubtitleProvider
 import com.eclipsevault.droplet.ui.components.FetchingMagnetMetadataDialog
-import com.eclipsevault.droplet.ui.components.FloatingPillNavBar
+import com.eclipsevault.droplet.ui.components.DropletNavigationDock
 import com.eclipsevault.droplet.ui.components.QrScannerDialog
 import com.eclipsevault.droplet.ui.components.TmdbMoreInfoFullscreenCard
 import com.eclipsevault.droplet.ui.components.TorrentPreviewDialog
@@ -1032,7 +1032,7 @@ private fun DropletAppShell(
                 exit = slideOutVertically(tween(105)) { it / 6 } + fadeOut(tween(95)),
                 modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
             ) {
-                FloatingPillNavBar(
+                DropletNavigationDock(
                     isTorrentsSelected = currentDest?.hasRoute<TorrentsRoute>() == true,
                     isSettingsSelected = currentDest?.hasRoute<SettingsRoute>() == true,
                     hasActiveDownloads = hasActiveDownloads,

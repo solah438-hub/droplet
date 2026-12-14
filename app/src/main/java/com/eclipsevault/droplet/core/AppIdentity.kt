@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 15"
+    const val VERSION_CODENAME = "Vaavu Patch 16"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.15", versionCode = 40, releaseDate = "2026-12-07", codename = "Vaavu Patch 15", isCurrent = true,
+            versionName = "1.11.16", versionCode = 41, releaseDate = "2026-12-14", codename = "Vaavu Patch 16", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Rebuilt the animated navigation dock with a sliding marker and animated icons.",
+                "Compressed the APK’s native libraries while retaining all supported architectures."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.15", versionCode = 40, releaseDate = "2026-12-07", codename = "Vaavu Patch 15", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Connect to paired PCs over a direct WebRTC data channel.",
                 "Choose a download folder once or save completed files in Downloads / Droplet."

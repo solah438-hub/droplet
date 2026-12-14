@@ -3,6 +3,11 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.16 Android preview - 2026-12-14 — Vaavu Patch 16
+
+- Replaced the Android bottom navigation with an animated dock that keeps the Discover and app shortcut actions and the download badge.
+- Compressed the native libraries in the Android APK.
+
 ## 1.11.15 preview - 2026-12-07 — Vaavu Patch 15
 
 - Paired Droplet clients use an encrypted WebRTC data channel for transfers and controls, with authenticated signaling built into Droplet PC.
