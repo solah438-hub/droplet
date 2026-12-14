@@ -217,6 +217,17 @@ body[data-living="true"] .queue-item[data-state="Error"]::after { background:lin
 .progress > i { position:relative; display:block; height:100%; border-radius:10px; background:var(--accent-strong); transition:width 460ms var(--ease); overflow:hidden; }
 .progress.moving > i::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.36) 46%,transparent 75%); transform:translateX(-110%); animation:progress-shine 2.3s ease-in-out infinite; }
 .progress.indeterminate > i { width:38%; animation:progress-sweep 1.5s var(--ease) infinite; }
+.update-banner { display:flex; align-items:center; gap:15px; padding:16px; border:1px solid var(--stroke); border-radius:17px; background:linear-gradient(120deg,var(--raised),var(--accent-tint)); }
+.update-banner img { width:44px; height:44px; border-radius:12px; }
+.update-banner strong { display:block; font-size:17px; color:var(--text); }
+.update-banner p { color:var(--muted); margin:2px 0 0; }
+.update-notes { margin:14px 0; padding:12px 14px; border:1px solid var(--line); border-radius:12px; color:var(--muted); }
+.update-notes summary { cursor:pointer; color:var(--text); }
+.update-notes pre { white-space:pre-wrap; margin-bottom:0; max-height:200px; overflow:auto; }
+.update-steps { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:0; margin:15px 0; }
+.update-steps li { padding:8px 5px; border-radius:9px; text-align:center; color:var(--muted); border:1px solid var(--line); transition:background var(--speed),color var(--speed); }
+.update-steps li[aria-current="step"] { background:var(--accent-tint); border-color:var(--accent); color:var(--accent); font-weight:650; }
+.update-steps li.finished { color:var(--green); }
 .progress.update-progress { height:8px; }
 @keyframes progress-shine { 80%,100%{transform:translateX(115%)} }
 @keyframes progress-sweep { from{transform:translateX(-105%)}to{transform:translateX(275%)} }
@@ -337,6 +348,14 @@ body[data-living="true"] .queue-item[data-state="Error"]::after { background:lin
 .dialog header .icon-button { border-radius:50%; }
 .dialog header h2 { margin:0; font-size:19px; letter-spacing:-.035em; }
 .dialog-body { padding:16px 18px 17px; }
+.dialog.update-dialog { position:relative; isolation:isolate; }
+.update-dialog::before { position:absolute; z-index:-1; inset:0; pointer-events:none; content:"";
+  background:radial-gradient(ellipse at 13% 6%,var(--accent-tint),transparent 57%),
+    radial-gradient(ellipse at 85% 94%,var(--raised),transparent 64%),
+    repeating-linear-gradient(150deg,transparent 0 18px,var(--line) 19px,transparent 20px 29px);
+  background-size:155% 160%; opacity:.64; animation:update-backdrop 11s ease-in-out infinite alternate; }
+.update-dialog header { background:none; }
+@keyframes update-backdrop { from { background-position:0% 5%,100% 85%,12% 10%; } to { background-position:75% 44%,22% 40%,92% 76%; } }
 .dialog-body form { display:flex; flex-direction:column; gap:10px; }
 .dialog-body form label { display:flex; flex-direction:column; gap:4px; color:var(--muted); }
 .dialog-body form label.inline { display:flex; flex-direction:row; align-items:center; gap:7px; }

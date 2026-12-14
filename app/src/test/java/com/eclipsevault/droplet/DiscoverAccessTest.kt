@@ -2,6 +2,7 @@ package com.eclipsevault.droplet
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,26 +27,29 @@ class DiscoverAccessTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun selectionIndicatorTravelsBetweenTabs() {
-        val settingsSelected = mutableStateOf(false)
+        val selected = mutableStateOf(0)
         compose.setContent {
             DropletTheme {
                 DropletNavigationDock(
-                    isTorrentsSelected = !settingsSelected.value,
-                    isSettingsSelected = settingsSelected.value,
+                    isTorrentsSelected = selected.value == 0,
+                    isSettingsSelected = selected.value == 2,
                     hasActiveDownloads = false,
-                    isSearchSelected = false,
-                    exploreLabel = null,
+                    isSearchSelected = selected.value == 1,
+                    exploreLabel = "Discover",
                     exploreIcon = DropletIcons.Apps,
-                    onSelectTorrents = {},
-                    onCustomAppClick = {},
+                    onSelectTorrents = { selected.value = 0 },
+                    onCustomAppClick = { selected.value = 1 },
                     onCustomAppLongClick = {},
-                    onSelectSettings = { settingsSelected.value = true }
+                    onSelectSettings = { selected.value = 2 }
                 )
             }
         }
 
         val indicator = compose.onNodeWithTag("nav_indicator")
-        val start = indicator.fetchSemanticsNode().boundsInRoot.left
+        val highlight = indicator.fetchSemanticsNode().boundsInRoot
+        val tab = compose.onNodeWithTag("nav_torrents").fetchSemanticsNode().boundsInRoot
+        assertTrue("The highlight fills its tab", highlight.width > tab.width * .85f)
+        val start = highlight.left
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("nav_settings").performClick()
         compose.mainClock.advanceTimeBy(144)
@@ -53,6 +57,14 @@ class DiscoverAccessTest {
         compose.mainClock.advanceTimeBy(400)
         val end = indicator.fetchSemanticsNode().boundsInRoot.left
         assertTrue("The pill should move before reaching Settings", start < during && during < end)
+        compose.onNodeWithTag("nav_settings").assertIsSelected()
+        compose.onNodeWithTag("nav_custom_app").performClick()
+        compose.mainClock.advanceTimeBy(144)
+        val onReturn = indicator.fetchSemanticsNode().boundsInRoot.left
+        compose.mainClock.advanceTimeBy(400)
+        val middle = indicator.fetchSemanticsNode().boundsInRoot.left
+        assertTrue("The same pill moves back to Discover", middle < onReturn && onReturn < end && start < middle)
+        compose.onNodeWithTag("nav_custom_app").assertIsSelected()
     }
 
     @Test fun freshSettingsRequireASavedTmdbCredential() {

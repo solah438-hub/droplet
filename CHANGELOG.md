@@ -3,6 +3,14 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.17 preview - 2026-12-14 — Vaavu Patch 17
+
+- Added a private Tailscale route in Droplet PC and Android. Reuses existing pairings and transfer permissions.
+- Added a copyable Tailscale HTTPS address in Windows Mobile pairing and a connection test in Android Desktop handoff.
+- Restores the private listener when the Tailscale adapter becomes available after a restart.
+- Fixed the Android navigation highlight so a single pill slides between Torrents, Discover, and Settings.
+- Redesigned Windows setup and the in-app updater with Living Theme colors and clear download, verification, and installation states.
+
 ## 1.11.16 Android preview - 2026-12-14 — Vaavu Patch 16
 
 - Replaced the Android bottom navigation with an animated dock that keeps the Discover and app shortcut actions and the download badge.

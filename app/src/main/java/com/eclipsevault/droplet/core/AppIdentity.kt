@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 16"
+    const val VERSION_CODENAME = "Vaavu Patch 17"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,15 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.16", versionCode = 41, releaseDate = "2026-12-14", codename = "Vaavu Patch 16", isCurrent = true,
+            versionName = "1.11.17", versionCode = 42, releaseDate = "2026-12-14", codename = "Vaavu Patch 17", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Connect to a paired PC over your existing private Tailscale network.",
+                "Test the saved Tailscale address and control PC transfers over mobile data.",
+                "Slide the bottom navigation highlight between selected tabs."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.16", versionCode = 41, releaseDate = "2026-12-14", codename = "Vaavu Patch 16", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Rebuilt the animated navigation dock with a sliding marker and animated icons.",
                 "Compressed the APK’s native libraries while retaining all supported architectures."

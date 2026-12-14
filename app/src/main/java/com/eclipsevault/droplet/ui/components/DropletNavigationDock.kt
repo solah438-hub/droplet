@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -38,20 +41,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.eclipsevault.droplet.R
 import com.eclipsevault.droplet.ui.icons.DropletIcon
 import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.icons.LucideIcon
 import com.eclipsevault.droplet.ui.theme.DropletThemeTokens
+import kotlin.math.roundToInt
 
 @Composable
 fun DropletNavigationDock(
@@ -75,9 +78,10 @@ fun DropletNavigationDock(
         isTorrentsSelected -> 0
         else -> -1
     }
-    val position = animateFloatAsState(selected.coerceAtLeast(0).toFloat(),
-        tween(310, easing = FastOutSlowInEasing), label = "dock_marker_position")
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    var lastSelected by remember { mutableIntStateOf(selected.coerceAtLeast(0)) }
+    SideEffect { if (selected >= 0) lastSelected = selected }
+    val position = animateFloatAsState((if (selected >= 0) selected else lastSelected).toFloat(),
+        tween(320, easing = FastOutSlowInEasing), label = "dock_selection_position")
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center) {
         Surface(
@@ -89,17 +93,15 @@ fun DropletNavigationDock(
         ) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                 val slotWidth = maxWidth / slots
-                if (selected >= 0) {
-                    Box(Modifier.matchParentSize().padding(bottom = 4.dp)) {
-                        Box(Modifier.align(Alignment.BottomStart).width(24.dp).height(3.dp)
-                            .graphicsLayer {
-                                val slot = slotWidth.toPx()
-                                val index = position.value.coerceIn(0f, (slots - 1).toFloat())
-                                translationX = direction * (index * slot + (slot - size.width) / 2)
-                            }
-                            .background(colors.primary, CircleShape)
-                            .testTag("nav_indicator"))
-                    }
+                Box(Modifier.matchParentSize().padding(vertical = 4.dp)) {
+                    Box(Modifier.align(Alignment.CenterStart)
+                        .offset {
+                            val index = position.value.coerceIn(0f, (slots - 1).toFloat())
+                            IntOffset((index * slotWidth.toPx() + 2.dp.toPx()).roundToInt(), 0)
+                        }
+                        .width((slotWidth - 4.dp).coerceAtLeast(0.dp)).fillMaxHeight()
+                        .background(colors.primaryContainer, RoundedCornerShape(19.dp))
+                        .testTag("nav_indicator"))
                 }
                 Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                     DockItem(stringResource(R.string.nav_torrents), DropletIcons.Download,
@@ -134,10 +136,8 @@ private fun DockItem(
     var tap by remember { mutableIntStateOf(0) }
     val scale = animateFloatAsState(if (pressed) .86f else 1f,
         tween(if (pressed) 90 else 210, easing = FastOutSlowInEasing), label = "dock_icon_press")
-    val tint by animateColorAsState(if (selected) colors.primary else colors.onSurfaceVariant,
+    val tint by animateColorAsState(if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
         tween(190), label = "dock_icon_tint")
-    val halo by animateColorAsState(colors.primary.copy(alpha = if (selected) .13f else 0f),
-        tween(230), label = "dock_icon_halo")
     val activate = { tap++; onClick() }
     val gesture = if (onLongClick == null) {
         Modifier.selectable(selected, interactions, indication = null, role = Role.Tab, onClick = activate)
@@ -155,7 +155,7 @@ private fun DockItem(
         Box(Modifier.width(46.dp).height(29.dp).graphicsLayer {
             scaleX = scale.value
             scaleY = scale.value
-        }.background(halo, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        }, contentAlignment = Alignment.Center) {
             DropletIcon(icon, contentDescription = null, modifier = Modifier.size(21.dp),
                 tint = tint, tapSignal = tap, tapDurationMillis = 280)
             if (showBadge) {

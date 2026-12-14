@@ -594,6 +594,7 @@ private fun DropletAppShell(
         val useNavRail = maxWidth >= 600.dp
         val useWideDetailLayout = maxWidth >= 840.dp
 
+        Box(modifier = Modifier.fillMaxSize()) {
         LivingThemeHost(settings.livingAppearance,
             wallpaperVisible = !showSplash,
             surfacesVisible = !showSplash && activeMoreInfoMedia == null && (isTopLevel || currentDest?.hasRoute<TorrentDetailRoute>() == true),
@@ -1025,7 +1026,10 @@ private fun DropletAppShell(
                 )
             }
 
-            // Floating transparent-backed pill navigation bar on compact top-level screens
+        }
+        }
+
+            // Keep the dock outside the theme host so its selection survives backdrop changes.
             AnimatedVisibility(
                 visible = !useNavRail && isTopLevel,
                 enter = slideInVertically(tween(155)) { it / 6 } + fadeIn(tween(130)),
@@ -1062,7 +1066,6 @@ private fun DropletAppShell(
                 )
             }
         }
-    }
     }
 
     pendingMagnet?.let { initial ->

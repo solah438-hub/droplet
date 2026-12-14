@@ -469,13 +469,20 @@ function openLivingPicker() {
     dismiss(); drawSettings(); notice(scene+' applied');
   },event.currentTarget);
 }
+function updateBanner(version,message) {
+  const logo=$('.brand img');
+  return '<div class="update-banner">'+(logo ? '<img src="'+e(logo.src)+'" alt="">' : '')+
+    '<div><strong>Version '+e(version)+'</strong><p>'+e(message)+'</p></div></div>';
+}
 async function checkUpdates(_value,control) {
   return perform(async()=>{
     const release=await api('updates');
     if (!release) { notice('You have the latest Windows version.'); return; }
-    const body=dialog('Droplet '+release.version,
-      '<p class="muted">The installer will be verified against the GitHub release before it opens.</p><pre class="muted" style="white-space:pre-wrap">'+
-      e(release.notes || '')+'</pre><div class="actions">'+btn('Download and install','getUpdate','primary','queue',release.version)+'</div>');
+    const body=dialog('Droplet PC update',
+      updateBanner(release.version,'Keep your transfers, settings, and paired devices.')+
+      (release.notes ? '<details class="update-notes"><summary>Release notes</summary><pre>'+e(release.notes)+'</pre></details>' : '')+
+      '<footer>'+btn('Later','closeDialog','ghost')+btn('Download and install','getUpdate','primary','queue',release.version)+'</footer>');
+    body.closest('.dialog').classList.add('update-dialog');
     body.dataset.version=release.version;
   },control);
 }
@@ -598,10 +605,13 @@ Object.assign(actionHandlers,{
   },
   checkUpdates,
   getUpdate:(version,control)=>perform(async()=>{
-    const body=dialog('Updating Droplet',
+    const body=dialog('Updating Droplet PC',
+      updateBanner(version,'Droplet PC will close when the installer is ready.')+
+      '<ol class="update-steps" aria-label="Update stages"><li aria-current="step">Download</li><li>Verify</li><li>Open setup</li></ol>'+
       '<p id="update-phase" role="status" class="muted">Connecting to GitHub…</p>'+
-      '<div class="progress update-progress indeterminate" role="progressbar" aria-label="Installer download"><i></i></div>'+
-      '<p id="update-bytes" class="mono small muted"></p><p class="muted small">The installer opens after verification. Your Droplet settings stay in your Windows profile.</p>');
+      '<div class="progress update-progress indeterminate" role="progressbar" aria-label="Installer download" aria-valuemin="0" aria-valuemax="100"><i></i></div>'+
+      '<p id="update-bytes" class="mono small muted"></p>');
+    body.closest('.dialog').classList.add('update-dialog');
     let complete=false;
     async function monitor() {
       if (complete || !body.isConnected) return;
@@ -611,6 +621,11 @@ Object.assign(actionHandlers,{
         const labels={idle:'Connecting to GitHub…',connecting:'Connecting to GitHub…',downloading:'Downloading from GitHub…',
           verifying:'Verifying the installer…',installing:'Opening the installer…'};
         $('#update-phase',body).textContent=labels[progress.phase] || 'Updating…';
+        const current=progress.phase==='installing' ? 2 : progress.phase==='verifying' ? 1 : 0;
+        body.querySelectorAll('.update-steps li').forEach((step,index)=>{
+          if(index===current) step.setAttribute('aria-current','step'); else step.removeAttribute('aria-current');
+          step.classList.toggle('finished',index<current);
+        });
         const node=$('.update-progress',body);
         node.classList.toggle('indeterminate',!progress.total);
         node.classList.toggle('moving',progress.phase==='downloading');
@@ -626,8 +641,15 @@ Object.assign(actionHandlers,{
     monitor();
     try { await api('updateApply',{version}); }
     catch(error) {
-      if(body.isConnected) body.innerHTML='<p class="semantic-error">'+e(error.message)+'</p>'+
-        '<div class="actions">'+btn('Try again','getUpdate','primary','refresh',version)+'</div>';
+      if(body.isConnected) {
+        const phase=$('#update-phase',body);
+        phase.classList.add('semantic-error');
+        phase.textContent=error.message;
+        $('.update-progress',body).hidden=true;
+        $('#update-bytes',body).hidden=true;
+        body.insertAdjacentHTML('beforeend','<footer>'+btn('Close','closeDialog','ghost')+
+          btn('Try again','getUpdate','primary','refresh',version)+'</footer>');
+      }
       else throw error;
     } finally { complete=true; }
   },control)

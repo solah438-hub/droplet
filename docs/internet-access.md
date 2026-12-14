@@ -14,7 +14,7 @@ Quit Droplet PC before opening the installer. The themed installer pauses a runn
 
 ## Connect through your private Tailscale network
 
-If you already use Tailscale for Jellyfin on this PC, use that same tailnet. Droplet PC listens on its Tailscale IPv4 address, and Droplet Android verifies the PC's existing certificate and uses the same paired-device permissions. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
+Update both apps to 1.11.17 or later. If you already use Tailscale for Jellyfin on this PC, use that same tailnet. Droplet PC listens on its Tailscale IPv4 address, and Droplet Android verifies the PC's existing certificate and uses the same paired-device permissions. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
 
 1. Connect both devices to the same tailnet and pair Droplet on Wi-Fi once.
 2. In Droplet PC, open **Mobile pairing → Use Tailscale**. Select **Allow Tailscale in Windows Firewall** if Windows blocks the connection. The rule is scoped to the Droplet program and Tailscale IPv4 range on TCP **46328**.

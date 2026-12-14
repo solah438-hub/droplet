@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
@@ -154,14 +155,20 @@ internal static class DropletInstaller
 internal sealed class SetupWindow : Form
 {
     private readonly Label status;
+    private readonly Label phase;
     private readonly Button apply;
+    private readonly Button cancel;
     private readonly CheckBox startAfter;
-    private readonly ProgressBar progress;
+    private readonly SetupProgress progress;
+    private readonly LivingBackdrop backdrop;
+    private readonly bool darkCaption;
+    private readonly string operation;
     private bool working;
     private bool completed;
 
     internal SetupWindow(bool updating)
     {
+        operation = updating ? "Update" : "Install";
         Text = "Droplet PC " + (updating ? "Update" : "Setup");
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(typeof(SetupWindow).Assembly.Location) ?? SystemIcons.Application;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -169,40 +176,83 @@ internal sealed class SetupWindow : Form
         MinimizeBox = false;
         MaximizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(524, 348);
+        ClientSize = new Size(548, 412);
         Font = new Font("Segoe UI", 10);
         bool light;
-        Color accent = ReadAccent(out light);
-        Color surface = light ? Color.FromArgb(248, 251, 255) : Color.FromArgb(17, 28, 43);
-        Color foreground = light ? Color.FromArgb(16, 37, 54) : Color.FromArgb(238, 245, 255);
-        Color secondary = light ? Color.FromArgb(60, 86, 110) : Color.FromArgb(169, 185, 204);
+        bool motion;
+        Color accent = ReadAccent(out light, out motion);
+        bool highContrast = SystemInformation.HighContrast;
+        darkCaption = !light && !highContrast;
+        Color surface = highContrast ? SystemColors.Window : Blend(
+            light ? Color.FromArgb(249, 249, 253) : Color.FromArgb(17, 19, 29), accent, .045f);
+        Color panel = highContrast ? SystemColors.Window : Blend(surface, accent, .08f);
+        Color foreground = highContrast ? SystemColors.WindowText : light ? Color.FromArgb(22, 27, 42) : Color.FromArgb(245, 241, 253);
+        Color secondary = highContrast ? SystemColors.WindowText : light ? Color.FromArgb(72, 78, 97) : Color.FromArgb(194, 188, 209);
+        Color onAccent = highContrast ? SystemColors.HighlightText : light ? Color.White : Color.FromArgb(22, 25, 40);
+        if (highContrast) accent = SystemColors.Highlight;
         BackColor = surface;
         ForeColor = foreground;
 
-        var header = new Banner(accent, surface, light) { Bounds = new Rectangle(0, 0, 524, 124) };
-        var image = new PictureBox { Bounds = new Rectangle(24, 28, 52, 52), SizeMode = PictureBoxSizeMode.CenterImage,
-            Image = new Icon(Icon, 44, 44).ToBitmap(), BackColor = Color.Transparent };
-        var title = new Label { Text = "Droplet PC", Font = new Font("Segoe UI Semibold", 25),
-            Bounds = new Rectangle(88, 23, 395, 45), BackColor = Color.Transparent };
+        backdrop = new LivingBackdrop(accent, surface, highContrast, motion) { Dock = DockStyle.Fill };
+        var image = new PictureBox { Bounds = new Rectangle(26, 32, 54, 54), SizeMode = PictureBoxSizeMode.CenterImage,
+            BackColor = Color.Transparent };
+        using (var appIcon = new Icon(Icon, 48, 48)) image.Image = appIcon.ToBitmap();
+        var title = new Label { Text = updating ? "Update Droplet PC" : "Install Droplet PC",
+            Font = new Font("Segoe UI Semibold", 24), Bounds = new Rectangle(92, 27, 428, 47),
+            ForeColor = foreground, BackColor = Color.Transparent };
         var version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
-        var subtitle = new Label { Text = (updating ? "Update" : "Windows setup") + "  ·  " + version,
-            Bounds = new Rectangle(90, 73, 395, 24), ForeColor = secondary, BackColor = Color.Transparent };
-        header.Controls.AddRange(new Control[] { image, title, subtitle });
-        status = new Label { Bounds = new Rectangle(24, 149, 476, 58), ForeColor = secondary,
-            Text = updating ? "Update Droplet PC and keep your transfers, settings, and paired devices." :
-                "Install Droplet PC for torrent transfers and phone pairing on this computer." };
-        startAfter = new CheckBox { Bounds = new Rectangle(22, 220, 469, 28), Checked = true,
-            Text = updating ? "Start after Update" : "Start after Install" };
-        progress = new ProgressBar { Bounds = new Rectangle(24, 253, 476, 5), Style = ProgressBarStyle.Marquee,
-            MarqueeAnimationSpeed = 30, Visible = false };
-        apply = new Button { Bounds = new Rectangle(366, 277, 134, 45), Text = updating ? "Update" : "Install",
-            FlatStyle = FlatStyle.Flat, BackColor = accent, ForeColor = light ? Color.White : Color.FromArgb(8, 32, 44),
-            Font = new Font("Segoe UI Semibold", 10), UseVisualStyleBackColor = false };
-        apply.FlatAppearance.BorderSize = 0;
+        var subtitle = new Label { Text = "Version " + version,
+            Bounds = new Rectangle(95, 79, 240, 25), ForeColor = secondary, BackColor = Color.Transparent };
+        var details = new Panel { Bounds = new Rectangle(24, 146, 500, 126), BackColor = panel };
+        phase = new Label { Bounds = new Rectangle(15, 13, 470, 25), ForeColor = foreground,
+            Font = new Font("Segoe UI Semibold", 11), Text = "Ready to " + operation.ToLowerInvariant() };
+        status = new Label { Bounds = new Rectangle(15, 44, 470, 48), ForeColor = secondary,
+            Text = updating ? "Your transfers, settings, and paired phones will be kept." :
+                "Manage torrent transfers and connect them to Droplet on your phone." };
+        progress = new SetupProgress(accent, Blend(panel, foreground, .18f), motion && !highContrast) {
+            Bounds = new Rectangle(17, 104, 466, 7) };
+        details.Controls.AddRange(new Control[] { phase, status, progress });
+        startAfter = new CheckBox { Bounds = new Rectangle(27, 288, 490, 31), Checked = true,
+            Text = updating ? "Start after Update" : "Start after Install", ForeColor = foreground, BackColor = Color.Transparent };
+        cancel = ActionButton("Cancel", panel, foreground, new Rectangle(244, 345, 128, 43));
+        cancel.DialogResult = DialogResult.Cancel;
+        apply = ActionButton(operation, accent, onAccent, new Rectangle(384, 345, 140, 43));
         apply.Click += RunSetup;
         AcceptButton = apply;
-        Controls.AddRange(new Control[] { header, status, startAfter, progress, apply });
+        CancelButton = cancel;
+        backdrop.Controls.AddRange(new Control[] { image, title, subtitle, details, startAfter, cancel, apply });
+        Controls.Add(backdrop);
+        Activated += delegate { backdrop.SetActive(true); };
+        Deactivate += delegate { backdrop.SetActive(false); };
         FormClosing += delegate(object sender, FormClosingEventArgs args) { args.Cancel = working; };
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (SystemInformation.HighContrast) return;
+        int dark = darkCaption ? 1 : 0;
+        try
+        {
+            if (DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)) != 0)
+                DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+    }
+
+    private static Button ActionButton(string label, Color background, Color foreground, Rectangle bounds)
+    {
+        var button = new Button { Text = label, Bounds = bounds, FlatStyle = FlatStyle.Flat,
+            BackColor = background, ForeColor = foreground, UseVisualStyleBackColor = false,
+            Font = new Font("Segoe UI Semibold", 10), TextAlign = ContentAlignment.MiddleCenter };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = Blend(background, foreground, .13f);
+        button.FlatAppearance.MouseDownBackColor = Blend(background, foreground, .2f);
+        return button;
     }
 
     private async void RunSetup(object sender, EventArgs args)
@@ -210,14 +260,17 @@ internal sealed class SetupWindow : Form
         if (completed) { Close(); return; }
         if (DropletInstaller.ClientOpen())
         {
+            phase.Text = "Droplet PC is still open";
             status.Text = "Quit Droplet PC from its system tray menu, then try again.";
             return;
         }
         working = true;
         apply.Enabled = false;
+        cancel.Enabled = false;
         startAfter.Enabled = false;
-        progress.Visible = true;
-        status.Text = "Applying the Windows Installer package. Approve the Windows prompt if it appears.";
+        progress.SetState(true, false);
+        phase.Text = DropletInstaller.Machine ? "Waiting for Windows approval" : "Starting " + operation.ToLowerInvariant();
+        status.Text = "Keep this window open while setup runs.";
         try
         {
             int code = await Task.Run(() =>
@@ -225,12 +278,23 @@ internal sealed class SetupWindow : Form
                 var info = new ProcessStartInfo(Application.ExecutablePath, "--apply");
                 info.UseShellExecute = true;
                 if (DropletInstaller.Machine) info.Verb = "runas";
-                using (var setup = Process.Start(info)) { setup.WaitForExit(); return setup.ExitCode; }
+                using (var setup = Process.Start(info))
+                {
+                    BeginInvoke((Action)delegate {
+                        if (!working) return;
+                        phase.Text = operation == "Update" ? "Updating Droplet PC" : "Installing Droplet PC";
+                        status.Text = "Windows is applying the package. Droplet will reopen if you selected that option.";
+                    });
+                    setup.WaitForExit();
+                    return setup.ExitCode;
+                }
             });
             if (code == 0 || code == 3010 || code == 4001)
             {
                 completed = true;
+                phase.Text = code == 3010 ? "Restart required" : operation + " complete";
                 apply.Text = "Done";
+                cancel.Visible = false;
                 status.Text = code == 3010 ? "Installation completed. Restart Windows to finish." :
                     code == 4001 ? "Installation completed. Start Droplet Remote Access in Windows Services if needed." :
                     "Droplet PC is ready.";
@@ -240,36 +304,54 @@ internal sealed class SetupWindow : Form
                     catch (Exception) { status.Text += " Open Droplet PC from Start."; }
                 }
             }
-            else status.Text = code == 32 ? "Quit Droplet PC from its system tray menu, then try again." :
-                "Windows Installer did not finish (code " + code + "). Try again.";
+            else
+            {
+                phase.Text = operation + " interrupted";
+                status.Text = code == 32 ? "Quit Droplet PC from its system tray menu, then try again." :
+                    "Windows Installer did not finish (code " + code + "). Try again.";
+            }
         }
         catch (System.ComponentModel.Win32Exception error)
         {
+            phase.Text = operation + " paused";
             status.Text = error.NativeErrorCode == 1223 ? "Setup was paused. Select " + apply.Text + " and approve the Windows prompt to continue." :
                 "Windows could not open the installer. " + error.Message;
         }
         catch (Exception error)
         {
+            phase.Text = operation + " interrupted";
             status.Text = "Setup could not finish. " + error.Message;
         }
         finally
         {
             working = false;
             apply.Enabled = true;
+            cancel.Enabled = !completed;
             startAfter.Enabled = !completed;
-            progress.Visible = false;
+            progress.SetState(false, completed);
         }
     }
 
-    private static Color ReadAccent(out bool light)
+    private static Color Blend(Color first, Color second, float fraction)
+    {
+        return Color.FromArgb(
+            (int)(first.R + (second.R - first.R) * fraction),
+            (int)(first.G + (second.G - first.G) * fraction),
+            (int)(first.B + (second.B - first.B) * fraction));
+    }
+
+    private static Color ReadAccent(out bool light, out bool motion)
     {
         light = false;
+        motion = SystemInformation.IsMenuAnimationEnabled;
         var dusk = Color.FromArgb(247, 205, 222);
         try
         {
             string text = File.ReadAllText(Path.Combine(DropletInstaller.Profile, "settings.json"));
             var settings = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(text);
             object theme, scene, living;
+            object savedMotion;
+            if (settings.TryGetValue("motion", out savedMotion) && Object.Equals(savedMotion, false)) motion = false;
             settings.TryGetValue("theme", out theme);
             light = (theme as string) == "Light" || (theme as string) == "System" &&
                 (int)Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
@@ -290,31 +372,113 @@ internal sealed class SetupWindow : Form
         catch (Exception) { light = false; return dusk; }
     }
 
-    private sealed class Banner : Panel
+    private sealed class LivingBackdrop : Panel
     {
         private readonly Color accent;
         private readonly Color surface;
-        private readonly bool light;
-        internal Banner(Color accent, Color surface, bool light)
+        private readonly bool highContrast;
+        private readonly Timer timer;
+        private int frame;
+
+        internal LivingBackdrop(Color accent, Color surface, bool highContrast, bool motion)
         {
             this.accent = accent;
             this.surface = surface;
-            this.light = light;
+            this.highContrast = highContrast;
             DoubleBuffered = true;
+            if (motion && !highContrast)
+            {
+                timer = new Timer { Interval = 40 };
+                timer.Tick += delegate
+                {
+                    frame = (frame + 1) % 250;
+                    Invalidate();
+                    foreach (Control child in Controls)
+                        if (child.BackColor == Color.Transparent) child.Invalidate();
+                };
+            }
         }
+
+        internal void SetActive(bool active)
+        {
+            if (timer != null) timer.Enabled = active;
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            var raised = light ? Color.FromArgb(230, 238, 248) : Color.FromArgb(36, 34, 61);
-            using (var gradient = new LinearGradientBrush(ClientRectangle, raised, surface, 12f))
+            if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+            var raised = highContrast ? surface : Blend(surface, accent, .16f);
+            using (var gradient = new LinearGradientBrush(ClientRectangle, raised, surface, 62f))
                 e.Graphics.FillRectangle(gradient, ClientRectangle);
+            if (highContrast) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var brush = new SolidBrush(Color.FromArgb(25, accent)))
+            float wave = (float)Math.Sin(frame * Math.PI / 125);
+            float width = ClientSize.Width;
+            float height = ClientSize.Height;
+            for (int i = 0; i < 6; i++)
             {
-                e.Graphics.FillEllipse(brush, 354, -84, 260, 236);
-                e.Graphics.FillEllipse(brush, 424, -46, 184, 172);
+                float step = height * .055f * i;
+                using (var line = new Pen(Color.FromArgb(34 - i * 4, accent), 2))
+                    e.Graphics.DrawBezier(line, -width * .1f, height * .92f + step,
+                        width * (.49f + wave * .12f), height * (-.25f + wave * .10f) + step,
+                        width * (.65f - wave * .1f), height * (.78f - wave * .14f) + step,
+                        width * 1.10f, -height * .19f + step);
             }
-            using (var border = new Pen(Color.FromArgb(70, accent)))
-                e.Graphics.DrawLine(border, 0, Height - 1, Width, Height - 1);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && timer != null) timer.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class SetupProgress : Control
+    {
+        private readonly Color accent;
+        private readonly Color track;
+        private readonly Timer timer;
+        private int frame;
+        private bool working;
+        private bool complete;
+
+        internal SetupProgress(Color accent, Color track, bool motion)
+        {
+            this.accent = accent;
+            this.track = track;
+            AccessibleName = "Installation progress";
+            AccessibleRole = AccessibleRole.ProgressBar;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            if (motion)
+            {
+                timer = new Timer { Interval = 32 };
+                timer.Tick += delegate { frame = (frame + 1) % 50; Invalidate(); };
+            }
+        }
+
+        internal void SetState(bool installing, bool completed)
+        {
+            working = installing;
+            complete = completed;
+            if (timer != null) timer.Enabled = working;
+            AccessibleDescription = complete ? "Complete" : working ? "In progress" : "Ready";
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            using (var background = new SolidBrush(track)) e.Graphics.FillRectangle(background, ClientRectangle);
+            if (!working && !complete) return;
+            var segment = Width * .31f;
+            float start = complete ? 0 : timer == null ? (Width - segment) / 2f : (Width + segment) * frame / 49f - segment;
+            using (var fill = new SolidBrush(accent))
+                e.Graphics.FillRectangle(fill, start, 0, complete ? Width : segment, Height);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && timer != null) timer.Dispose();
+            base.Dispose(disposing);
         }
     }
 }
