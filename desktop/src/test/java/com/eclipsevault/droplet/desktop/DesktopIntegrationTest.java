@@ -29,6 +29,16 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 public final class DesktopIntegrationTest {
+    @Test public void windowSnapUsesTheSelectedMonitorsWorkArea() {
+        var screen = new javafx.geometry.Rectangle2D(-1920, 0, 1920, 1080);
+        var work = new javafx.geometry.Rectangle2D(-1920, 32, 1920, 1008);
+        assertEquals(new javafx.geometry.Rectangle2D(-1920, 32, 960, 1008),
+            DesktopTitleBar.snapTarget(screen, work, -1919, 300));
+        assertEquals(new javafx.geometry.Rectangle2D(-960, 32, 960, 1008),
+            DesktopTitleBar.snapTarget(screen, work, -1, 300));
+        assertEquals(work, DesktopTitleBar.snapTarget(screen, work, -1100, 2));
+        assertNull(DesktopTitleBar.snapTarget(screen, work, -1100, 300));
+    }
     @Rule public TemporaryFolder files = new TemporaryFolder();
 
     @BeforeClass public static void loadEngine() throws IOException {
@@ -125,10 +135,13 @@ public final class DesktopIntegrationTest {
                 var queue = ((com.google.gson.JsonElement) desktop.command("queue", new JsonObject())).getAsJsonArray();
                 assertEquals(hash, queue.get(0).getAsJsonObject().get("id").getAsString());
                 assertEquals(200, tailnet.call("jobs", token, request).code);
-                var receipts = ((com.google.gson.JsonElement) desktop.command("handoffReceipts", new JsonObject())).getAsJsonArray();
+                var activity = remoteQueueActivity(desktop);
+                assertEquals(1L, activity.get("revision").getAsLong());
+                var receipts = activity.getAsJsonArray("receipts");
                 assertEquals(1, receipts.size());
                 assertEquals("Test phone", receipts.get(0).getAsJsonObject().get("device").getAsString());
-                assertTrue(((com.google.gson.JsonElement) desktop.command("handoffReceipts", new JsonObject())).getAsJsonArray().isEmpty());
+                assertEquals(hash, receipts.get(0).getAsJsonObject().get("id").getAsString());
+                assertTrue(remoteQueueActivity(desktop).getAsJsonArray("receipts").isEmpty());
                 var codeInput = new JsonObject();
                 codeInput.addProperty("name", "Second phone");
                 var generated = ((com.google.gson.JsonElement) desktop.command("pairTailnetQr", codeInput)).getAsJsonObject();
@@ -140,8 +153,38 @@ public final class DesktopIntegrationTest {
                 var secondQueue = tailnet.call("jobs", credentials[2], null);
                 assertEquals(200, secondQueue.code);
                 assertTrue(secondQueue.json.getAsJsonArray("jobs").isEmpty());
+                String action = "jobs/" + hash + "/action";
+                assertEquals(404, tailnet.call(action, credentials[2], object(Map.of("action", "resume"))).code);
+                assertEquals(1L, remoteQueueActivity(desktop).get("revision").getAsLong());
+
+                assertEquals(200, tailnet.call(action, token, object(Map.of("action", "resume"))).code);
+                assertEquals(2L, remoteQueueActivity(desktop).get("revision").getAsLong());
+                queue = desktopQueue(desktop);
+                assertNotEquals("Paused", queue.get(0).getAsJsonObject().get("state").getAsString());
+                assertEquals(200, tailnet.call(action, token, object(Map.of("action", "pause"))).code);
+                var paused = remoteQueueActivity(desktop);
+                assertEquals(3L, paused.get("revision").getAsLong());
+                assertEquals(activity.get("epoch"), paused.get("epoch"));
+                assertTrue(paused.getAsJsonArray("receipts").isEmpty());
+                assertEquals("Paused", desktopQueue(desktop).get(0).getAsJsonObject().get("state").getAsString());
+
+                assertEquals(200, tailnet.call(action, token, object(Map.of("action", "stop"))).code);
+                assertEquals(4L, remoteQueueActivity(desktop).get("revision").getAsLong());
+                assertTrue(desktopQueue(desktop).isEmpty());
+                assertEquals(200, tailnet.call("jobs", token, request).code);
+                assertEquals(200, tailnet.call(action, token, object(Map.of("action", "remove-with-files"))).code);
+                assertEquals(6L, remoteQueueActivity(desktop).get("revision").getAsLong());
+                assertTrue(desktopQueue(desktop).isEmpty());
             }
         }
+    }
+
+    private static JsonObject remoteQueueActivity(DesktopServiceBridge.Client desktop) throws Exception {
+        return ((com.google.gson.JsonElement) desktop.command("remoteQueueActivity", new JsonObject())).getAsJsonObject();
+    }
+
+    private static com.google.gson.JsonArray desktopQueue(DesktopServiceBridge.Client desktop) throws Exception {
+        return ((com.google.gson.JsonElement) desktop.command("queue", new JsonObject())).getAsJsonArray();
     }
 
     @Test public void phonesReceiveIndependentCredentialsAndCanSendOnePersistentJob() throws Exception {

@@ -628,7 +628,7 @@ Object.assign(actionHandlers,{
     const path=await api('picker',{kind:'backup'});
     if(path)promptForm('Restore Droplet backup',input('destination','Optional replacement download folder')+
       btn('Choose folder','pickDestination','ghost','storage'),'Restore',async values=>{
-      ui.jobs=await api('restore',{path,destination:values.destination});applyPreferences(await api('state'));navigate('transfers',{},true);
+      setTransferQueue(await api('restore',{path,destination:values.destination}));applyPreferences(await api('state'));navigate('transfers',{},true);
       notice('Backup restored');
     },'Restored torrents will be queued paused.');
   },

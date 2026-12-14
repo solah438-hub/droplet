@@ -51,6 +51,7 @@ final class MobilePairing implements AutoCloseable {
     private final TransferEngine engine;
     private final Path data;
     private final BiConsumer<String, TransferEngine.Job> received;
+    private final Runnable controlled;
     private final SecureRandom random = new SecureRandom();
     private HttpsServer server;
     private ExecutorService workers;
@@ -70,13 +71,14 @@ final class MobilePairing implements AutoCloseable {
     record Adapter(String ip, String label) {}
 
     MobilePairing(Path data, TransferEngine engine) throws IOException {
-        this(data, engine, (device, job) -> {});
+        this(data, engine, (device, job) -> {}, () -> {});
     }
 
-    MobilePairing(Path data, TransferEngine engine, BiConsumer<String, TransferEngine.Job> received) throws IOException {
+    MobilePairing(Path data, TransferEngine engine, BiConsumer<String, TransferEngine.Job> received, Runnable controlled) throws IOException {
         this.data = data;
         this.engine = engine;
         this.received = received;
+        this.controlled = controlled;
         for (Device device : DesktopFiles.read(data.resolve("paired-devices.json"), Device[].class, new Device[0])) {
             devices.put(device.id, device);
         }
@@ -505,6 +507,7 @@ final class MobilePairing implements AutoCloseable {
             Device device = requireDevice(deviceId);
             accessible = engine.controlForDevice(jobId, device.id, device.fullQueue, action);
         }
+        if (accessible) controlled.run();
         respond(exchange, accessible ? 200 : 404, accessible ? Map.of("ok", true) : Map.of("error", "Transfer is unavailable"));
     }
 

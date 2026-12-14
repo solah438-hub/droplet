@@ -753,9 +753,13 @@ final class TransferEngine implements AutoCloseable {
         session.swig().set_ip_filter(filter);
     }
 
-    synchronized String diagnostics() {
-        return "Listening: " + session.listenEndpoints() + "\nExternal IP: " + session.externalAddress() +
-            "\nDHT nodes: " + session.dhtNodes() + "\nRule: " + text(pauseReason, "None");
+    record TransferHealth(int port, String endpoints, String externalAddress, long dhtNodes, String rule, Job job) {}
+
+    synchronized TransferHealth transferHealth(String id) {
+        var item = transfers.get(id);
+        return new TransferHealth(listenPort(), String.valueOf(session.listenEndpoints()),
+            Objects.toString(session.externalAddress(), ""), session.dhtNodes(), text(pauseReason, ""),
+            item == null ? null : snapshot(item));
     }
 
     synchronized long traffic() { return session.totalDownload() + session.totalUpload(); }

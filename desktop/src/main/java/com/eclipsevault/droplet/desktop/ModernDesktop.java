@@ -169,10 +169,15 @@ public final class ModernDesktop {
                 var tick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(Duration.seconds(4), event -> {
                     if (session.idleExit() && !window.isShowing()) shutdown();
                     else if (tray != null) tray.setToolTip(session.trayText());
-                    if (capture == null && !closing) checkHandoffReceipts();
                 }));
                 tick.setCycleCount(javafx.animation.Animation.INDEFINITE);
                 tick.play();
+                if (capture == null) {
+                    var remoteTick = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
+                        Duration.seconds(1), event -> { if (ready && !closing) checkRemoteQueue(); }));
+                    remoteTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+                    remoteTick.play();
+                }
             } catch (Throwable failure) {
                 var alert = new Alert(Alert.AlertType.ERROR, TransferEngine.friendly(failure));
                 alert.setTitle("Droplet could not start");
@@ -195,7 +200,7 @@ public final class ModernDesktop {
         }
 
         private void fitCurrentWindow() {
-            if (capture != null || window.isMaximized()) return;
+            if (capture != null || titleBar.isPlaced()) return;
             double x = window.getX(), y = window.getY(), width = window.getWidth(), height = window.getHeight();
             var screen = Screen.getScreensForRectangle(x + width / 2, y + height / 2, 1, 1)
                 .stream().findFirst().orElse(Screen.getPrimary());
@@ -492,28 +497,42 @@ public final class ModernDesktop {
             if (tray != null) tray.displayMessage(title, body, TrayIcon.MessageType.INFO);
         }
 
-        private final java.util.concurrent.atomic.AtomicBoolean checkingReceipts = new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicBoolean checkingRemoteQueue = new java.util.concurrent.atomic.AtomicBoolean();
+        private String remoteQueueEpoch;
+        private long remoteQueueRevision = -1;
 
-        private void checkHandoffReceipts() {
-            if (!checkingReceipts.compareAndSet(false, true)) return;
+        private void checkRemoteQueue() {
+            if (!checkingRemoteQueue.compareAndSet(false, true)) return;
             workers.execute(() -> {
                 try {
-                    var response = session.command("handoffReceipts", new JsonObject());
-                    var receipts = DesktopFiles.JSON.fromJson(DesktopFiles.JSON.toJsonTree(response),
-                        DesktopSession.HandoffReceipt[].class);
-                    if (receipts.length == 0) return;
-                    var first = receipts[0];
-                    String message = receipts.length == 1 ? first.name() + " · " + first.device() :
-                        receipts.length + " torrents added to the queue";
-                    Platform.runLater(() -> {
-                        if (closing) return;
-                        showNotification("Torrent received from phone", message);
-                        if (page != null) page.call("dropletHandoffReceived", message);
-                    });
+                    var response = session.command("remoteQueueActivity", new JsonObject());
+                    var activity = DesktopFiles.JSON.fromJson(DesktopFiles.JSON.toJsonTree(response),
+                        DesktopSession.RemoteQueueActivity.class);
+                    Platform.runLater(() -> applyRemoteQueueActivity(activity));
                 } catch (Exception unavailable) {
                     // The next poll can reconnect to the Windows service.
-                } finally { checkingReceipts.set(false); }
+                } finally { checkingRemoteQueue.set(false); }
             });
+        }
+
+        private void applyRemoteQueueActivity(DesktopSession.RemoteQueueActivity activity) {
+            if (closing || page == null || activity == null) return;
+            var receipts = activity.receipts();
+            boolean changed = !Objects.equals(remoteQueueEpoch, activity.epoch()) || remoteQueueRevision != activity.revision();
+            if (!changed && receipts.isEmpty()) return;
+            remoteQueueEpoch = activity.epoch();
+            remoteQueueRevision = activity.revision();
+            String message = "", id = "";
+            if (receipts.size() == 1) {
+                var first = receipts.getFirst();
+                message = first.name() + " · " + first.device();
+                id = first.id();
+            } else if (!receipts.isEmpty()) {
+                message = receipts.size() + " torrents added to the queue";
+            }
+            boolean showInApp = window.isShowing() && !window.isIconified() && window.isFocused();
+            page.call("dropletRemoteQueueChanged", showInApp ? message : "", id);
+            if (!showInApp && !message.isEmpty()) showNotification("Torrent received from phone", message);
         }
 
         private void capture() {

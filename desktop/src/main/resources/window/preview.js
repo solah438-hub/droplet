@@ -1,5 +1,6 @@
 const previewArt='https://image.tmdb.org/t/p/w342/Fixture.jpg';
 let previewTrailer='';
+let previewQueueRead=null;
 const previewTitles=[
   {kind:'movie',id:1,name:'Spring',year:'2019',poster:'',backdrop:'',synopsis:'A young shepherd discovers the guardians who keep the seasons in motion.'},
   {kind:'movie',id:2,name:'Sintel',year:'2010',poster:previewArt,backdrop:'',synopsis:'A young traveler searches for a lost companion.'},
@@ -9,7 +10,9 @@ const previewTitles=[
 ];
 function previewPayload(action,input) {
   switch(action) {
-    case 'queue': return ui.jobs;
+    case 'queue': return previewQueueRead ? previewQueueRead() : ui.jobs;
+    case 'health': return {port:6881,endpoints:'[127.0.0.1:6881]',externalAddress:'',dhtNodes:12,rule:'',
+      job:ui.jobs.find(row=>row.id===input.id)};
     case 'pairStatus': return {addresses:['192.168.1.20'],adapters:[{ip:'192.168.1.20',label:'Wi-Fi'}],
       active:true,preferred:'192.168.1.20',firewall:'allowed',devices:[],internetMode:'tailnet',internetPort:46328,
       tailnetEndpoint:'https://100.64.0.20:46328/',engineService:true};
@@ -32,7 +35,9 @@ function previewPayload(action,input) {
       {title:'Fedora Workstation 43 x86_64',magnet:'magnet:?xt=urn:btih:'+'a'.repeat(40),size:3610000000,seeds:275,peers:18,source:'Knaben'},
       {title:'Fedora Server 43 x86_64 DVD',magnet:'magnet:?xt=urn:btih:'+'b'.repeat(40),size:2780000000,seeds:151,peers:13,source:'Bitsearch'}
     ];
-    case 'inspect': return {name:'Fedora Workstation',files:[{index:0,path:'Fedora-workstation.iso',bytes:3610000000}]};
+    case 'inspect': return {name:'Fedora Workstation',files:Array.from({length:input.resolve?13:1},(_,index)=>({
+      index,path:index===0?'Fedora-workstation.iso':'Supporting file '+index,bytes:3610000000
+    }))};
   }
 }
 
@@ -73,7 +78,87 @@ async function runUiSmoke() {
     inspect.click();
     await settle('[data-priority]');
     if((await settle('.dialog h2')).textContent!=='Fedora Workstation')stop('Wrong preview');
+    const inspector=await settle('.inspect-dialog');
+    if(inspector.getBoundingClientRect().width<900 || inspector.scrollHeight>inspector.clientHeight+2)
+      stop('File inspector is narrow or scrolls');
+    const first=$('[data-index="0"]',inspector);
+    first.click();
+    $('[data-file-page="1"]',inspector).click();
+    if($('[data-index="0"]',inspector))stop('Next page did not replace the file rows');
+    $('[data-file-page="-1"]',inspector).click();
+    if($('[data-index="0"]',inspector).checked)stop('File choices did not survive pagination');
     dismiss();
+  });
+  await check('Phone queue changes replace stale reads and update the rendered PC queue',async()=>{
+    navigate('transfers',{},true);
+    const previous=ui.jobs.slice(), incoming={...previous[0],id:'phone-fixture',name:'Sent from test phone'};
+    let latest=[...previous,incoming], finishOlder, reads=0;
+    previewQueueRead=()=>++reads===1 ? new Promise(resolve=>{finishOlder=resolve;}) : latest;
+    try {
+      const pending=refreshTransferQueue();
+      const changed=window.dropletRemoteQueueChanged('Sent from test phone',incoming.id);
+      finishOlder(previous);
+      await pending;
+      await changed;
+      const select='[data-value="phone-fixture"]';
+      await settle(select+'.queue-item[data-state="Downloading"]');
+      await settle('.handoff-notice .button');
+      latest=[...previous,{...incoming,state:'Paused'}];
+      await window.dropletRemoteQueueChanged('','');
+      await settle(select+'.queue-item[data-state="Paused"]');
+      latest=[...previous,incoming];
+      await window.dropletRemoteQueueChanged('','');
+      await settle(select+'.queue-item[data-state="Downloading"]');
+      latest=previous;
+      await window.dropletRemoteQueueChanged('','');
+      if($(select))stop('Deleted PC transfer is still rendered');
+      if(reads!==5)stop('The invalidation did not flush the older queue read');
+    } finally {
+      previewQueueRead=null;
+      $('.handoff-notice')?.remove();
+      setTransferQueue(previous);
+    }
+  });
+  await check('Discover search keeps Movie and TV categories',async()=>{
+    for(const [mediaKind,category] of [['movie','Movies'],['tv','TV Shows']]){
+      navigate('search',{query:'Fedora',mediaKind},true);
+      const target=$('#search-results');
+      for(let i=0;i<30 && !target.querySelector('[data-action=searchDownload]');i++)
+        await new Promise(resolve=>setTimeout(resolve,30));
+      (await settle('[data-action=searchDownload]')).click();
+      if((await settle('.inspect-dialog [name=category]')).value!==category)stop('Missing category '+category);
+      dismiss();
+    }
+  });
+  await check('Transfer actions, health and context-menu deletion',async()=>{
+    navigate('transfers',{},true);
+    const row=await settle('#queue-rows .queue-item');
+    row.click();
+    transferMenu();
+    await settle('.quiet-dialog .action-items');
+    $('.action-switch [data-group="2"]').click();
+    await settle('.action-items [data-action=copyMagnet]');
+    dismiss();
+    actionHandlers.health();
+    await settle('.health-route.online');
+    await settle('.health-facts');
+    dismiss();
+    const bounds=row.getBoundingClientRect();
+    openContextMenu(row,bounds.left+10,bounds.top+10);
+    const menu=await settle('.context-menu');
+    const remove=Array.from(menu.querySelectorAll('button')).find(button=>button.textContent.trim()==='Delete torrent');
+    if(!remove)stop('Missing Delete torrent');
+    remove.click();
+    await settle('.compact-remove-dialog');
+    dismiss();
+  });
+  await check('First launch keeps folder actions and version separate',async()=>{
+    showFolderSetup();
+    const panel=await settle('.folder-setup');
+    if(panel.querySelectorAll('button').length!==2 || $('#engine-state').textContent!=='Ready')
+      stop('Folder setup or status is incomplete');
+    if(!(await settle('.version-pill')).textContent)stop('Version badge is missing');
+    navigate('transfers',{},true);
   });
   await check('Compact removal prompt and optional file deletion',async()=>{
     navigate('transfers',{},true);

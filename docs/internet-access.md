@@ -52,3 +52,7 @@ Funnel can make signaling reachable when router forwarding is unavailable. It us
 3. For startup before sign-in, use **Enable startup before sign-in** in Droplet PC. Restart Windows, leave it at the sign-in screen, and repeat the mobile-data test. The PC must remain powered on and online. If you use Tailscale, confirm unattended mode is enabled there too.
 
 To disable internet access, choose **Turn off internet access** in Droplet PC. If you configured port forwarding, remove the router rule. If you enabled Funnel, run `tailscale funnel --tcp=443 off` on the PC. Local pairing continues to use its own listener.
+
+## Maintainer note
+
+Keep phone-to-PC queue synchronization out of unrelated UI changes. Successful phone adds, pause/resume, and both removal commands signal the desktop through `remoteQueueActivity`. The Windows window then reads the authoritative `queue` through its shared refresh function. A receipt is shown only for a newly added torrent. Preserve the existing Android action names and file-deletion consent. Before changing this path, run the desktop handoff integration test and the rendered queue smoke check together.

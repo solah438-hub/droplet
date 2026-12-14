@@ -43,7 +43,10 @@ final class DesktopSession implements DesktopBackend {
     private volatile DesktopSettings settings;
     private volatile List<TransferEngine.Job> jobs = List.of();
     private final ArrayDeque<HandoffReceipt> handoffReceipts = new ArrayDeque<>();
-    record HandoffReceipt(String device, String name) {}
+    private final String queueEpoch = UUID.randomUUID().toString();
+    private long remoteQueueRevision;
+    record HandoffReceipt(String device, String name, String id) {}
+    record RemoteQueueActivity(String epoch, long revision, List<HandoffReceipt> receipts) {}
     private volatile boolean closed;
     private volatile boolean scheduled;
     private volatile boolean idleExit;
@@ -76,7 +79,7 @@ final class DesktopSession implements DesktopBackend {
         engine = new TransferEngine(data, settings);
         online = new DesktopOnline(data.resolve("media"));
         automation = new DesktopAutomation(data, engine, online);
-        pairing = new MobilePairing(data, engine, this::recordHandoff);
+        pairing = new MobilePairing(data, engine, this::recordHandoff, this::recordRemoteControl);
         media = new LocalMedia(online);
         applyFilter();
         snapshot();
@@ -161,16 +164,24 @@ final class DesktopSession implements DesktopBackend {
 
     private void recordHandoff(String device, TransferEngine.Job job) {
         synchronized (handoffReceipts) {
+            ++remoteQueueRevision;
             if (handoffReceipts.size() == 64) handoffReceipts.removeFirst();
-            handoffReceipts.addLast(new HandoffReceipt(device, job.name()));
+            handoffReceipts.addLast(new HandoffReceipt(device, job.name(), job.id()));
         }
     }
 
-    private List<HandoffReceipt> takeHandoffReceipts() {
+    private void recordRemoteControl() {
         synchronized (handoffReceipts) {
-            var receipts = List.copyOf(handoffReceipts);
+            ++remoteQueueRevision;
+        }
+    }
+
+    // Read the revision and receipts together so no accepted phone mutation loses its refresh signal.
+    private RemoteQueueActivity takeRemoteQueueActivity() {
+        synchronized (handoffReceipts) {
+            var activity = new RemoteQueueActivity(queueEpoch, remoteQueueRevision, List.copyOf(handoffReceipts));
             handoffReceipts.clear();
-            return receipts;
+            return activity;
         }
     }
 
@@ -184,7 +195,8 @@ final class DesktopSession implements DesktopBackend {
             case "savePreferences" -> { savePreferences(DesktopFiles.JSON.fromJson(request, DesktopSettings.class)); yield state(); }
             case "applyLivingTheme" -> { applyLivingTheme(s(request, "scene")); yield state(); }
             case "queue" -> engine.jobs();
-            case "handoffReceipts" -> takeHandoffReceipts();
+            case "handoffReceipts" -> takeRemoteQueueActivity().receipts();
+            case "remoteQueueActivity" -> takeRemoteQueueActivity();
             case "inspect" -> inspect(s(request, "source"), s(request, "name"), b(request, "resolve"));
             case "add" -> add(request);
             case "batchAdd" -> batchAdd(request);
@@ -203,7 +215,7 @@ final class DesktopSession implements DesktopBackend {
             case "peer" -> { engine.peer(id, s(request, "ip"), n(request, "port")); yield engine.peers(id); }
             case "ban" -> { ban(s(request, "ip")); yield true; }
             case "swarm" -> engine.mergePieces(id, s(request, "donor"));
-            case "health" -> engine.diagnostics();
+            case "health" -> engine.transferHealth(id);
             case "magnet" -> engine.magnet(id, true);
             case "magnetQr" -> qr(engine.magnet(id,true));
             case "exportTorrent" -> { saveNew(s(request, "path"), ".torrent", engine.export(id)); yield true; }

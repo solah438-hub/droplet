@@ -10,15 +10,19 @@ const bar = (amount, active = false) =>
 const metric = (name,value,arrow = '') => '<div class="metric"><label>' + e(name) +
   '</label><strong>' + (arrow ? '<em>' + e(arrow) + '</em>' : '') + e(value) + '</strong></div>';
 
+function queueCategories() {
+  return ['All categories',...new Set([...(ui.prefs.options.categories || []),
+    ...ui.jobs.map(item=>item.category).filter(Boolean)])];
+}
+
 function showTransfers() {
   top('Transfers','Monitor and manage the local queue',btn('Create torrent','createDialog','ghost','plus') +
     addTorrentButton());
   const filters = transferState.filters;
-  const categories = Array.from(new Set([...(ui.prefs.options.categories || []),...ui.jobs.map(item => item.category).filter(Boolean)]));
   page('<div id="transfer-metrics" class="stats"></div><div id="clipboard-banner"></div>' +
     '<div class="toolbar">' + fieldSearch('queue-query','Find a torrent',filters.query) +
     '<select id="queue-state" aria-label="Torrent state">' + options(['All states','Downloading','Seeding','Complete','Paused','Paused by rule','Queued','Checking','Fetching metadata','Error'],filters.state) +
-    '</select><select id="queue-category" aria-label="Category">' + options(['All categories',...categories],filters.category) +
+    '</select><select id="queue-category" aria-label="Category">' + options(queueCategories(),filters.category) +
     '</select>' + iconBtn('Pause all','pauseAll','pause') + iconBtn('Resume all','resumeAll','play') +
     '<span id="selection-tools"></span></div><div id="transfer-split" class="split no-inspector"><section class="panel queue-list ' +
     (ui.prefs.compact ? 'compact' : '') + '">' +
@@ -64,6 +68,11 @@ function updateQueue(refreshInspector = true) {
   const rows = $('#queue-rows');
   if (!rows) return;
   if (ui.selected && !job()) closeInspector();
+  const categoryControl=$('#queue-category'), categories=queueCategories();
+  if(categoryControl && categories.join('\0')!==Array.from(categoryControl.options,option=>option.value).join('\0')) {
+    if(!categories.includes(transferState.filters.category)) transferState.filters.category='All categories';
+    categoryControl.innerHTML=options(categories,transferState.filters.category);
+  }
   const active = ui.jobs.filter(item => item.state === 'Downloading' || item.state === 'Seeding').length;
   const totalDown = ui.jobs.reduce((acc,item) => acc + item.downloadBytesPerSecond,0);
   const totalUp = ui.jobs.reduce((acc,item) => acc + item.uploadBytesPerSecond,0);
@@ -79,14 +88,16 @@ function updateQueue(refreshInspector = true) {
   if(visible.length) renderQueueRows(rows,visible);
   else rows.innerHTML = empty(ui.jobs.length ? 'No matching torrents' : 'Your queue is empty',
       ui.jobs.length ? 'Try clearing a search or filter.' : 'Drop a .torrent file here or paste in a magnet link.',
-      'queue', ui.jobs.length ? btn('Clear filters','clearQueueFilters','ghost','refresh') : btn('Add torrent','addDialog','primary','plus'));
+      'queue', ui.jobs.length ? btn('Clear filters','clearQueueFilters','ghost','refresh') :
+        '<div class="empty-actions">'+btn('Add torrent','addDialog','primary','plus')+
+        '<button type="button" class="button ghost" data-route="search">'+icon('search')+'Search torrents</button></div>');
   queueMarkup($('#selection-tools'),ui.checked.size ? '<span class="muted small">' + qty(ui.checked.size) + ' selected</span> ' +
     btn('Pause','pauseSelected','ghost') + btn('Resume','resumeSelected','ghost') + btn('Remove','removeSelected','danger') : '');
   if (refreshInspector && job() && $('#inspector-title')) {
     queueText($('#inspector-title'),job().name);
     queueMarkup($('#inspector-summary'),badge(job().state) + ' · ' + percent(job().progress) + '% · ' + qty(job().peers) + ' peers');
     const plotArea=$('#speed-chart'), selectedId=ui.selected;
-    if (plotArea && !ui.demo) api('detail',{id:selectedId}).then(data=>{
+    if (plotArea && overlay.hidden && !ui.demo) api('detail',{id:selectedId}).then(data=>{
       if(plotArea.isConnected && ui.selected===selectedId) plot(plotArea,data.history || []);
     }).catch(()=>{});
   }
@@ -259,22 +270,87 @@ function fileTree(items) {
 const selectedIds = () => ui.checked.size ? Array.from(ui.checked) : ui.selected ? [ui.selected] : [];
 async function queueAction(operation, all = false, ids = selectedIds(), removeFiles = false) {
   if (!all && !ids.length) return;
-  ui.jobs = await api('transfer',{operation,all,ids,delete:removeFiles});
-  updateQueue();
+  setTransferQueue(await api('transfer',{operation,all,ids,delete:removeFiles}));
 }
 function transferMenu() {
   const op=(label,value,symbol)=>btn(label,'transferAction','ghost',symbol,value);
-  const group=(title,actions)=>'<section class="action-group"><h3>'+e(title)+'</h3>'+actions+'</section>';
-  dialog('Torrent actions','<p class="muted torrent-action-name">'+e(job()?.name || '')+'</p><div class="action-groups">'+
-    group('Transfer',op('Retry','retry','refresh')+op('Recheck','recheck','check')+op('Force start','force','play')+
-      btn('Limits and category','torrentOptions','ghost','settings'))+
-    group('Queue',op('Move earlier','up','next')+op('Move later','down','next')+op('Move to first','top','queue')+op('Move to last','bottom','queue'))+
-    group('Files and sharing',btn('Move storage','moveTorrent','ghost','storage')+btn('Relink files','relinkTorrent','ghost','storage')+
-      btn('Copy magnet','copyMagnet','ghost','copy')+btn('Share QR','magnetQr','ghost','qr')+btn('Save .torrent','exportTorrent','ghost','queue'))+
-    group('Swarm',op('Sequential download','sequential','list')+op('First and last pieces','firstLast','list')+
+  const groups=[
+    ['Transfer',()=>op('Retry','retry','refresh')+op('Recheck','recheck','check')+op('Force start','force','play')+
+      btn('Limits and category','torrentOptions','ghost','settings')],
+    ['Queue',()=>op('Move earlier','up','next')+op('Move later','down','next')+op('Move to first','top','queue')+op('Move to last','bottom','queue')],
+    ['Files & sharing',()=>btn('Move storage','moveTorrent','ghost','storage')+btn('Relink files','relinkTorrent','ghost','storage')+
+      btn('Copy magnet','copyMagnet','ghost','copy')+btn('Share QR','magnetQr','ghost','qr')+btn('Save .torrent','exportTorrent','ghost','queue')],
+    ['Swarm',()=>op('Sequential download','sequential','list')+op('First and last pieces','firstLast','list')+
       op('Super-seeding','superSeed','radio')+op('Boost peers','boost','radio')+btn('Related search','relatedSearch','ghost','search')+
-      btn('Merge swarm','mergeSwarm','ghost','radio'))+'</div><footer>'+
-    btn('Remove torrent','removeSelected','danger','close')+'</footer>',{large:true,icon:'settings'});
+      btn('Merge swarm','mergeSwarm','ghost','radio')]];
+  const body=dialog('Torrent actions','<p class="muted torrent-action-name">'+e(job()?.name || '')+
+    '</p><div class="action-switch" aria-label="Action groups">'+groups.map(([title],index)=>
+      '<button type="button" class="chip" data-group="'+index+'">'+e(title)+'</button>').join('')+
+    '</div><div class="action-items"></div><footer>'+btn('Remove torrent','removeSelected','danger','close')+
+    '</footer>',{icon:'settings',style:'quiet-dialog actions-dialog'});
+  const buttons=Array.from(body.querySelectorAll('[data-group]'));
+  const select=index=>{
+    buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+    $('.action-items',body).innerHTML=groups[index][1]();
+  };
+  buttons.forEach((button,index)=>{button.onclick=()=>select(index);});
+  select(0);
+}
+
+function confirmTorrentRemoval(ids) {
+    if (!ids.length) return;
+    const label=ids.length===1 ? ui.jobs.find(item=>item.id===ids[0])?.name : ids.length+' selected torrents';
+    const body=dialog('Remove '+(ids.length===1?'torrent':'torrents'),
+      '<form><p class="remove-target" title="'+e(label || '')+'">'+e(label || 'Selected torrent')+'</p>'+
+      checkbox('delete','Also delete downloaded files')+
+      '<footer>'+btn('Cancel','closeDialog','ghost')+'<button class="button danger" type="submit">Remove</button></footer></form>',
+      {icon:'queue',style:'compact-remove-dialog'});
+    $('footer button',body).focus();
+    const form=$('form',body);
+    form.onsubmit=event=>{
+      event.preventDefault();
+      perform(async()=>{
+        await queueAction('remove',false,ids,$('input',form).checked);
+        ui.checked.clear(); updateQueue(false);
+        if (body.isConnected) dismiss();
+      },$('button[type=submit]',form));
+    };
+}
+
+function showTransferHealth() {
+  const id=ui.current.name==='transfers' ? ui.selected : '';
+  const body=dialog(id?'Transfer health':'Network health',
+    '<div id="health-content" aria-live="polite">'+wait('Reading transfer health…')+'</div>'+
+    '<footer><button class="button ghost" type="button" id="health-refresh">'+icon('refresh')+' Refresh</button></footer>',
+    {icon:'radio',style:'health-dialog'});
+  const content=$('#health-content',body), refresh=$('#health-refresh',body);
+  async function fetchHealth() {
+    refresh.disabled=true;
+    try {
+      const data=await api('health',{id});
+      if(!body.isConnected) return;
+      const item=data.job;
+      const listening=data.port>0 && data.endpoints!=='[]' && data.endpoints!=='null';
+      const diagram='<div class="health-route '+(listening&&!data.rule?'online':'')+'" aria-hidden="true">'+
+        '<span>'+icon('queue')+'</span><i></i><span>'+icon('globe')+'</span><i></i><span>'+icon('radio')+'</span></div>';
+      content.innerHTML='<div class="health-hero">'+diagram+'<div><strong>'+
+        e(data.rule?'Transfers restricted':listening?'Torrent listener active':'No active torrent listener')+
+        '</strong><p class="muted">'+e(data.rule || (listening?'Droplet is listening locally. Public reachability depends on your network.':
+          'Check the network interface and connection settings.'))+'</p></div></div>'+
+        (item?'<section class="health-transfer"><div class="row between"><strong>'+e(item.name)+'</strong>'+badge(item.state)+
+          '</div>'+bar(item.progress,item.state==='Downloading')+(item.message?'<p class="muted">'+e(item.message)+'</p>':'')+
+          '<div class="health-metrics">'+metric('Download',size(item.downloadBytesPerSecond)+'/s')+
+          metric('Upload',size(item.uploadBytesPerSecond)+'/s')+metric('Peers',qty(item.peers))+metric('Seeds',qty(item.seeds))+'</div></section>':'')+
+        '<dl class="health-facts"><div><dt>Listening port</dt><dd>'+e(listening?data.port:'Unavailable')+
+        '</dd></div><div><dt>DHT nodes</dt><dd>'+qty(data.dhtNodes)+'</dd></div><div><dt>External IP</dt><dd>'+
+        e(data.externalAddress || 'Unknown')+'</dd></div><div><dt>Local endpoints</dt><dd>'+
+        e(listening?data.endpoints:'None reported')+'</dd></div></dl>';
+    }catch(error){
+      if(body.isConnected) content.textContent=error.message;
+    }finally { refresh.disabled=false; }
+  }
+  refresh.onclick=fetchHealth;
+  fetchHealth();
 }
 
 function addDialog(initial = '') {
@@ -286,7 +362,7 @@ function addDialog(initial = '') {
       const sources = Array.from(new Set(values.sources.split(/\r?\n/).map(item => item.trim()).filter(Boolean)));
       if (sources.length === 1) { await inspectInput(sources[0],'',false); return false; }
       promptForm('Add ' + sources.length + ' torrents', checkbox('paused','Add paused'),'Add torrents',async selection => {
-        ui.jobs = await api('batchAdd',{sources,paused:selection.paused}); navigate('transfers',{},true); notice('Torrents added');
+        setTransferQueue(await api('batchAdd',{sources,paused:selection.paused})); navigate('transfers',{},true); notice('Torrents added');
       });
       return false;
     });
@@ -294,10 +370,10 @@ function addDialog(initial = '') {
   field.dataset.sourceInput = 'true';
 }
 
-async function inspectInput(source, name, resolve) {
+async function inspectInput(source, name, resolve, suggestedCategory = '') {
   const pending = resolve ? dialog('Inspecting torrent files',
     '<p class="muted">' + e(name || 'Connecting to the swarm') + '</p><div class="progress indeterminate" role="progressbar" aria-label="Fetching torrent metadata"><i></i></div>' +
-    '<p class="small muted">Waiting for a peer to send the torrent’s file list.</p>') : null;
+    '<p class="small muted">Waiting for a peer to send the torrent’s file list.</p>', {icon:'list',large:true}) : null;
   let result;
   try { result = await api('inspect',{source,name,resolve}); }
   catch (error) {
@@ -307,29 +383,65 @@ async function inspectInput(source, name, resolve) {
     return;
   }
   if (pending && !pending.isConnected) return;
-  inspectedInput = {source,name,result};
-  const categories = ['',...(ui.prefs.options.categories || [])];
+  inspectedInput = {source,name,result,suggestedCategory};
+  const categories = [...new Set(['',...(ui.prefs.options.categories || []),suggestedCategory])];
   const fileRows = result.files || [];
-  const list = fileRows.map(row => '<div class="data-row"><label class="inline"><input checked type="checkbox" data-index="' + row.index +
-    '"><span>' + e(row.path) + '<small class="muted"> · ' + size(row.bytes) + '</small></span></label><select data-priority="' +
-    row.index + '" aria-label="File priority">' + options(['1','2','3','4','5','6','7'],'4') + '</select></div>').join('');
-  promptForm(result.name || 'Torrent preview',
-    (!fileRows.length ? '<div class="row between"><span class="muted">File metadata is available after contacting peers.</span>' +
-      btn('Inspect files','resolveMetadata','ghost','search') + '</div>'
-      : '<div style="max-height:235px;overflow:auto">' + list + '</div>') +
-    savedDestinationField() + input('destination','Download folder (optional)') + btn('Choose folder','pickDestination','ghost','storage') +
-    '<label>Category<select name="category">' + options(categories,'') + '</select></label>' +
-    checkbox('paused','Add paused') + checkbox('sequential','Sequential download') + checkbox('seedMode','Seed existing files'),
+  const priorities = new Array(fileRows.reduce((count,row)=>Math.max(count,row.index+1),0)).fill(0);
+  const normalPriority = 4;
+  const choices = new Map(fileRows.map(row=>[row.index,{selected:true,priority:normalPriority}]));
+  const body=promptForm(result.name || 'Torrent preview',
+    '<div class="inspect-grid"><section class="inspect-pane"><h3>Files</h3>'+
+    (fileRows.length ? '<div id="inspect-files"></div><div id="inspect-pages" class="inspect-pages"></div>' :
+      '<p class="muted">Contact peers to see the file list before adding this torrent.</p>'+
+      btn('Inspect files','resolveMetadata','ghost','search')) +
+    '</section><section class="inspect-pane"><h3>Download settings</h3>'+
+    savedDestinationField() + '<div class="inspect-folder">'+input('destination','Download folder (optional)') +
+    btn('Browse','pickDestination','ghost','storage')+'</div>'+
+    '<label>Category<select name="category">' + categories.map(category=>'<option value="'+e(category)+'"'+
+      (category===suggestedCategory?' selected':'')+'>'+e(category || 'No category')+'</option>').join('')+'</select></label>' +
+    '<div class="inspect-flags">'+checkbox('paused','Add paused') + checkbox('sequential','Sequential download') +
+    checkbox('seedMode','Seed existing files')+'</div></section></div>',
     'Add torrent',async (form, body) => {
-      const priorities = fileRows.length ? new Array(Math.max(...fileRows.map(f => f.index)) + 1).fill(0) : [];
-      body.querySelectorAll('[data-index]').forEach(box => {
-        const key = Number(box.dataset.index);
-        priorities[key] = box.checked ? Number(body.querySelector('[data-priority="' + key + '"]').value) : 0;
-      });
+      for (const [index,choice] of choices) priorities[index]=choice.selected ? choice.priority : 0;
       const destination=destinationFrom(form);
-      ui.jobs = await api('add',{...form,destination,source,name,priorities});
+      setTransferQueue(await api('add',{...form,destination,source,name,priorities}));
       navigate('transfers',{},true); notice('Torrent added');
-    });
+    },'',{large:true,icon:'list',style:'inspect-dialog'});
+  if (!fileRows.length) return;
+  const files=$('#inspect-files',body), pager=$('#inspect-pages',body);
+  let offset=0, pageSize=0;
+  const render=()=>{
+    if(!body.isConnected) return;
+    pageSize=Math.max(1,Math.min(9,Math.floor(((overlay.clientHeight-36)*.92-225)/35)));
+    offset=Math.min(offset,Math.max(0,Math.floor((fileRows.length-1)/pageSize)*pageSize));
+    const end=Math.min(offset+pageSize,fileRows.length);
+    files.innerHTML=fileRows.slice(offset,end).map(row=>{
+      const choice=choices.get(row.index);
+      return '<div class="inspect-file"><label class="inline" title="'+e(row.path)+'"><input type="checkbox" data-index="'+row.index+
+        '"'+(choice.selected?' checked':'')+'><span>'+e(row.path)+'</span></label><small class="muted">'+size(row.bytes)+
+        '</small><select data-priority="'+row.index+'" aria-label="Priority for '+e(row.path)+'">'+
+        options(['1','2','3','4','5','6','7'],String(choice.priority))+'</select></div>';
+    }).join('');
+    pager.innerHTML='<button type="button" class="button ghost" data-file-page="-1"'+(!offset?' disabled':'')+
+      '>Previous</button><span class="small muted" role="status">'+qty(offset+1)+'–'+qty(end)+' of '+qty(fileRows.length)+
+      '</span><button type="button" class="button ghost" data-file-page="1"'+(end===fileRows.length?' disabled':'')+'>Next</button>';
+  };
+  files.onchange=event=>{
+    const field=event.target;
+    if (field.dataset.index!=null) choices.get(Number(field.dataset.index)).selected=field.checked;
+    if (field.dataset.priority!=null) choices.get(Number(field.dataset.priority)).priority=Number(field.value);
+  };
+  pager.onclick=event=>{
+    const button=event.target.closest('[data-file-page]');
+    if (!button) return;
+    const step=Number(button.dataset.filePage);
+    offset=Math.max(0,offset+step*pageSize);
+    render();
+    const next=$('[data-file-page="'+step+'"]',pager);
+    (next.disabled ? $('[data-file-page="'+(-step)+'"]',pager) : next).focus({preventScroll:true});
+  };
+  body.inspectResize=render;
+  render();
 }
 
 function createDialog() {
@@ -347,12 +459,14 @@ async function chooseInto(kind,selector,name = '') {
   const value = await api('picker',{kind,name}), field = $(selector,overlay);
   if (value && field) field.value = value;
 }
-function inspectSearch(data) {
-  return inspectInput(data.magnet,data.title,false);
+function inspectSearch(data, resolve = false) {
+  return inspectInput(data.magnet,data.title,resolve,searchState.resultCategory);
 }
-const searchState = {results:[], query:'',source:'All sources',videoId:'',prefilledQuery:'',min:0,sort:'Seeders'};
+const searchState = {results:[],query:'',source:'All sources',videoId:'',prefilledQuery:'',mediaKind:'',resultCategory:'',min:0,sort:'Seeders'};
 function showSearch(args = {}) {
   top('Torrent search','Search public and configured torrent sources',ui.history.length ? backButton() : '');
+  searchState.mediaKind=args.mediaKind || '';
+  searchState.resultCategory='';
   if (args.query != null) {
     searchState.query=args.query; searchState.prefilledQuery=args.query; searchState.videoId=args.videoId || '';
   }
@@ -377,14 +491,18 @@ function showSearch(args = {}) {
 let searchSequence = 0;
 async function runSearch() {
   searchState.query = $('#public-query').value.trim();
-  if (!searchState.query) { searchState.results = []; drawSearchResults(); return; }
+  if (!searchState.query) { searchState.results = []; searchState.resultCategory=''; drawSearchResults(); return; }
   const seq = ++searchSequence, target = $('#search-results');
+  const fromTitle=searchState.query===searchState.prefilledQuery ? searchState.mediaKind : '';
+  const aliases=fromTitle==='movie' ? /^(movies?|films?)$/i : /^(tv( shows?| series)?|series)$/i;
+  const category=fromTitle==='movie' || fromTitle==='tv'
+    ? (ui.prefs.options.categories || []).find(name=>aliases.test(name)) || (fromTitle==='movie'?'Movies':'TV Shows') : '';
   target.innerHTML = wait('Searching available sources…');
   try {
     const result = await api('search',{query:searchState.query,source:searchState.source,
       videoId:searchState.query===searchState.prefilledQuery ? searchState.videoId : ''});
     if (seq !== searchSequence || !target.isConnected) return;
-    searchState.results = result; drawSearchResults();
+    searchState.results = result; searchState.resultCategory=category; drawSearchResults();
   } catch (failure) { if (target.isConnected && seq === searchSequence) target.innerHTML = empty('Search unavailable',failure.message,'search'); }
 }
 function drawSearchResults() {
@@ -438,7 +556,7 @@ Object.assign(actionHandlers,{
   chooseCreateFile:() => chooseInto('file','[name=source]'),
   chooseCreateFolder:() => chooseInto('folder','[name=source]'),
   chooseCreateSave:() => chooseInto('saveTorrent','[name=path]','Droplet.torrent'),
-  resolveMetadata:(_value,control) => perform(() => inspectInput(inspectedInput.source,inspectedInput.name,true),control),
+  resolveMetadata:(_value,control) => perform(() => inspectInput(inspectedInput.source,inspectedInput.name,true,inspectedInput.suggestedCategory),control),
   selectTransfer:(id,_control,event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey) {
       if (ui.checked.has(id)) ui.checked.delete(id); else ui.checked.add(id);
@@ -457,28 +575,8 @@ Object.assign(actionHandlers,{
   resumeOne:() => queueAction('resume',false,[ui.selected]),
   transferMenu, transferAction:async op => { await queueAction(op,false,[ui.selected]); dismiss(); readInspector(); },
   reannounce:async () => { await queueAction('reannounce',false,[ui.selected]); notice('Tracker announce requested'); },
-  removeSelected:() => {
-    const ids = selectedIds();
-    if (!ids.length) return;
-    const label=ids.length===1 ? ui.jobs.find(item=>item.id===ids[0])?.name : ids.length+' selected torrents';
-    const body=dialog('Remove '+(ids.length===1?'torrent':'torrents'),
-      '<form><p class="remove-target" title="'+e(label || '')+'">'+e(label || 'Selected torrent')+'</p>'+
-      checkbox('delete','Also delete downloaded files')+
-      '<footer>'+btn('Cancel','closeDialog','ghost')+'<button class="button danger" type="submit">Remove</button></footer></form>',
-      {icon:'queue'});
-    body.closest('.dialog').classList.add('compact-remove-dialog');
-    $('footer button',body).focus();
-    const form=$('form',body);
-    form.onsubmit=event=>{
-      event.preventDefault();
-      perform(async()=>{
-        await queueAction('remove',false,ids,$('input',form).checked);
-        ui.checked.clear(); updateQueue(false);
-        if (body.isConnected) dismiss();
-      },$('button[type=submit]',form));
-    };
-  },
-  health:async () => dialog('Transfer health','<pre class="muted" style="white-space:pre-wrap">' + e(await api('health')) + '</pre>'),
+  removeSelected:() => confirmTorrentRemoval(selectedIds()),
+  health:showTransferHealth,
   torrentOptions:async () => {
     const id = ui.selected, data = await api('detail',{id});
     promptForm('Limits and category',input('down','Download cap (KiB/s)',data.down,'number','min="0"') +
@@ -486,7 +584,7 @@ Object.assign(actionHandlers,{
       input('ratio','Seeding ratio (−1 uses global)',data.seeding[0],'number','step="0.1"') +
       input('minutes','Seeding minutes (−1 uses global)',data.seeding[1],'number') +
       '<label>Category<select name="category">' + options(['',...(ui.prefs.options.categories||[])],data.category) + '</select></label>',
-      'Save',async values => { ui.jobs = await api('torrentOptions',{...values,id}); updateQueue(); });
+      'Save',async values => { setTransferQueue(await api('torrentOptions',{...values,id})); });
   },
   moveTorrent:() => transferFolder(false),relinkTorrent:() => transferFolder(true),
   relatedSearch:() => { dismiss(); if (job()) navigate('search',{query:job().name}); },
@@ -532,7 +630,7 @@ Object.assign(actionHandlers,{
   searchDownload:index => inspectSearch(searchState.results[Number(index)]),
   searchInspect:(_index,control) => perform(() => {
     const row = searchState.results[Number(control.dataset.value)];
-    return inspectInput(row.magnet,row.title,true);
+    return inspectSearch(row,true);
   },control)
 });
 

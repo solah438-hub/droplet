@@ -3,6 +3,18 @@
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 
+## 1.11.20 Windows preview - 2026-12-14 — Vaavu Patch 20
+
+- Refresh the Windows queue after a paired phone adds, pauses, resumes, or removes a transfer, even when a previous queue read is still in flight.
+- Use a themed in-app handoff notification with a shortcut to the received torrent.
+
+## 1.11.19 Windows preview - 2026-12-14 — Vaavu Patch 19
+
+- Maximize to the monitor work area and snap to the sides when dragging the title bar.
+- Refresh the first-launch folder picker, empty queue, and version badge.
+- Use a wider, paginated file inspector and preselect the category when searching from a Discover movie or series.
+- Add Delete torrent to the context menu, reduce the work needed to open Torrent actions, and show transfer and network metrics in Transfer health.
+
 ## 1.11.18 preview - 2026-12-14 — Vaavu Patch 18
 
 - Read the desktop transfer queue directly from the engine so jobs received from Android appear even if the last statistics snapshot is stale.

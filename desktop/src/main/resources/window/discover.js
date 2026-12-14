@@ -371,11 +371,11 @@ Object.assign(actionHandlers,{
     const title = ui.current.args.title;
     const imdb=catalog.detail?.details?.external_ids?.imdb_id || '';
     navigate('search',{query:title.name + (title.kind==='movie' && title.year ? ' '+title.year : ''),
-      videoId:title.kind==='movie'?imdb:''});
+      videoId:title.kind==='movie'?imdb:'',mediaKind:title.kind});
   },
   findEpisodeTorrents:id => {
     const title=ui.current.args.title, parts=id.split(':');
-    navigate('search',{query:title.name+' S'+parts[1].padStart(2,'0')+'E'+parts[2].padStart(2,'0'),videoId:id});
+    navigate('search',{query:title.name+' S'+parts[1].padStart(2,'0')+'E'+parts[2].padStart(2,'0'),videoId:id,mediaKind:'tv'});
   },
   rematchTitle:() => {
     const id=ui.current.args.id, title=ui.current.args.title;

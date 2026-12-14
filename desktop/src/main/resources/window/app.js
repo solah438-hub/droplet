@@ -101,7 +101,7 @@ function layoutLivingSurfaces() {
     };
     livingCanvas.classList.toggle('dialog-light',!overlay.hidden);
     if (!overlay.hidden) {
-      overlay.querySelectorAll('.dialog').forEach(node=>add(node));
+      overlay.querySelectorAll('.dialog:not(.quiet-dialog)').forEach(node=>add(node));
     } else {
       document.querySelectorAll('.rail .brand,.rail-bottom,.topbar .page-heading,.topbar .top-actions > *')
         .forEach(node=>add(node));
@@ -163,7 +163,7 @@ function drawLivingScene(brush,width,height,scene,time) {
 function paintLivingTheme(time) {
   livingAnimation=0;
   if(document.body.dataset.living!=='true' || document.hidden || !ui.visible) return;
-  const moving=ui.focused && document.body.dataset.motion!=='false' && !reducedMotion.matches;
+  const moving=livingBounds.length>0 && ui.focused && document.body.dataset.motion!=='false' && !reducedMotion.matches;
   if(moving) livingAnimation=requestAnimationFrame(paintLivingTheme);
   if(moving && livingLastPaint && time-livingLastPaint<40) return;
   if(moving && livingLastFrame!=null) livingPhase+=Math.min(90,time-livingLastFrame);
@@ -191,7 +191,10 @@ livingLayoutObserver.observe($('#app'),{childList:true,subtree:true,attributes:t
 livingLayoutObserver.observe(overlay,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
 screen.addEventListener('scroll',layoutLivingSurfaces,true);
 nav.addEventListener('scroll',layoutLivingSurfaces);
-window.addEventListener('resize',layoutLivingSurfaces);
+window.addEventListener('resize',()=>{
+  layoutLivingSurfaces();
+  $('.dialog-body',overlay)?.inspectResize?.();
+});
 screen.addEventListener('animationend',event=>{if(event.target.classList.contains('page')) layoutLivingSurfaces();});
 overlay.addEventListener('animationend',event=>{if(event.target.classList.contains('dialog')) layoutLivingSurfaces();});
 document.addEventListener('visibilitychange',layoutLivingSurfaces);
@@ -284,6 +287,7 @@ function navigate(name, args = {}, replace = false) {
   drawNavigation();
   screen.scrollTop = 0;
   renderRoute();
+  if(name==='transfers' && engineReady && !ui.demo) refreshTransferQueue(true).catch(()=>{});
 }
 function goBack() {
   const last = ui.history.pop();
@@ -305,7 +309,7 @@ let oldFocus;
 function dialog(title, body, options = {}) {
   if (overlay.hidden) oldFocus = document.activeElement;
   overlay.hidden = false;
-  overlay.innerHTML = '<section class="dialog ' + (options.large ? 'large' : '') +
+  overlay.innerHTML = '<section class="dialog ' + (options.large ? 'large ' : '') + e(options.style || '') +
     '" role="dialog" aria-modal="true" aria-label="' + e(title) + '"><header><div class="dialog-title">' +
     '<span class="dialog-mark">' + icon(options.icon || 'discover') + '</span><h2>' + e(title) + '</h2></div>' +
     iconBtn('Close','closeDialog','close') + '</header><div class="dialog-body">' + body + '</div></section>';
@@ -319,9 +323,9 @@ function dismiss() {
   overlay.hidden = true; overlay.innerHTML = '';
   if (oldFocus && oldFocus.isConnected) oldFocus.focus();
 }
-function promptForm(title, fields, okay, result, message = '') {
+function promptForm(title, fields, okay, result, message = '', appearance = {}) {
   const body = dialog(title, '<form>' + (message ? '<p class="muted">' + e(message) + '</p>' : '') + fields +
-    '<footer>' + btn('Cancel','closeDialog','ghost') + '<button type="submit" class="button primary">' + e(okay) + '</button></footer></form>');
+    '<footer>' + btn('Cancel','closeDialog','ghost') + '<button type="submit" class="button primary">' + e(okay) + '</button></footer></form>',appearance);
   $('form',body).onsubmit = event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
@@ -378,12 +382,13 @@ function openContextMenu(source,x,y) {
       [paused?'Resume':'Pause',paused?'play':'pause',()=>queueAction(paused?'resume':'pause',false,[id])],
       ['Open download folder','storage',()=>api('openFolder',{id})],
       ['Copy magnet link','copy',async()=>{await api('copy',{text:await api('magnet',{id})});notice('Magnet copied');}],
-      ['Torrent actions','settings',()=>{actionHandlers.selectTransfer(id,queue,{});transferMenu();}]
+      ['Torrent actions','settings',()=>{actionHandlers.selectTransfer(id,queue,{});transferMenu();}],
+      ['Delete torrent','close',()=>confirmTorrentRemoval([id])]
     ];
   } else if(searchIndex!=null) {
     const row=searchState.results[Number(searchIndex)];
     if(!row) return;
-    entries=[['Inspect files','list',()=>inspectInput(row.magnet,row.title,true)],
+    entries=[['Inspect files','list',()=>inspectSearch(row,true)],
       ['Download','queue',()=>inspectSearch(row)],['Copy source link','copy',async()=>{
         await api('copy',{text:row.magnet});notice('Source link copied');
       }]];
@@ -573,7 +578,12 @@ window.dropletShortcut = key => {
   }
   return false;
 };
-window.dropletVisibility = visible => { ui.visible=visible; if (visible) layoutLivingSurfaces(); else livingLastFrame=null; };
+window.dropletVisibility = visible => {
+  const reopening=visible && !ui.visible;
+  ui.visible=visible;
+  if(visible) layoutLivingSurfaces(); else livingLastFrame=null;
+  if(reopening && engineReady && !ui.demo) refreshTransferQueue(true).catch(()=>{});
+};
 window.dropletWindowFocus = focused => {
   ui.focused=focused;
   document.body.dataset.windowFocused=String(focused);
@@ -592,6 +602,40 @@ const samples = [
 ];
 let starting = false;
 let engineReady = false;
+let queueRead = null, queueInvalidated = false, queueWrite = 0;
+
+function setTransferQueue(next) {
+  if(!Array.isArray(next)) throw new Error('Droplet PC returned an invalid transfer queue.');
+  ++queueWrite;
+  if(JSON.stringify(next)===JSON.stringify(ui.jobs)) return;
+  ui.jobs=next;
+  if(ui.current.name==='transfers') updateQueue();
+}
+
+// Phone actions invalidate any older read. Polling and manual refresh use the same queue reader.
+function refreshTransferQueue(invalidate = false) {
+  if(queueRead) {
+    queueInvalidated=queueInvalidated || invalidate;
+    return queueRead;
+  }
+  queueRead=(async()=>{
+    do {
+      queueInvalidated=false;
+      const before=queueWrite;
+      const next=await api('queue');
+      if(before===queueWrite && !queueInvalidated) setTransferQueue(next);
+    } while(queueInvalidated);
+  })().finally(()=>{queueRead=null;});
+  return queueRead;
+}
+function showFolderSetup() {
+  top('Transfers','Set your download location to get started');
+  page('<section class="panel folder-setup"><span class="folder-setup-mark">'+icon('storage')+'</span>'+
+    '<div><h2>Choose a download folder</h2><p class="muted">New torrents will use this folder. Existing torrents keep their locations.</p></div>'+
+    '<div class="empty-actions">'+btn('Use Downloads / Droplet','chooseStartupFolder','primary','queue','default')+
+    btn('Choose another folder','chooseStartupFolder','ghost','storage')+'</div></section>','folder-setup-page');
+  $('#engine-state').textContent='Ready';
+}
 window.dropletStart = async (preview, useService = false) => {
   if (starting || engineReady) return;
   starting = true;
@@ -619,17 +663,13 @@ window.dropletStart = async (preview, useService = false) => {
       ui.jobs = samples.slice(); ui.selected = samples[0].id;
     }
     if (!ui.demo && await api('needsDownloadFolder')) {
-      top('Default download folder','Choose where Droplet PC saves new downloads');
-      page(empty('Choose a download folder','Existing torrents keep their current locations.','storage',
-        btn('Choose folder','chooseStartupFolder','primary','storage') +
-        btn('Use Downloads / Droplet','chooseStartupFolder','ghost','queue','default')));
+      showFolderSetup();
       actionHandlers.chooseStartupFolder = (option, control) => perform(async () => {
         const path = await api('picker',{kind:option==='default'?'defaultDownloads':'folder'});
         if (!path) return;
         await api('confirmDownloadFolder',{path});
         await window.dropletStart(preview,useService);
       },control);
-      $('#engine-state').textContent = 'Choose a folder';
       return;
     }
     navigate(preview==='smoke' ? 'transfers' : preview || 'transfers', preview==='search'?{query:'Fedora'}:{}, true);
@@ -639,14 +679,10 @@ window.dropletStart = async (preview, useService = false) => {
     if (!ui.demo) {
       let queuePolling = false;
       setInterval(async () => {
-        if (queuePolling || document.hidden || !ui.visible || !['transfers','direct'].includes(ui.current.name)) return;
+        if (queuePolling || !ui.visible || !['transfers','direct'].includes(ui.current.name)) return;
         queuePolling = true;
         try {
-          const next = await api('queue');
-          if (JSON.stringify(next) !== JSON.stringify(ui.jobs)) {
-            ui.jobs = next;
-            if (ui.current.name === 'transfers') updateQueue();
-          }
+          await refreshTransferQueue();
           if (ui.current.name === 'direct') updateDirect(false);
         } catch (_) { /* periodic refresh will retry */ }
         finally { queuePolling = false; }
@@ -686,14 +722,36 @@ window.dropletSearchTorrents = query => {
   navigate('search',{query:query.trim()},ui.current.name==='search');
   return true;
 };
-window.dropletHandoffReceived = async message => {
-  notice('Received from phone · '+message);
-  if (!engineReady || ui.current.name!=='transfers') return;
-  try {
-    ui.jobs=await api('queue');
-    if (ui.current.name==='transfers') updateQueue();
-  } catch (_) { /* regular polling will retry */ }
+window.dropletRemoteQueueChanged = async (message, id) => {
+  if(message) showHandoffNotice(message,id);
+  if(engineReady) await refreshTransferQueue(true).catch(()=>{});
 };
+
+function showHandoffNotice(message,id) {
+  const entry=document.createElement('div');
+  entry.className='notice handoff-notice';
+  entry.innerHTML='<span class="handoff-mark" aria-hidden="true">'+icon('phone')+'</span>'+
+    '<div><strong>Torrent received from phone</strong><p>'+e(message)+'</p></div>'+
+    '<button type="button" class="button ghost">Show in Transfers</button>';
+  $('#notices').append(entry);
+  const timeout=setTimeout(()=>entry.remove(),7500);
+  $('button',entry).onclick=()=>{
+    clearTimeout(timeout);
+    entry.remove();
+    perform(async()=>{
+      await refreshTransferQueue(true);
+      Object.assign(transferState.filters,{query:'',state:'All states',category:'All categories'});
+      if(id && ui.jobs.some(item=>item.id===id)) {
+        ui.checked.clear();
+        ui.selected=id;
+        transferState.pieceOffset=0;
+      }
+      navigate('transfers',{},ui.current.name==='transfers');
+      const row=Array.from(document.querySelectorAll('#queue-rows .queue-item')).find(item=>item.dataset.value===id);
+      row?.scrollIntoView({block:'nearest'});
+    });
+  };
+}
 window.dropletActivate = serialized => {
   try { addDialog(JSON.parse(serialized).join('\n')); }
   catch (error) { failed(error); }
@@ -703,8 +761,7 @@ window.dropletRefresh = async () => {
   if (ui.current.name === 'discover') showDiscover({refresh:true});
   else if (ui.current.name === 'transfers' && engineReady) {
     try {
-      ui.jobs=await api('queue');
-      if (ui.current.name==='transfers') updateQueue();
+      await refreshTransferQueue(true);
     } catch (error) { failed(error); }
   }
   else renderRoute();
