@@ -20,7 +20,8 @@ import androidx.compose.ui.semantics.Role
 internal fun Modifier.motionClick(onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .975f else 1f, tween(if (pressed) 95 else 150), label = "press")
+    val scale by animateFloatAsState(if (pressed) .982f else 1f,
+        if (pressed) tween(75) else androidx.compose.animation.core.spring(dampingRatio = .85f, stiffness = 640f), label = "press")
     return graphicsLayer {
         scaleX = scale
         scaleY = scale
@@ -31,7 +32,7 @@ internal fun Modifier.motionClick(onClick: () -> Unit): Modifier {
 @Composable
 internal fun Modifier.fieldMotion(): Modifier {
     var focused by remember { mutableStateOf(false) }
-    val emphasis by animateFloatAsState(if (focused) 1.012f else 1f, tween(150), label = "field_focus")
+    val emphasis by animateFloatAsState(if (focused) 1.006f else 1f, tween(180), label = "field_focus")
     return onFocusChanged { focused = it.hasFocus }.graphicsLayer {
         scaleX = emphasis
         scaleY = emphasis

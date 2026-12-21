@@ -367,7 +367,7 @@ public final class ModernDesktop {
                 final JsonObject payload;
                 try { payload = JsonParser.parseString(json).getAsJsonObject(); }
                 catch (RuntimeException invalid) { reply(sequence, false, "Invalid Droplet request"); return; }
-                if (Set.of("picker", "copy", "clipboard", "quit", "frameTheme").contains(action)) {
+                if (Set.of("tailnetLogin", "picker", "copy", "clipboard", "quit", "frameTheme").contains(action)) {
                     dispatchWindow(sequence, action, payload);
                     return;
                 }
@@ -390,6 +390,14 @@ public final class ModernDesktop {
                 try {
                     switch (action) {
                         case "picker" -> reply(sequence, true, picker(input));
+                        case "tailnetLogin" -> {
+                            var url = java.net.URI.create(DesktopSession.s(input, "url"));
+                            if (!"https".equals(url.getScheme()) || !"login.tailscale.com".equals(url.getHost()))
+                                throw new IllegalArgumentException("Invalid Tailscale sign-in address");
+                            try { java.awt.Desktop.getDesktop().browse(url); }
+                            catch (IOException failure) { throw new IllegalStateException("Could not open the sign-in browser", failure); }
+                            reply(sequence, true, true);
+                        }
                         case "copy" -> {
                             var clipboard = new ClipboardContent();
                             clipboard.putString(DesktopSession.s(input,"text"));

@@ -14,13 +14,13 @@ Quit Droplet PC before opening the installer. The themed installer pauses a runn
 
 ## Connect through your private Tailscale network
 
-Update both apps to 1.11.17 or later. If you already use Tailscale for Jellyfin on this PC, use that same tailnet. Droplet PC listens on its Tailscale IPv4 address, and Droplet Android verifies the PC's existing certificate and uses the same paired-device permissions. [Tailscale IP addresses](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
+Update both clients to 1.11.21 Preview. The embedded clients create separate Tailscale devices. Existing system Tailscale installations can keep serving other apps.
 
-1. Connect both devices to the same tailnet.
-2. In Droplet PC, open **Mobile pairing → Use Tailscale**. Select **Allow Tailscale in Windows Firewall** if Windows blocks the connection. The rule is scoped to the Droplet program and Tailscale IPv4 range on TCP **46328**.
-3. Select **Show Tailscale QR** on Windows. On Android, go to **Settings → Connections → Desktop handoff → Scan Tailscale QR**. Review the address and masked access token, then connect. The QR contains a device token and should be treated as a credential. The same dialog can copy the HTTPS address and token for manual pairing. If you already have a working pinned pairing, you can instead copy just the address and use **Save and test Tailscale address**.
-4. If your tailnet restricts traffic by port, allow the phone to reach the PC on TCP **46328** in addition to Jellyfin's port. [Tailscale connectivity troubleshooting](https://tailscale.com/docs/reference/troubleshooting/connectivity/connect-device-failure)
-5. To reconnect after a PC reboot before Windows sign-in, enable **Run unattended** in Tailscale and **Enable startup before sign-in** in Droplet PC. [Tailscale unattended mode](https://tailscale.com/docs/how-to/run-unattended)
+1. Open **Mobile pairing → Enable built-in Tailscale** on PC and **Settings → Desktop handoff → Built-in Tailscale** on Android (ARM64).
+2. Sign in in each browser and select the same tailnet. Approve both nodes if required. Restricted networks must allow the phone to reach the new PC node on TCP 46328.
+3. Select **Show Tailscale QR** on Windows. Choose **Scan Tailscale QR** on Android and confirm privately. This QR contains a device credential. Existing pinned devices can instead save and test just the new address.
+4. Enable **Startup before sign-in** in Droplet PC for unattended operation. The service starts the private listener using the same profile. Android reconnects while Droplet is open. Both clients retain their local queues offline.
+5. Disabling built-in Tailscale stops the connection and preserves the identity. Remove the node in the Tailscale admin console to revoke its membership. Key expiry or revocation can require signing in again.
 
 ## Option A. Connect directly
 
@@ -29,29 +29,15 @@ Choose **Use router or public IPv6** in Droplet PC and approve the Windows promp
 - For public IPv4, forward TCP **46328** on your router to this PC on the same port. Reserve the PC’s LAN address in the router. Use `https://your-public-address:46328/` on Android. If the public address changes, use a dynamic DNS hostname or enter the new address.
 - For global IPv6, allow inbound TCP **46328** to this PC on the router. Copy the matching bracketed HTTPS address shown in Droplet PC. The phone’s network needs a working route to that IPv6 address.
 
-If your ISP uses carrier-grade NAT or your router cannot accept inbound connections, try the private Tailscale route or the signaling fallback below. [Carrier-grade NAT address range](https://www.rfc-editor.org/info/rfc6598/)
-
-## Optional signaling fallback. Run Tailscale on Windows
-
-Funnel can make signaling reachable when router forwarding is unavailable. It uses Tailscale’s managed service and does not relay the WebRTC data channel. The networks still need to allow the channel to connect directly.
-
-1. Install Tailscale on the PC, sign in, and enable Funnel for that PC. Tailscale provides the public endpoint through its managed service. Android only needs Droplet. [Tailscale Funnel requirements](https://tailscale.com/docs/features/tailscale-funnel)
-2. In Droplet PC, choose **Use a desktop tunnel**. Copy and run the command shown in PowerShell on the PC.
-
-   ```powershell
-   tailscale funnel --bg --tcp=443 tcp://127.0.0.1:46328
-   ```
-
-3. Take the public hostname from the command output and prefix it with `https://`, such as `https://pc.example-tailnet.ts.net/`. Use raw TCP forwarding so Android can verify Droplet PC’s original TLS certificate. [Tailscale Funnel CLI](https://tailscale.com/docs/reference/tailscale-cli/funnel)
-4. Enable **Run unattended** in the Tailscale Windows tray menu if the PC should be reachable before sign-in. [Tailscale unattended mode](https://tailscale.com/docs/how-to/run-unattended)
+If your ISP uses carrier-grade NAT or your router cannot accept inbound connections, try the private Tailscale route. [Carrier-grade NAT address range](https://www.rfc-editor.org/info/rfc6598/)
 
 ## Test from mobile data and after reboot
 
 1. On Android, open **Settings → Desktop handoff** and enter the public HTTPS address under **Internet access**. Choose **Save and test internet address** with Wi-Fi off.
 2. Confirm the transfer list loads and check that you can pause and resume a test transfer you sent. A phone has access to its own transfers by default. The PC owner can enable full queue access per device.
-3. For startup before sign-in, use **Enable startup before sign-in** in Droplet PC. Restart Windows, leave it at the sign-in screen, and repeat the mobile-data test. The PC must remain powered on and online. If you use Tailscale, confirm unattended mode is enabled there too.
+3. For startup before sign-in, use **Enable startup before sign-in** in Droplet PC. Restart Windows, leave it at the sign-in screen, and repeat the mobile-data test. The PC must remain powered on and online.
 
-To disable internet access, choose **Turn off internet access** in Droplet PC. If you configured port forwarding, remove the router rule. If you enabled Funnel, run `tailscale funnel --tcp=443 off` on the PC. Local pairing continues to use its own listener.
+To disable internet access, choose **Turn off internet access** in Droplet PC. If you configured port forwarding, remove the router rule. Local pairing continues to use its own listener.
 
 ## Maintainer note
 

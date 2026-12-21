@@ -49,6 +49,8 @@ final class MobilePairing implements AutoCloseable {
     private static final String RTC = "/api/v1/webrtc";
     private static final Base64.Encoder BASE64 = Base64.getUrlEncoder().withoutPadding();
     private final TransferEngine engine;
+    private final EmbeddedNode embedded = new EmbeddedNode();
+    Map<String,String> nodeStatus() { return embedded.status(); }
     private final Path data;
     private final BiConsumer<String, TransferEngine.Job> received;
     private final Runnable controlled;
@@ -108,16 +110,23 @@ final class MobilePairing implements AutoCloseable {
     }
 
     synchronized void setInternetMode(String mode) throws Exception {
-        setInternetMode(mode, INTERNET_PORT);
+        setInternetMode("tunnel".equals(mode) ? "off" : mode, INTERNET_PORT);
     }
 
     synchronized void setInternetMode(String mode, int port) throws Exception {
-        setInternetMode(mode, port, "tailnet".equals(mode) ? tailnetAddress() : null);
+        // Retire the adapter and Funnel routes. Embedded enrollment requires an explicit opt-in.
+        if ("tailnet".equals(mode)) mode = "off";
+        setInternetMode(mode, port, null);
     }
 
     synchronized void setInternetMode(String mode, int port, InetAddress tailnet) throws Exception {
-        if (!Set.of("off", "direct", "tunnel", "tailnet").contains(mode)) {
+        if (!Set.of("off", "direct", "tunnel", "tailnet", "embedded").contains(mode)) {
             throw new IllegalArgumentException("Unknown internet access mode");
+        }
+        boolean builtIn = mode.equals("embedded");
+        if (builtIn && mode.equals(internetMode) && internetListener != null) {
+            embedded.start(data, internetListener.getAddress().getPort());
+            return;
         }
         boolean privateTunnel = mode.equals("tailnet");
         if (mode.equals(internetMode) && (!privateTunnel || (internetListener != null &&
@@ -125,6 +134,7 @@ final class MobilePairing implements AutoCloseable {
         stopInternet();
         if (mode.equals("off") || (privateTunnel && tailnet == null)) return;
         var address = switch (mode) {
+            case "embedded" -> new InetSocketAddress("127.0.0.1", 0);
             case "tailnet" -> new InetSocketAddress(tailnet, port);
             case "tunnel" -> new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port);
             default -> new InetSocketAddress(port);
@@ -134,10 +144,11 @@ final class MobilePairing implements AutoCloseable {
             listener.setHttpsConfigurator(new HttpsConfigurator(identity()));
             // The public listener accepts only the paired transfer API. Enrollment stays on the LAN listener.
             listener.createContext(JOBS, this::request);
-            if (!privateTunnel) listener.createContext(RTC, exchange -> signal(exchange, true));
+            if (!builtIn && !privateTunnel) listener.createContext(RTC, exchange -> signal(exchange, true));
             internetWorkers = Executors.newFixedThreadPool(8);
             listener.setExecutor(internetWorkers);
             listener.start();
+            if (builtIn) embedded.start(data, listener.getAddress().getPort());
             internetListener = listener;
             internetMode = mode;
         } catch (Exception failed) {
@@ -150,8 +161,8 @@ final class MobilePairing implements AutoCloseable {
 
     synchronized String internetMode() { return internetMode; }
     synchronized String tailnetEndpoint() {
-        if (!"tailnet".equals(internetMode)) return "";
-        var address = internetListener.getAddress();
+        var address = advertisedTailnet();
+        if (address == null) return "";
         return "https://" + address.getAddress().getHostAddress() + ":" + address.getPort() + "/";
     }
 
@@ -161,21 +172,13 @@ final class MobilePairing implements AutoCloseable {
         return bytes[0] == 100 && (bytes[1] & 0xc0) == 0x40;
     }
 
-    private static InetAddress tailnetAddress() throws SocketException {
-        for (var adapter : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-            var name = Objects.toString(adapter.getDisplayName(), "").toLowerCase(Locale.ROOT);
-            if (!name.startsWith("tailscale") || !adapter.isUp() || adapter.isLoopback()) continue;
-            for (var address : Collections.list(adapter.getInetAddresses())) {
-                if (isTailnetIpv4(address)) return address;
-            }
-        }
-        return null;
-    }
+
     synchronized InetSocketAddress internetBinding() {
         return internetListener == null ? null : internetListener.getAddress();
     }
 
     synchronized void stopInternet() {
+        embedded.close();
         if (rtcPairing != null) rtcPairing.stopRoute(true);
         if (internetListener != null) { internetListener.stop(0); internetListener = null; }
         if (internetWorkers != null) { internetWorkers.shutdownNow(); internetWorkers = null; }
@@ -205,11 +208,16 @@ final class MobilePairing implements AutoCloseable {
         return compactPayload(3, server.getAddress(), ticket);
     }
 
+    private InetSocketAddress advertisedTailnet() {
+        return "embedded".equals(internetMode) ? embedded.address() :
+            "tailnet".equals(internetMode) ? internetBinding() : null;
+    }
+
     synchronized TailnetCredentials tailnetCredentials(String name) throws IOException {
-        if (!"tailnet".equals(internetMode) || internetBinding() == null) {
+        var bound = advertisedTailnet();
+        if (bound == null) {
             throw new IllegalStateException("Connect Tailscale and enable it in Droplet PC first.");
         }
-        var bound = internetBinding();
         var token = createDevice(name);
         return new TailnetCredentials(tailnetEndpoint(), "droplet-pc." + pin + "." + token,
             compactPayload(4, bound, token));

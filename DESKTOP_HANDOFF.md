@@ -23,7 +23,7 @@ droplet://desktop?v=3&data=<base64url-payload>
 
 The built-in Droplet-to-Droplet transport uses WebRTC. The authenticated phone posts a data-only SDP offer to `/api/v1/webrtc` on the paired HTTPS listener. Droplet PC returns the SDP answer. The resulting ordered, reliable data channel carries queue requests through the same per-device access checks. Older Droplet versions and compatible third-party endpoints can still use the HTTPS queue API.
 
-Pair locally first and follow the [internet access setup](docs/internet-access.md). Windows exposes the authenticated transfer API on a separate listener for direct access or a Windows TCP tunnel. Android uses the same saved certificate pin, device token, and transfer permissions with the internet address. Enrollment and health checks stay on the local listener.
+Follow the [internet access setup](docs/internet-access.md). Built-in Tailscale supports initial pairing by private QR. The engine forwards the authenticated jobs API over its private node. Pair locally first for direct WebRTC access. Android uses the same saved certificate pin, device token, and transfer permissions with the internet address. Enrollment and health checks stay on the local listener.
 
 ## Manual pairing
 

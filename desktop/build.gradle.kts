@@ -36,6 +36,10 @@ tasks.processResources {
     from(layout.projectDirectory.file("packaging/Install-RemoteService.ps1")) { into("service") }
 }
 
+tasks.installDist {
+    from(rootProject.file("tailnet/out/DropletTailnet.exe")) { into("lib") }
+}
+
 val windowsVersion = project.version.toString()
 val machineInstaller = providers.gradleProperty("dropletMachineInstaller").map { it.toBoolean() }.getOrElse(false)
 val installerMsi = layout.buildDirectory.file("msi/Droplet PC-$windowsVersion.msi")
@@ -44,6 +48,7 @@ val packageWindowsMsi = tasks.register<Exec>("packageWindowsMsi") {
     group = "distribution"
     description = "Builds the Windows x64 installer payload using JDK 21 and WiX 3."
     dependsOn(tasks.installDist)
+    doFirst { check(rootProject.file("tailnet/out/DropletTailnet.exe").isFile) { "Build the Windows tailnet helper first" } }
     val tools = javaToolchains.launcherFor(java.toolchain)
     val installDir = layout.buildDirectory.dir("install/DropletDesktop/lib")
     val outputDir = layout.buildDirectory.dir("msi")

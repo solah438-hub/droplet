@@ -33,7 +33,7 @@ final class DesktopServiceBridge implements AutoCloseable {
     static final String DESCRIPTOR = "engine-connection.json", ENABLED = "engine-service-enabled";
     private static final int MAX_REQUEST = 262_144, MAX_RESPONSE = 24 * 1024 * 1024;
     private static final Set<String> INTERACTIVE = Set.of("openTrailer", "registerMagnet", "pairFirewall",
-        "pairFirewallSettings", "pairAllowInternet", "pairAllowTailnet", "updates", "updateStatus", "updateApply", "remoteServiceInstall", "startEngineService");
+        "pairFirewallSettings", "pairAllowInternet", "updates", "updateStatus", "updateApply", "remoteServiceInstall", "startEngineService");
     private final Path descriptor;
     private final HttpsServer server;
     private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(8);
@@ -129,7 +129,7 @@ final class DesktopServiceBridge implements AutoCloseable {
                 case "registerMagnet" -> { DesktopSession.registerMagnet(); return true; }
                 case "pairFirewallSettings" -> { new ProcessBuilder("control.exe", "firewall.cpl").start(); return true; }
                 case "pairAllowInternet" -> { new WindowsPairingFirewall().allowInternet(); return true; }
-                case "pairAllowTailnet" -> { new WindowsPairingFirewall().allowTailnet(); return true; }
+
                 case "startEngineService" -> { RemoteServiceSetup.startRegisteredService(); return true; }
                 case "pairFirewall" -> {
                     new WindowsPairingFirewall().allow();

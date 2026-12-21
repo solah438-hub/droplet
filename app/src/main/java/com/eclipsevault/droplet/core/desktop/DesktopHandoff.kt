@@ -110,6 +110,7 @@ class DesktopHandoff(context: Context) {
     private val prefs = context.getSharedPreferences("desktop_handoff", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
+    val embedded = EmbeddedTailnet(context)
     private val rtc = DesktopRtc(context)
     @Volatile private var legacyEndpoint: Pair<String, Long>? = null
     private var pinnedLanClient: Pair<String, OkHttpClient>? = null
@@ -280,7 +281,7 @@ class DesktopHandoff(context: Context) {
             val token = readToken()
             val pin = prefs.getString("pin", null)
             var tailnetFailure: DesktopTailnetUnavailable? = null
-            if (pin != null && preferredTailnet.isNotBlank()) {
+            if (pin != null && preferredTailnet.isNotBlank() && embedded.enabled.value) {
                 val tailnet = parseTailnetDesktopAddress(preferredTailnet)
                 try {
                     val result = listJobs(tailnet, token, pin, 3, tailnet = true)
@@ -470,14 +471,15 @@ class DesktopHandoff(context: Context) {
         } catch (failure: IOException) {
             val endpoint = "${request.url.host}:${request.url.port}"
             if (isTailnetDesktopIpv4(request.url.host) &&
-                (failure is SocketException || failure is InterruptedIOException)) {
+                (failure is SocketException || failure is InterruptedIOException || failure is java.io.EOFException ||
+                    (failure is SSLException && failure.cause !is CertificateException && failure !is javax.net.ssl.SSLPeerUnverifiedException))) {
                 throw DesktopTailnetUnavailable(
-                    "Can’t reach $endpoint over Tailscale. Check both devices are connected and the PC allows Droplet’s port.", failure
+                    "Can’t reach $endpoint over Tailscale. Sign in to built-in Tailscale on both devices and scan the PC’s new QR.", failure
                 )
             }
             val message = when (failure) {
                 is InterruptedIOException, is ConnectException, is NoRouteToHostException, is java.net.UnknownHostException -> {
-                    if (direct) throw IOException("Can’t reach the PC at $endpoint. Check Internet access in Droplet PC and its router or tunnel.", failure)
+                    if (direct) throw IOException("Can’t reach the PC at $endpoint. Check Internet access in Droplet PC and its router.", failure)
                     throw DesktopLanUnavailable("Can’t reach $endpoint. Check that both devices are on the same local network and use Allow local network in Droplet for Windows. Guest Wi-Fi and VPNs can block this connection.", failure)
                 }
                 is SSLException -> "Could not verify the desktop’s HTTPS identity. Use a fresh QR or access token from the PC."
@@ -517,6 +519,7 @@ class DesktopHandoff(context: Context) {
             // The scanned public key identifies this PC even when its LAN address changes.
             .hostnameVerifier { host, _ -> host == endpoint.host }
         if (tailnet || isPrivateDesktopIpv4(endpoint.host)) builder.proxy(Proxy.NO_PROXY)
+        if (tailnet) builder.socketFactory(embedded.sockets)
         if (tailnet || direct) builder.retryOnConnectionFailure(false)
         return builder.build().also {
             when {
@@ -585,7 +588,7 @@ internal fun parseTailnetDesktopAddress(value: String): HttpUrl {
     return url
 }
 
-private fun isTailnetDesktopIpv4(host: String): Boolean {
+internal fun isTailnetDesktopIpv4(host: String): Boolean {
     val bytes = host.split('.').map { it.toIntOrNull() ?: return false }
     return bytes.size == 4 && bytes.all { it in 0..255 } && bytes[0] == 100 && bytes[1] in 64..127
 }

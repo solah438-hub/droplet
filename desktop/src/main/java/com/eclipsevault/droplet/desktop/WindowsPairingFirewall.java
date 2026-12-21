@@ -46,18 +46,10 @@ final class WindowsPairingFirewall {
     }
 
     synchronized void allowInternet() throws IOException {
-        allowRemote(false);
-    }
-
-    synchronized void allowTailnet() throws IOException {
-        allowRemote(true);
-    }
-
-    private void allowRemote(boolean tailnet) throws IOException {
-        if (powershell == null) throw new IOException("Install Droplet PC to enable its Windows firewall rule.");
-        var suffix = tailnet ? ".Tailnet" : ".Internet";
-        var scope = tailnet ? "-LocalAddress 100.64.0.0/10 -RemoteAddress 100.64.0.0/10 " : "";
-        var title = tailnet ? "Droplet PC Tailscale access" : "Droplet PC internet access";
+        if (powershell == null) throw new IOException("Install Droplet PC first.");
+        var suffix = ".Internet";
+        var scope = "";
+        var title = "Droplet PC internet access";
         var rule = """
             $existing = Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
             if ($existing) {

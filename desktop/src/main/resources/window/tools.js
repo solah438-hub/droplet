@@ -35,7 +35,7 @@ async function updatePairing(quiet = false) {
     pair.status = status;
     const remote = $('#pair-remote');
     const mode = status.internetMode || 'off', port = Number(status.internetPort) || 46328;
-    const routes={direct:'Router or public IPv6',tunnel:'Desktop tunnel',tailnet:'Tailscale',off:'Off'};
+    const routes={embedded:'Built-in Tailscale',direct:'Router or public IPv6',off:'Off'};
     const previousAdvanced=$('.pair-advanced',remote);
     if(previousAdvanced) pair.advanced=previousAdvanced.open;
     const help = mode === 'direct'
@@ -44,32 +44,24 @@ async function updatePairing(quiet = false) {
         '<li>Enter the public HTTPS address with port '+port+' in Android’s Desktop handoff settings.</li></ol>' +
         (status.internetIpv6 || []).map(address => '<p class="pair-endpoint"><code>'+e(address)+'</code> ' +
           btn('Copy','copyPairInternetAddress','ghost','copy',address)+'</p>').join('')
-      : mode === 'tunnel'
-      ? '<ol class="pair-steps"><li>Install Tailscale on Windows, sign in and enable Funnel for this PC.</li>' +
-        '<li>Run the command below in PowerShell. It forwards the original Droplet HTTPS connection.</li>' +
-        '<li>Enter the public hostname from PowerShell in Android’s Desktop handoff settings, starting with https://. Enable Run unattended in Tailscale for access before Windows sign-in.</li></ol>' +
-        '<p><code>tailscale funnel --bg --tcp=443 tcp://127.0.0.1:'+port+'</code></p>' +
-        btn('Copy Funnel command','copyFunnelCommand','ghost','copy')
-      : mode === 'tailnet'
-      ? '<ol class="pair-steps"><li>Keep this PC and your phone connected to the same Tailscale network.</li>' +
-        '<li>On your paired phone, open <strong>Settings → Desktop handoff → Tailscale</strong>. Paste and test the address below.</li></ol>' +
-        (status.tailnetEndpoint
-          ? '<div class="pair-address-row pair-endpoint"><code>'+e(status.tailnetEndpoint)+'</code>' +
-            btn('Copy address','copyPairInternetAddress','ghost','copy',status.tailnetEndpoint)+'</div>'+
-            '<div class="pair-route-actions pair-qr-actions">'+btn('Show Tailscale QR','pairTailnetQr','primary','qr')+'</div>'
-          : '<p class="pair-note" role="status">Waiting for Tailscale on this PC. The address will appear when it connects.</p>') +
-        '<p class="small muted">For access before Windows sign-in, also enable Run unattended in Tailscale.</p>' +
-        btn('Allow Tailscale in Windows Firewall','pairTailnetFirewall','ghost','check')
-      : '<p class="pair-note">After pairing locally, choose a route to this PC. Use Tailscale if both devices are already on the same tailnet.</p>';
+      : mode === 'embedded'
+      ? '<ol class="pair-steps"><li>Sign in on both devices and choose the same tailnet. No separate VPN required.</li>'+
+        '<li>In Android’s Desktop handoff, enable built-in Tailscale and scan this PC’s Tailscale QR once.</li></ol>'+
+        '<p class="pair-note">'+e(status.node?.state || 'Starting')+'</p>'+
+        (status.node?.login ? btn('Sign in to Tailscale','tailnetLogin','primary','globe') : '')+
+        (status.tailnetEndpoint ? '<div class="pair-address-row"><code>'+e(status.tailnetEndpoint)+'</code>'+
+          btn('Show Tailscale QR','pairTailnetQr','primary','qr')+'</div>' : '')
+      : '<p class="pair-note">Connect from anywhere with the built-in private network. Your downloads work independently.</p>';
     const options='<details class="pair-advanced"><summary>Other connection methods</summary>'+
       '<div class="pair-route-actions">'+
       (mode !== 'direct' ? btn('Use router or public IPv6','confirmInternetListener','ghost','globe') : '')+
-      (mode !== 'tunnel' ? btn('Use a desktop tunnel','pairInternetMode','ghost','phone','tunnel') : '')+'</div></details>';
+      '</div></details>';
     const markup='<div class="panel-heading"><h2>Internet access</h2><span class="status '+(mode==='off'?'':'live')+'">'+e(routes[mode] || routes.off)+'</span></div>'+
       '<div class="pair-route-card">'+help+
       (['direct','tunnel'].includes(mode) ? '<p class="small muted">Test the saved internet address on Android with Wi-Fi off.</p>' : '')+
       (status.internetProblem ? '<p class="small semantic-error" role="status">'+e(status.internetProblem)+'</p>' : '')+
-      (mode !== 'tailnet' ? btn('Use Tailscale','pairInternetMode','primary','phone','tailnet') : '')+'</div>'+
+      (mode !== 'embedded' ? btn('Enable built-in Tailscale','pairInternetMode','primary','phone','embedded') : '')+
+      '</div>'+
       options+'<div class="pair-startup"><div><strong>Startup before sign-in</strong><p class="pair-note">'+
       (status.engineService ? 'Windows starts the transfer engine before anyone signs in.' : 'Keep the engine reachable after Windows reboots.')+
       '</p></div>'+(status.engineService ? '<span class="status done">Enabled</span>' :
@@ -518,14 +510,7 @@ Object.assign(actionHandlers,{
     if(mode==='direct') dismiss();
     await updatePairing(false);
   },control),
-  pairTailnetFirewall:(_key,control)=>perform(async()=>{
-    await api('pairAllowTailnet');
-    notice('Windows Firewall now allows the Droplet Tailscale port.');
-  },control),
-  copyFunnelCommand:async()=>{
-    await api('copy',{text:'tailscale funnel --bg --tcp=443 tcp://127.0.0.1:46328'});
-    notice('Funnel command copied');
-  },
+  tailnetLogin:()=>api('tailnetLogin',{url:pair.status.node.login}),
   remoteServiceInstall:()=>dialog('Start Droplet PC before sign-in',
     '<p class="muted">Windows will ask for administrator approval. Droplet PC will close so the service can take ownership of the transfer queue.</p>' +
     '<footer>' + btn('Cancel','closeDialog','ghost') + btn('Enable','confirmRemoteServiceInstall','primary','check') + '</footer>',{icon:'phone'}),

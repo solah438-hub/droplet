@@ -27,3 +27,5 @@ debug.keystore
 /relay/.wrangler/
 /relay/pages/.wrangler/
 /relay/node_modules/
+
+/tailnet/out/

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.21 Preview
+
+- Embedded Tailscale on Windows and ARM64 Android with persistent sign-in, private control traffic and QR setup.
+- Removed external Tailscale and Funnel setup. Scan the embedded address after upgrading.
+- Refined desktop motion, Android dock feedback and pairing screens.
+
 All notable changes to **Droplet** are documented in this file.
 The format is based on Semantic Versioning, and codenames honor Maldives heritage and culture.
 

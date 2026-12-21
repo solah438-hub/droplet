@@ -3,6 +3,11 @@ package com.eclipsevault.droplet.ui.screens
 import com.eclipsevault.droplet.ui.icons.DropletIcons
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -136,7 +141,31 @@ class DesktopHandoffActivity : ComponentActivity() {
                             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            OutlinedButton(onClick = { scanTailnetCode = true }, enabled = !busy && !testingTailnet && !testingDirect) {
+                            val node = desktop.embedded
+                            val enabled by node.enabled.collectAsStateWithLifecycle()
+                            val status by node.status.collectAsStateWithLifecycle()
+                            val login by node.login.collectAsStateWithLifecycle()
+                            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Column(Modifier.fillMaxWidth().animateContentSize().padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Built-in Tailscale", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                                        Switch(checked = enabled, onCheckedChange = node::enable)
+                                    }
+                                    Text("Control Droplet PC from anywhere. Sign in on both devices, choose the same tailnet and scan the PC’s QR once.",
+                                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (enabled) {
+                                        androidx.compose.animation.Crossfade(status, label = "tailnet_state") {
+                                            Text(it, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        if (login.isNotEmpty()) Button(onClick = {
+                                            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(login))) }
+                                                .onFailure { error = "Open a browser to sign in to Tailscale." }
+                                        }) { Text("Sign in to Tailscale") }
+                                    }
+                                }
+                            }
+                            if (enabled) OutlinedButton(onClick = { scanTailnetCode = true }, enabled = !busy && !testingTailnet && !testingDirect) {
                                 Text("Scan Tailscale QR")
                             }
                             if (paired) {
@@ -167,8 +196,9 @@ class DesktopHandoffActivity : ComponentActivity() {
                                 }, enabled = !busy && !testingDirect && !testingTailnet) { Text("Disconnect") }
                                 Text(if (connected) "Connected. View and control PC transfers on the Torrents home screen." else "Reconnecting to the PC. Transfers appear on the Torrents home screen when connected.")
                                 if (desktop.canUpdateAddress) {
-                                    Text("Tailscale", style = MaterialTheme.typography.titleMedium)
-                                    Text("Use the same Tailscale network on both devices. In Droplet PC, open Mobile pairing, select Use Tailscale, and copy its address here.")
+                                    if (enabled) {
+                                    Text("Paired tailnet address", style = MaterialTheme.typography.titleMedium)
+                                    Text("Use the same Tailscale network on both devices. In Droplet PC, open Mobile pairing, enable built-in Tailscale, and copy its address here.")
                                     OutlinedTextField(
                                         tailnetAddress, { tailnetAddress = it }, label = { Text("PC Tailscale HTTPS address") },
                                         singleLine = true, enabled = !testingTailnet, modifier = Modifier.fillMaxWidth()
@@ -204,6 +234,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                                     }
                                     tailnetResult?.let {
                                         Text(it, color = if (tailnetTestPassed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                                    }
                                     }
                                     Text("Internet access", style = MaterialTheme.typography.titleMedium)
                                     Text("Enable Internet access in Droplet PC and enter its public HTTPS address here. Test with Wi-Fi off to verify it from outside your PC’s network.")
@@ -284,7 +315,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                         },
                         onDismiss = { scanTailnetCode = false },
                         title = "Scan Tailscale QR",
-                        instruction = "On Droplet PC, open Mobile pairing, choose Use Tailscale, then Show Tailscale QR.",
+                        instruction = "On Droplet PC, open Mobile pairing, enable built-in Tailscale, then Show Tailscale QR.",
                         accepts = { it.startsWith("droplet://desktop?v=4&") }
                     )
                 }

@@ -26,8 +26,8 @@ android {
     applicationId = "com.eclipsevault.droplet"
     minSdk = 24
     targetSdk = 36
-    versionCode = 43
-    versionName = "1.11.18"
+    versionCode = 44
+    versionName = "1.11.21"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -77,7 +77,8 @@ android {
     compose = true
     buildConfig = true
   }
-  packaging { jniLibs { useLegacyPackaging = true } }
+  sourceSets.named("main") { jniLibs.srcDir(rootProject.file("tailnet/out/android")) }
+  packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libdropletnode.so" } }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false

@@ -83,9 +83,9 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 ### Remote access preview
 
-Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Preview updates are enabled by default until you choose a channel in Settings. [Windows and Android Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.18-preview)
+Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Preview updates are enabled by default until you choose a channel in Settings. [Windows and Android Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.21-preview)
 
-To use the same **private Tailscale network** as a service such as Jellyfin, connect both devices to the tailnet. In Droplet PC, open **Mobile pairing → Use Tailscale → Show Tailscale QR**. In Android, open **Settings → Connections → Desktop handoff → Scan Tailscale QR**, review the filled-in address and access token, and connect. The QR dialog on PC can also copy the address and token for manual entry. If your tailnet is restricted by port, allow the phone to reach TCP **46328** on the PC. [Tailscale setup and reboot test](docs/internet-access.md#connect-through-your-private-tailscale-network)
+**Built-in Tailscale** connects Droplet PC and Droplet on ARM64 Android without a separate VPN app. Enable it in **Mobile pairing** on Windows and **Desktop handoff** on Android. Sign in to the same tailnet on both devices, then scan the new Tailscale QR once. [Setup and reboot test](docs/internet-access.md#connect-through-your-private-tailscale-network)
 
 On the first launch after installation or upgrade, choose a folder for new downloads or select **Downloads / Droplet**. Android exports completed torrent files there and retains the working files for seeding. Existing torrents keep their saved locations.
 
@@ -109,6 +109,8 @@ On the first launch after installation or upgrade, choose a folder for new downl
 [TMDB API setup](https://developer.themoviedb.org/docs/getting-started) · [OpenSubtitles API](https://opensubtitles.stoplight.io/docs/opensubtitles-api) · [SubDL API](https://subdl.com/developers) · [Prowlarr](https://wiki.servarr.com/en/prowlarr/search) · [Jackett](https://github.com/Jackett/Jackett) · [Stremio add-on protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md) · [Archive BitTorrents](https://archivesupport.zendesk.com/hc/en-us/articles/360004715251-Archive-BitTorrents) · [FOSS Torrents](https://fosstorrents.com/feed/)
 
 ## Build and verify
+
+Build the [embedded helpers](tailnet/README.md) before packaging. The Windows and Android builds share a pinned Go module.
 
 Use JDK 21 and Android SDK Platform 36.1. Windows packaging also requires WiX 3 on PATH and the Windows .NET Framework C# compiler.
 

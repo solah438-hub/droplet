@@ -81,7 +81,7 @@ fun DropletNavigationDock(
     var lastSelected by remember { mutableIntStateOf(selected.coerceAtLeast(0)) }
     SideEffect { if (selected >= 0) lastSelected = selected }
     val position = animateFloatAsState((if (selected >= 0) selected else lastSelected).toFloat(),
-        tween(320, easing = FastOutSlowInEasing), label = "dock_selection_position")
+        androidx.compose.animation.core.spring(dampingRatio = .86f, stiffness = 510f), label = "dock_selection_position")
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center) {
         Surface(
@@ -134,7 +134,8 @@ private fun DockItem(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     var tap by remember { mutableIntStateOf(0) }
-    val scale = animateFloatAsState(if (pressed) .86f else 1f,
+    val lift = animateFloatAsState(if (selected) 1f else 0f, tween(210), label = "dock_lift")
+    val scale = animateFloatAsState(if (pressed) .92f else 1f,
         tween(if (pressed) 90 else 210, easing = FastOutSlowInEasing), label = "dock_icon_press")
     val tint by animateColorAsState(if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
         tween(190), label = "dock_icon_tint")
@@ -153,8 +154,9 @@ private fun DockItem(
         verticalArrangement = Arrangement.Center
     ) {
         Box(Modifier.width(46.dp).height(29.dp).graphicsLayer {
-            scaleX = scale.value
-            scaleY = scale.value
+            translationY = -1.5.dp.toPx() * lift.value
+            scaleX = scale.value * (1f + .06f * lift.value)
+            scaleY = scaleX
         }, contentAlignment = Alignment.Center) {
             DropletIcon(icon, contentDescription = null, modifier = Modifier.size(21.dp),
                 tint = tint, tapSignal = tap, tapDurationMillis = 280)

@@ -14,7 +14,7 @@ function previewPayload(action,input) {
     case 'health': return {port:6881,endpoints:'[127.0.0.1:6881]',externalAddress:'',dhtNodes:12,rule:'',
       job:ui.jobs.find(row=>row.id===input.id)};
     case 'pairStatus': return {addresses:['192.168.1.20'],adapters:[{ip:'192.168.1.20',label:'Wi-Fi'}],
-      active:true,preferred:'192.168.1.20',firewall:'allowed',devices:[],internetMode:'tailnet',internetPort:46328,
+      active:true,preferred:'192.168.1.20',firewall:'allowed',devices:[],internetMode:'embedded',node:{state:'Running',login:''},internetPort:46328,
       tailnetEndpoint:'https://100.64.0.20:46328/',engineService:true};
     case 'discoverItems': return previewTitles.slice().sort((a,b) => (a.id+input.shelf)%5-(b.id+input.shelf)%5);
     case 'recommendations': return previewTitles.slice(1,4);
@@ -170,7 +170,8 @@ async function runUiSmoke() {
   });
   await check('Tailscale pairing has separate route and startup controls',async()=>{
     navigate('pairing',{},true);
-    await settle('.pair-route-card .pair-endpoint');
+    await settle('.pair-route-card [data-action="pairTailnetQr"]');
+    if ($('[data-action="pairTailnetFirewall"]')) stop('External adapter setup is still visible');
     await settle('.pair-startup .status');
     const alternatives=await settle('.pair-advanced');
     if(alternatives.open)stop('Alternate connection buttons should start collapsed');

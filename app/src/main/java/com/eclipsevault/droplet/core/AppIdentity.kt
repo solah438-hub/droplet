@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 18"
+    const val VERSION_CODENAME = "Vaavu Patch 21"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,15 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.18", versionCode = 43, releaseDate = "2026-12-14", codename = "Vaavu Patch 18", isCurrent = true,
+            versionName = "1.11.21", versionCode = 44, releaseDate = "2026-12-21", codename = "Vaavu Patch 21", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "Sign in to built-in Tailscale on ARM64 phones and scan the new Droplet PC QR once.",
+                "Reconnect across networks while keeping the system VPN slot free.",
+                "Updated navigation motion and desktop handoff controls."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.18", versionCode = 43, releaseDate = "2026-12-14", codename = "Vaavu Patch 18", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Scan a Tailscale pairing code and review the address and access token before connecting.",
                 "Enable Preview updates by default when no update preference has been saved."

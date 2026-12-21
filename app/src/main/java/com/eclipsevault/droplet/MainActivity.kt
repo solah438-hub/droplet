@@ -682,16 +682,17 @@ private fun DropletAppShell(
                         modifier = Modifier.weight(1f).fillMaxSize(),
                         enterTransition = {
                             if (isRoot(initialState.destination) && isRoot(targetState.destination)) {
-                                fadeIn(tween(125, easing = navEase))
+                                fadeIn(tween(155, easing = navEase)) +
+                                    slideInVertically(tween(190, easing = navEase)) { it / 55 }
                             } else {
-                                slideInHorizontally(tween(210, easing = navEase)) { it / 4 } +
+                                slideInHorizontally(tween(210, easing = navEase)) { it / 8 } +
                                     fadeIn(tween(180, easing = navEase)) +
                                     scaleIn(initialScale = 0.98f, animationSpec = tween(210, easing = navEase))
                             }
                         },
                         exitTransition = {
                             if (isRoot(initialState.destination) && isRoot(targetState.destination)) {
-                                fadeOut(tween(75, easing = navEase))
+                                fadeOut(tween(105, easing = navEase))
                             } else {
                                 slideOutHorizontally(tween(200, easing = navEase)) { -it / 10 } +
                                     fadeOut(tween(140, easing = navEase))
@@ -704,11 +705,11 @@ private fun DropletAppShell(
                             val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
                             when {
                                 fromSettings && toTorrents -> {
-                                    slideInHorizontally(tween(190, easing = navEase)) { -it / 6 } +
+                                    slideInHorizontally(tween(190, easing = navEase)) { -it / 18 } +
                                         fadeIn(tween(170, easing = navEase))
                                 }
                                 fromTorrents && toSettings -> {
-                                    slideInHorizontally(tween(190, easing = navEase)) { it / 6 } +
+                                    slideInHorizontally(tween(190, easing = navEase)) { it / 18 } +
                                         fadeIn(tween(170, easing = navEase))
                                 }
                                 else -> {
@@ -724,15 +725,15 @@ private fun DropletAppShell(
                             val fromTorrents = initialState.destination.hasRoute<TorrentsRoute>()
                             when {
                                 fromSettings && toTorrents -> {
-                                    slideOutHorizontally(tween(170, easing = navEase)) { it / 6 } +
+                                    slideOutHorizontally(tween(170, easing = navEase)) { it / 18 } +
                                         fadeOut(tween(130, easing = navEase))
                                 }
                                 fromTorrents && toSettings -> {
-                                    slideOutHorizontally(tween(170, easing = navEase)) { -it / 6 } +
+                                    slideOutHorizontally(tween(170, easing = navEase)) { -it / 18 } +
                                         fadeOut(tween(130, easing = navEase))
                                 }
                                 else -> {
-                                    slideOutHorizontally(tween(190, easing = navEase)) { it / 4 } +
+                                    slideOutHorizontally(tween(190, easing = navEase)) { it / 8 } +
                                         fadeOut(tween(130, easing = navEase)) +
                                         scaleOut(targetScale = 0.98f, animationSpec = tween(190, easing = navEase))
                                 }
