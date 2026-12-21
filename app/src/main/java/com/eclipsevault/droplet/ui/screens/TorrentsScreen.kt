@@ -156,6 +156,7 @@ fun TorrentsScreen(
     onDesktopAction: (String, DesktopJobAction) -> Unit = { _, _ -> },
     onOpenDesktop: () -> Unit = {},
     retryingDesktop: Boolean = false,
+    desktopRetryMessage: String? = null,
     onRetryDesktop: () -> Unit = {},
     onPasteToDesktop: (() -> Unit)? = null,
     miniPlayerVisible: Boolean = false,
@@ -669,7 +670,7 @@ fun TorrentsScreen(
                                             Column(Modifier.weight(1f)) {
                                                 Text("PC transfers", style = MaterialTheme.typography.titleMedium)
                                                 val status = when {
-                                                    !desktopQueue.connected -> "Paired PC offline"
+                                                    !desktopQueue.connected -> desktopRetryMessage ?: "Paired PC offline"
                                                     desktopQueue.scope == null -> "Update Droplet PC to view its transfers here"
                                                     desktopJobs.isEmpty() && desktopQueue.scope == "all" -> "The PC queue is empty"
                                                     desktopJobs.isEmpty() -> "Torrents you send to the PC appear here"

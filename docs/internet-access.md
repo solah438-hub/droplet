@@ -14,7 +14,7 @@ Quit Droplet PC before opening the installer. The themed installer pauses a runn
 
 ## Connect through your private Tailscale network
 
-Update both clients to 1.11.21 Preview. The embedded clients create separate Tailscale devices. Existing system Tailscale installations can keep serving other apps.
+Update both clients to 1.11.21 or later. The embedded clients create separate Tailscale devices. Existing system Tailscale installations can keep serving other apps.
 
 1. Open **Mobile pairing → Enable built-in Tailscale** on PC and **Settings → Desktop handoff → Built-in Tailscale** on Android (ARM64).
 2. Sign in in each browser and select the same tailnet. Approve both nodes if required. Restricted networks must allow the phone to reach the new PC node on TCP 46328.

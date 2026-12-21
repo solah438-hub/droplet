@@ -95,7 +95,7 @@ import com.eclipsevault.droplet.ui.components.NowPlayingSheet
 import com.eclipsevault.droplet.ui.components.OnlineSubtitleDialog
 import com.eclipsevault.droplet.core.stream.SubtitleProvider
 import com.eclipsevault.droplet.ui.components.FetchingMagnetMetadataDialog
-import com.eclipsevault.droplet.ui.components.DropletNavigationDock
+import com.eclipsevault.droplet.ui.components.FloatingPillBar
 import com.eclipsevault.droplet.ui.components.QrScannerDialog
 import com.eclipsevault.droplet.ui.components.TmdbMoreInfoFullscreenCard
 import com.eclipsevault.droplet.ui.components.TorrentPreviewDialog
@@ -276,6 +276,7 @@ private fun DropletAppShell(
     val nowPlaying by viewModel.playback.state.collectAsStateWithLifecycle()
     val storageOperations by viewModel.storageOperations.collectAsStateWithLifecycle()
     val desktopConnected by viewModel.desktopConnected.collectAsStateWithLifecycle()
+    val pcRetry by viewModel.desktopRetryMessage.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, viewModel) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -752,6 +753,7 @@ private fun DropletAppShell(
                                 onDesktopAction = viewModel::controlDesktopTransfer,
                                 onOpenDesktop = { context.startActivity(Intent(context, DesktopHandoffActivity::class.java)) },
                                 retryingDesktop = retryingDesktop,
+                                desktopRetryMessage = pcRetry,
                                 onRetryDesktop = viewModel::retryDesktopConnection,
                                 onPasteToDesktop = (viewModel::sendClipboardMagnetToDesktop).takeIf { desktopConnected },
                                 miniPlayerVisible = nowPlaying?.expanded == false,
@@ -1037,7 +1039,7 @@ private fun DropletAppShell(
                 exit = slideOutVertically(tween(105)) { it / 6 } + fadeOut(tween(95)),
                 modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
             ) {
-                DropletNavigationDock(
+                FloatingPillBar(
                     isTorrentsSelected = currentDest?.hasRoute<TorrentsRoute>() == true,
                     isSettingsSelected = currentDest?.hasRoute<SettingsRoute>() == true,
                     hasActiveDownloads = hasActiveDownloads,

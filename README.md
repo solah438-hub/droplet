@@ -81,9 +81,11 @@ Fresh Android and Droplet PC installs start with Living Theme **Dusk**. Preview 
 
 [Pairing protocol and diagnostics](DESKTOP_HANDOFF.md)
 
-### Remote access preview
+### Remote access and automatic reconnect
 
-Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Preview updates are enabled by default until you choose a channel in Settings. [Windows and Android Preview](https://github.com/solah438-hub/droplet/releases/tag/v1.11.21-preview)
+Droplet supports WebRTC for paired phones, with signaling handled by Droplet PC. Preview updates are enabled by default until you choose a channel in Settings. [Latest stable builds](https://github.com/solah438-hub/droplet/releases/latest)
+
+When Android detects a lost PC connection, Droplet retries immediately and then every 5 seconds for 2 minutes, every 5 minutes for the next 30 minutes and every 30 minutes for another 2 hours. After 2 hours and 32 minutes, use **Retry connection** to start again. Droplet remembers the outage across restarts. Android may delay or suspend background work. Missed retries are skipped to avoid bursts.
 
 **Built-in Tailscale** connects Droplet PC and Droplet on ARM64 Android without a separate VPN app. Enable it in **Mobile pairing** on Windows and **Desktop handoff** on Android. Sign in to the same tailnet on both devices, then scan the new Tailscale QR once. [Setup and reboot test](docs/internet-access.md#connect-through-your-private-tailscale-network)
 

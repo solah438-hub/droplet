@@ -63,6 +63,7 @@ class DesktopHandoffActivity : ComponentActivity() {
         setContent {
             val settings by app.settingsRepository.settingsFlow.collectAsStateWithLifecycle(DropletSettings())
             val connected by desktop.connected.collectAsStateWithLifecycle()
+            val retryStatus by desktop.retryMessage.collectAsStateWithLifecycle()
             var paired by remember { mutableStateOf(desktop.isPaired) }
             var address by remember { mutableStateOf(desktop.address) }
             var internetAddress by remember { mutableStateOf(desktop.directAddress) }
@@ -117,7 +118,7 @@ class DesktopHandoffActivity : ComponentActivity() {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
                         try {
-                            desktop.jobs()
+                            desktop.poll()
                             error = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -194,7 +195,14 @@ class DesktopHandoffActivity : ComponentActivity() {
                                     tailnetResult = null
                                     tailnetAddress = ""
                                 }, enabled = !busy && !testingDirect && !testingTailnet) { Text("Disconnect") }
-                                Text(if (connected) "Connected. View and control PC transfers on the Torrents home screen." else "Reconnecting to the PC. Transfers appear on the Torrents home screen when connected.")
+                                Text(if (connected) "Connected. View and control PC transfers on the Torrents home screen." else retryStatus ?: "Checking Droplet PC…")
+                                if (!connected) TextButton(onClick = {
+                                    lifecycleScope.launch {
+                                        try { desktop.retryNow(); error = null }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (failure: Exception) { error = failure.message }
+                                    }
+                                }) { Text("Retry now") }
                                 if (desktop.canUpdateAddress) {
                                     if (enabled) {
                                     Text("Paired tailnet address", style = MaterialTheme.typography.titleMedium)

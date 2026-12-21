@@ -9,7 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.eclipsevault.droplet.core.tmdb.TmdbClient
 import com.eclipsevault.droplet.data.settings.DropletSettings
-import com.eclipsevault.droplet.ui.components.DropletNavigationDock
+import com.eclipsevault.droplet.ui.components.FloatingPillBar
 import com.eclipsevault.droplet.ui.icons.DropletIcons
 import com.eclipsevault.droplet.ui.theme.DropletTheme
 import org.junit.Assert.assertEquals
@@ -30,7 +30,7 @@ class DiscoverAccessTest {
         val selected = mutableStateOf(0)
         compose.setContent {
             DropletTheme {
-                DropletNavigationDock(
+                FloatingPillBar(
                     isTorrentsSelected = selected.value == 0,
                     isSettingsSelected = selected.value == 2,
                     hasActiveDownloads = false,
@@ -65,6 +65,12 @@ class DiscoverAccessTest {
         val middle = indicator.fetchSemanticsNode().boundsInRoot.left
         assertTrue("The same pill moves back to Discover", middle < onReturn && onReturn < end && start < middle)
         compose.onNodeWithTag("nav_custom_app").assertIsSelected()
+        compose.onNodeWithTag("nav_settings").performClick()
+        compose.mainClock.advanceTimeBy(96)
+        compose.onNodeWithTag("nav_torrents").performClick()
+        compose.mainClock.advanceTimeBy(450)
+        assertEquals(start, indicator.fetchSemanticsNode().boundsInRoot.left, 1f)
+        compose.onNodeWithTag("nav_torrents").assertIsSelected()
     }
 
     @Test fun freshSettingsRequireASavedTmdbCredential() {
@@ -81,7 +87,7 @@ class DiscoverAccessTest {
         var opens = 0
         compose.setContent {
             DropletTheme {
-                DropletNavigationDock(
+                FloatingPillBar(
                     isTorrentsSelected = true,
                     isSettingsSelected = false,
                     hasActiveDownloads = false,
@@ -98,6 +104,7 @@ class DiscoverAccessTest {
         compose.onNodeWithTag("nav_torrents").assertIsDisplayed()
         compose.onNodeWithTag("nav_settings").assertIsDisplayed()
         compose.onNodeWithTag("nav_custom_app").assertDoesNotExist()
+        compose.onNodeWithTag("nav_indicator").assertIsDisplayed()
 
         compose.runOnIdle { shortcut.value = "App shortcut" }
         compose.onNodeWithText("Discover").assertDoesNotExist()

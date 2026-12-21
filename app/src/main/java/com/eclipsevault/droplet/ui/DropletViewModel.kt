@@ -119,6 +119,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
     private val rssHistory = app.getSharedPreferences("rss_queue_history", Context.MODE_PRIVATE)
     private val rssAutoQueueLock = kotlinx.coroutines.sync.Mutex()
     val desktopConnected = app.desktopHandoff.connected
+    val desktopRetryMessage = app.desktopHandoff.retryMessage
     val desktopHomeQueue = app.desktopHandoff.homeQueue
     private val _retryingDesktop = MutableStateFlow(false)
     val retryingDesktop = _retryingDesktop.asStateFlow()
@@ -129,7 +130,7 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
         if (!app.desktopHandoff.isPaired || !_retryingDesktop.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                app.desktopHandoff.jobs()
+                app.desktopHandoff.retryNow()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -167,7 +168,11 @@ class DropletViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun monitorDesktopConnection() {
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            if (app.desktopHandoff.isPaired && !_retryingDesktop.value) refreshDesktopQueue()
+            if (!_retryingDesktop.value) {
+                try { app.desktopHandoff.poll() }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { /* The shared retry task owns recovery. */ }
+            }
             delay(4_000)
         }
     }

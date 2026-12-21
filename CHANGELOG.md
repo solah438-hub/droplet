@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.11.21 Preview
+## 1.11.22
+
+- Android replaces the bottom navigation bar with a floating pill, sliding selection and animated touch feedback.
+- PC connection recovery now has a shared retry timer, a visible status and a manual restart option. It stops after 2 hours and 32 minutes.
+- Droplet PC carries the same working 1.11.21 features under the shared stable version.
+
+## 1.11.21
 
 - Embedded Tailscale on Windows and ARM64 Android with persistent sign-in, private control traffic and QR setup.
 - Removed external Tailscale and Funnel setup. Scan the embedded address after upgrading.

@@ -128,6 +128,28 @@ class DesktopHandoff(context: Context) {
     private val _homeQueue = MutableStateFlow(DesktopHomeQueue(paired = isPaired))
     val homeQueue = _homeQueue.asStateFlow()
     private val jobRefresh = Mutex()
+    private val retries = DesktopRetry(prefs)
+    val retryMessage = retries.message
+
+
+    private fun startRetries() = retries.start {
+        jobRefresh.withLock {
+            if (isPaired && !connected.value) fetchJobs()
+            Unit
+        }
+    }
+
+    // UI observers share the application-scoped retry task. No screen can bypass backoff.
+    suspend fun poll() = jobRefresh.withLock {
+        if (isPaired && !retries.active()) fetchJobs()
+        Unit
+    }
+
+    suspend fun retryNow() = jobRefresh.withLock {
+        retries.clear()
+        if (isPaired) fetchJobs()
+        Unit
+    }
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -137,6 +159,10 @@ class DesktopHandoff(context: Context) {
     val tailnetAddress: String get() = prefs.getString("tailnet_endpoint", "").orEmpty()
     val isPaired: Boolean get() = address.isNotBlank() && prefs.contains("token")
     val canUpdateAddress: Boolean get() = isPaired && prefs.contains("pin")
+
+    init {
+        if (isPaired && prefs.contains("pc_outage_since")) startRetries()
+    }
 
     suspend fun pairFromQr(payload: String): List<DesktopJob> {
         val uri = Uri.parse(payload.trim())
@@ -216,6 +242,7 @@ class DesktopHandoff(context: Context) {
     }
 
     fun unpair() {
+        retries.clear()
         prefs.edit().clear().apply()
         directActive = false
         activeTailnetAddress = null
@@ -328,6 +355,7 @@ class DesktopHandoff(context: Context) {
                 _connected.value = false
                 _queueScope.value = null
                 _homeQueue.value = DesktopHomeQueue(paired = isPaired)
+                if (isPaired) startRetries()
             }
             throw failure
         }
@@ -385,6 +413,7 @@ class DesktopHandoff(context: Context) {
         val scope = result.scope?.takeIf { it == "own" || it == "all" }
         _queueScope.value = scope
         _connected.value = true
+        retries.clear()
         val jobs = if (scope == null) emptyList() else result.jobs
         _homeQueue.value = DesktopHomeQueue(paired = true, connected = true, scope = scope, jobs = jobs)
         return jobs

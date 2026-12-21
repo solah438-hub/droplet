@@ -5,7 +5,7 @@ import com.eclipsevault.droplet.BuildConfig
 object AppIdentity {
     const val APP_NAME = "Droplet"
     const val CREATOR_NAME = "Ahmed Solah"
-    const val VERSION_CODENAME = "Vaavu Patch 21"
+    const val VERSION_CODENAME = "Vaavu Patch 22"
     const val CREATION_DATE = "2026-11-22"
     val VERSION_NAME: String = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int = BuildConfig.VERSION_CODE
@@ -13,7 +13,14 @@ object AppIdentity {
 
     val releaseHistory: List<ReleaseEntry> = listOf(
         ReleaseEntry(
-            versionName = "1.11.21", versionCode = 44, releaseDate = "2026-12-21", codename = "Vaavu Patch 21", isCurrent = true,
+            versionName = "1.11.22", versionCode = 45, releaseDate = "2026-12-21", codename = "Vaavu Patch 22", isCurrent = true,
+            categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
+                "New floating navigation pill with a continuous sliding highlight and touch feedback.",
+                "Retry lost PC connections immediately, then at longer intervals for up to 2 hours and 32 minutes."
+            )))
+        ),
+        ReleaseEntry(
+            versionName = "1.11.21", versionCode = 44, releaseDate = "2026-12-21", codename = "Vaavu Patch 21", isCurrent = false,
             categories = listOf(ReleaseCategory(ReleaseCategoryType.FIXED, listOf(
                 "Sign in to built-in Tailscale on ARM64 phones and scan the new Droplet PC QR once.",
                 "Reconnect across networks while keeping the system VPN slot free.",
